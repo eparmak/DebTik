@@ -364,3 +364,228 @@ func (s *Server) handleTerminateIPSecTunnel(w http.ResponseWriter, r *http.Reque
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "name": name})
 }
+
+// ======================== EoIP (Ethernet-over-IP) Handlers ========================
+func (s *Server) handleListEoIP(w http.ResponseWriter, r *http.Request) {
+	list := s.vpnMgr.EoIP.List()
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) handleSaveEoIP(w http.ResponseWriter, r *http.Request) {
+	var inst vpn.EoIPInstance
+	if err := json.NewDecoder(r.Body).Decode(&inst); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := s.vpnMgr.EoIP.Save(&inst); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "id": inst.ID, "name": inst.Name})
+}
+
+func (s *Server) handleDeleteEoIP(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.vpnMgr.EoIP.Delete(id); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "id": id})
+}
+
+func (s *Server) handleSetEoIPState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Disabled bool `json:"disabled"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := s.vpnMgr.EoIP.SetState(id, req.Disabled); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "id": id, "disabled": req.Disabled})
+}
+
+// ======================== PPP Profiles Handlers ========================
+func (s *Server) handleListPPPProfiles(w http.ResponseWriter, r *http.Request) {
+	list := s.vpnMgr.PPPServer.ListProfiles()
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) handleSavePPPProfile(w http.ResponseWriter, r *http.Request) {
+	var prof vpn.PPPProfile
+	if err := json.NewDecoder(r.Body).Decode(&prof); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := s.vpnMgr.PPPServer.SaveProfile(&prof); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "name": prof.Name})
+}
+
+func (s *Server) handleDeletePPPProfile(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if err := s.vpnMgr.PPPServer.DeleteProfile(name); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "name": name})
+}
+
+// ======================== PPP Secrets Handlers ========================
+func (s *Server) handleListPPPSecrets(w http.ResponseWriter, r *http.Request) {
+	list := s.vpnMgr.PPPServer.ListSecrets()
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) handleSavePPPSecret(w http.ResponseWriter, r *http.Request) {
+	var sec vpn.PPPSecret
+	if err := json.NewDecoder(r.Body).Decode(&sec); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := s.vpnMgr.PPPServer.SaveSecret(&sec); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "id": sec.ID, "name": sec.Name})
+}
+
+func (s *Server) handleSetPPPSecretState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Disabled bool `json:"disabled"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := s.vpnMgr.PPPServer.SetSecretState(id, req.Disabled); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "id": id, "disabled": req.Disabled})
+}
+
+func (s *Server) handleDeletePPPSecret(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.vpnMgr.PPPServer.DeleteSecret(id); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "id": id})
+}
+
+// ======================== Active PPP Sessions Handlers ========================
+func (s *Server) handleListPPPSessions(w http.ResponseWriter, r *http.Request) {
+	list := s.vpnMgr.PPPServer.ListActiveSessions()
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) handleDisconnectPPPSession(w http.ResponseWriter, r *http.Request) {
+	iface := r.PathValue("iface")
+	if err := s.vpnMgr.PPPServer.DisconnectSession(iface); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "interface": iface})
+}
+
+// ======================== VPN Servers Configuration Handlers ========================
+func (s *Server) handleGetPPPoEServer(w http.ResponseWriter, r *http.Request) {
+	cfg := s.vpnMgr.PPPServer.GetPPPoEServer()
+	writeJSON(w, http.StatusOK, cfg)
+}
+
+func (s *Server) handleSetPPPoEServer(w http.ResponseWriter, r *http.Request) {
+	var cfg vpn.PPPoEServerConfig
+	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := s.vpnMgr.PPPServer.SetPPPoEServer(cfg); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true})
+}
+
+func (s *Server) handleGetPPTPServer(w http.ResponseWriter, r *http.Request) {
+	cfg := s.vpnMgr.PPPServer.GetPPTPServer()
+	writeJSON(w, http.StatusOK, cfg)
+}
+
+func (s *Server) handleSetPPTPServer(w http.ResponseWriter, r *http.Request) {
+	var cfg vpn.PPTPServerConfig
+	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := s.vpnMgr.PPPServer.SetPPTPServer(cfg); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true})
+}
+
+func (s *Server) handleGetL2TPServer(w http.ResponseWriter, r *http.Request) {
+	cfg := s.vpnMgr.PPPServer.GetL2TPServer()
+	writeJSON(w, http.StatusOK, cfg)
+}
+
+func (s *Server) handleSetL2TPServer(w http.ResponseWriter, r *http.Request) {
+	var cfg vpn.L2TPServerConfig
+	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := s.vpnMgr.PPPServer.SetL2TPServer(cfg); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true})
+}
+
+func (s *Server) handleGetIPSecServer(w http.ResponseWriter, r *http.Request) {
+	cfg := s.vpnMgr.PPPServer.GetIPSecServer()
+	writeJSON(w, http.StatusOK, cfg)
+}
+
+func (s *Server) handleSetIPSecServer(w http.ResponseWriter, r *http.Request) {
+	var cfg vpn.IPSecServerConfig
+	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := s.vpnMgr.PPPServer.SetIPSecServer(cfg); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true})
+}
+
+// WireGuard Client Config Generator
+func (s *Server) handleGenerateWGClientConfig(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Interface string `json:"interface"`
+		Address   string `json:"address"`
+		PrivKey   string `json:"private_key"`
+		Endpoint  string `json:"endpoint"`
+		DNS       string `json:"dns"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Interface == "" {
+		writeError(w, http.StatusBadRequest, "interface is required")
+		return
+	}
+	if req.PrivKey == "" {
+		priv, _, err := s.vpnMgr.WireGuard.GenerateKeyPair()
+		if err == nil {
+			req.PrivKey = priv
+		}
+	}
+	conf, err := s.vpnMgr.WireGuard.GenerateClientConfig(req.Interface, req.PrivKey, req.Address, req.Endpoint, req.DNS)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "config": conf, "client_private_key": req.PrivKey})
+}

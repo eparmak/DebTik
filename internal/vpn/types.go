@@ -2,18 +2,25 @@ package vpn
 
 // OverallVPNStatus provides quick telemetry for the sidebar badges
 type OverallVPNStatus struct {
-	TotalPPPoE        int `json:"total_pppoe"`
-	ActivePPPoE       int `json:"active_pppoe"`
-	TotalWireGuard    int `json:"total_wireguard"`
-	ActiveWireGuard   int `json:"active_wireguard"`
-	TotalWireGuardPeers int `json:"total_wg_peers"`
-	TotalPPTP         int `json:"total_pptp"`
-	ActivePPTP        int `json:"active_pptp"`
-	TotalL2TP         int `json:"total_l2tp"`
-	ActiveL2TP        int `json:"active_l2tp"`
-	TotalIPSec        int `json:"total_ipsec"`
-	ActiveIPSec       int `json:"active_ipsec"`
-	TotalActiveTunnels int `json:"total_active_tunnels"`
+	TotalPPPoE          int  `json:"total_pppoe"`
+	ActivePPPoE         int  `json:"active_pppoe"`
+	TotalWireGuard      int  `json:"total_wireguard"`
+	ActiveWireGuard     int  `json:"active_wireguard"`
+	TotalWireGuardPeers int  `json:"total_wg_peers"`
+	TotalPPTP           int  `json:"total_pptp"`
+	ActivePPTP          int  `json:"active_pptp"`
+	TotalL2TP           int  `json:"total_l2tp"`
+	ActiveL2TP          int  `json:"active_l2tp"`
+	TotalIPSec          int  `json:"total_ipsec"`
+	ActiveIPSec         int  `json:"active_ipsec"`
+	TotalEoIP           int  `json:"total_eoip"`
+	ActiveEoIP          int  `json:"active_eoip"`
+	TotalPPPSessions    int  `json:"total_ppp_sessions"`
+	PPPoEServerRunning  bool `json:"pppoe_server_running"`
+	PPTPServerRunning   bool `json:"pptp_server_running"`
+	L2TPServerRunning   bool `json:"l2tp_server_running"`
+	IPSecServerRunning  bool `json:"ipsec_server_running"`
+	TotalActiveTunnels  int  `json:"total_active_tunnels"`
 }
 
 // ======================== PPPoE Client (MikroTik style) ========================

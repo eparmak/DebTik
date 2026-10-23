@@ -151,6 +151,40 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/vpn/ipsec/tunnels/{name}/start", s.handleInitiateIPSecTunnel)
 	s.mux.HandleFunc("POST /api/vpn/ipsec/tunnels/{name}/stop", s.handleTerminateIPSecTunnel)
 
+	// EoIP (Ethernet over IP / GRETAP)
+	s.mux.HandleFunc("GET /api/vpn/eoip", s.handleListEoIP)
+	s.mux.HandleFunc("POST /api/vpn/eoip", s.handleSaveEoIP)
+	s.mux.HandleFunc("DELETE /api/vpn/eoip/{id}", s.handleDeleteEoIP)
+	s.mux.HandleFunc("POST /api/vpn/eoip/{id}/state", s.handleSetEoIPState)
+
+	// PPP Profiles (/ppp profile)
+	s.mux.HandleFunc("GET /api/vpn/ppp/profiles", s.handleListPPPProfiles)
+	s.mux.HandleFunc("POST /api/vpn/ppp/profiles", s.handleSavePPPProfile)
+	s.mux.HandleFunc("DELETE /api/vpn/ppp/profiles/{name}", s.handleDeletePPPProfile)
+
+	// PPP Secrets (/ppp secret)
+	s.mux.HandleFunc("GET /api/vpn/ppp/secrets", s.handleListPPPSecrets)
+	s.mux.HandleFunc("POST /api/vpn/ppp/secrets", s.handleSavePPPSecret)
+	s.mux.HandleFunc("DELETE /api/vpn/ppp/secrets/{id}", s.handleDeletePPPSecret)
+	s.mux.HandleFunc("POST /api/vpn/ppp/secrets/{id}/state", s.handleSetPPPSecretState)
+
+	// Active PPP Sessions (/ppp active)
+	s.mux.HandleFunc("GET /api/vpn/ppp/active", s.handleListPPPSessions)
+	s.mux.HandleFunc("DELETE /api/vpn/ppp/active/{iface}", s.handleDisconnectPPPSession)
+
+	// VPN Server Settings
+	s.mux.HandleFunc("GET /api/vpn/servers/pppoe", s.handleGetPPPoEServer)
+	s.mux.HandleFunc("POST /api/vpn/servers/pppoe", s.handleSetPPPoEServer)
+	s.mux.HandleFunc("GET /api/vpn/servers/pptp", s.handleGetPPTPServer)
+	s.mux.HandleFunc("POST /api/vpn/servers/pptp", s.handleSetPPTPServer)
+	s.mux.HandleFunc("GET /api/vpn/servers/l2tp", s.handleGetL2TPServer)
+	s.mux.HandleFunc("POST /api/vpn/servers/l2tp", s.handleSetL2TPServer)
+	s.mux.HandleFunc("GET /api/vpn/servers/ipsec", s.handleGetIPSecServer)
+	s.mux.HandleFunc("POST /api/vpn/servers/ipsec", s.handleSetIPSecServer)
+
+	// WireGuard Client Config Generator
+	s.mux.HandleFunc("POST /api/vpn/wireguard/client-config", s.handleGenerateWGClientConfig)
+
 	// Web UI Static Files
 	if s.fsHandler != nil {
 		s.mux.Handle("/", s.fsHandler)

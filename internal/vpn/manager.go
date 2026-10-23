@@ -6,6 +6,8 @@ type Manager struct {
 	PPTP      *PPTPManager
 	L2TP      *L2TPManager
 	IPSec     *IPSecManager
+	EoIP      *EoIPManager
+	PPPServer *PPPServerManager
 }
 
 func NewManager() *Manager {
@@ -15,6 +17,8 @@ func NewManager() *Manager {
 		PPTP:      NewPPTPManager(),
 		L2TP:      NewL2TPManager(),
 		IPSec:     NewIPSecManager(),
+		EoIP:      NewEoIPManager(),
+		PPPServer: NewPPPServerManager(),
 	}
 }
 
@@ -26,6 +30,7 @@ func (m *Manager) GetOverallStatus() OverallVPNStatus {
 	pptpList := m.PPTP.List()
 	l2tpList := m.L2TP.List()
 	ipsecList := m.IPSec.List()
+	eoipList := m.EoIP.List()
 
 	activePPPoE := 0
 	for _, p := range pppoeList {
@@ -62,7 +67,20 @@ func (m *Manager) GetOverallStatus() OverallVPNStatus {
 		}
 	}
 
-	totalActive := activePPPoE + activeWG + activePPTP + activeL2TP + activeIPSec
+	activeEoIP := 0
+	for _, e := range eoipList {
+		if e.Running {
+			activeEoIP++
+		}
+	}
+
+	pppoeSrv := m.PPPServer.GetPPPoEServer()
+	pptpSrv := m.PPPServer.GetPPTPServer()
+	l2tpSrv := m.PPPServer.GetL2TPServer()
+	ipsecSrv := m.PPPServer.GetIPSecServer()
+	pppSessions := len(m.PPPServer.ListActiveSessions())
+
+	totalActive := activePPPoE + activeWG + activePPTP + activeL2TP + activeIPSec + activeEoIP + pppSessions
 
 	return OverallVPNStatus{
 		TotalPPPoE:          len(pppoeList),
@@ -76,6 +94,13 @@ func (m *Manager) GetOverallStatus() OverallVPNStatus {
 		ActiveL2TP:          activeL2TP,
 		TotalIPSec:          len(ipsecList),
 		ActiveIPSec:         activeIPSec,
+		TotalEoIP:           len(eoipList),
+		ActiveEoIP:          activeEoIP,
+		TotalPPPSessions:    pppSessions,
+		PPPoEServerRunning:  pppoeSrv.Running,
+		PPTPServerRunning:   pptpSrv.Running,
+		L2TPServerRunning:   l2tpSrv.Running,
+		IPSecServerRunning:  ipsecSrv.Running,
 		TotalActiveTunnels:  totalActive,
 	}
 }

@@ -427,3 +427,40 @@ func (m *WireGuardManager) generateWGConfigFile(ifaceName string) error {
 	path := fmt.Sprintf("/etc/wireguard/%s.conf", ifaceName)
 	return os.WriteFile(path, []byte(sb.String()), 0600)
 }
+
+// GenerateClientConfig creates a ready-to-use client .conf for mobile/desktop
+func (m *WireGuardManager) GenerateClientConfig(ifaceName, clientPrivKey, clientAddress, serverEndpoint, dns string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var targetIface *WireGuardInterface
+	for _, i := range m.interfaces {
+		if i.Name == ifaceName {
+			targetIface = &i
+			break
+		}
+	}
+	if targetIface == nil {
+		return "", fmt.Errorf("interface %s not found", ifaceName)
+	}
+
+	if dns == "" {
+		dns = "1.1.1.1, 8.8.8.8"
+	}
+	if serverEndpoint == "" {
+		serverEndpoint = fmt.Sprintf("YOUR_ROUTER_IP:%d", targetIface.ListenPort)
+	}
+
+	var sb strings.Builder
+	sb.WriteString("[Interface]\n")
+	sb.WriteString(fmt.Sprintf("PrivateKey = %s\n", clientPrivKey))
+	sb.WriteString(fmt.Sprintf("Address = %s\n", clientAddress))
+	sb.WriteString(fmt.Sprintf("DNS = %s\n", dns))
+	sb.WriteString("\n[Peer]\n")
+	sb.WriteString(fmt.Sprintf("PublicKey = %s\n", targetIface.PublicKey))
+	sb.WriteString(fmt.Sprintf("Endpoint = %s\n", serverEndpoint))
+	sb.WriteString("AllowedIPs = 0.0.0.0/0, ::/0\n")
+	sb.WriteString("PersistentKeepalive = 25\n")
+
+	return sb.String(), nil
+}
