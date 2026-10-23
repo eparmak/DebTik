@@ -1,0 +1,2114 @@
+// Proxmox RouterOS Frontend Application Logic
+let state = {
+  interfaces: [],
+  vlans: [],
+  systemStatus: null,
+  vpnStatus: null,
+  routes: [],
+  activeTab: 'dashboard',
+  ifaceFilter: 'all',
+  currentModalIface: null,
+  isPolling: true,
+  expandedParents: new Set(['eth0']),
+  pppoeData: null,
+  wgData: null,
+  ipsecData: null,
+  l2tpData: null,
+  pptpData: null
+};
+
+const API_BASE = '/api';
+
+// Initialize on page load
+document.addEventListener('DOMContentLoaded', () => {
+  const hash = window.location.hash.replace('#', '') || 'dashboard';
+  navigate(hash);
+
+  fetchData();
+  // Live polling every 2.5 seconds
+  setInterval(() => {
+    if (state.isPolling) {
+      fetchData(false);
+    }
+  }, 2500);
+});
+
+// Navigation Handler
+function navigate(tabName) {
+  state.activeTab = tabName;
+  window.location.hash = tabName;
+
+  // Update nav links styling
+  document.querySelectorAll('.nav-link').forEach(link => {
+    link.className = 'nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white';
+  });
+
+  const activeNav = document.getElementById(`nav-${tabName}`);
+  if (activeNav) {
+    activeNav.className = 'nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group bg-brand-500/10 text-brand-400 border border-brand-500/20';
+  }
+
+  // Update page headers
+  const titles = {
+    dashboard: { title: 'Dashboard Overview', sub: 'Live router performance and network telemetry' },
+    interfaces: { title: 'Network Interfaces', sub: 'Hierarchical view of physical interfaces and nested 802.1Q VLANs' },
+    vlans: { title: 'VLAN Virtual Networks', sub: 'IEEE 802.1Q sub-interface segmentation and routing' },
+    routes: { title: 'Kernel Routing Table', sub: 'Active IPv4 / IPv6 Linux kernel routes and gateways' },
+    pppoe: { title: 'PPPoE Client WAN', sub: 'Point-to-Point Protocol over Ethernet WAN access' },
+    wireguard: { title: 'WireGuard Kernel VPN', sub: 'Modern ultra-fast cryptographic VPN tunnel manager' },
+    ipsec: { title: 'IPSec (IKEv2) strongSwan', sub: 'Enterprise Site-to-Site & Roadwarrior IPSec controller' },
+    l2tp: { title: 'L2TP VPN Client', sub: 'Layer 2 Tunneling Protocol via xl2tpd' },
+    pptp: { title: 'PPTP VPN Client', sub: 'Point-to-Point Tunneling Protocol with MPPE-128 encryption' },
+    persistence: { title: 'Debian Configuration', sub: 'Native /etc/network/interfaces.d/ persistence manager' }
+  };
+
+  const header = titles[tabName] || titles.dashboard;
+  document.getElementById('page-title').innerText = header.title;
+  document.getElementById('page-subtitle').innerText = header.sub;
+
+  // Toggle sections
+  ['dashboard', 'interfaces', 'vlans', 'routes', 'pppoe', 'wireguard', 'ipsec', 'l2tp', 'pptp', 'persistence'].forEach(sec => {
+    const el = document.getElementById(`section-${sec}`);
+    if (el) {
+      if (sec === tabName) {
+        el.classList.remove('hidden');
+      } else {
+        el.classList.add('hidden');
+      }
+    }
+  });
+
+  if (tabName === 'routes') loadRoutes();
+  if (tabName === 'persistence') loadDebianConfig();
+  if (tabName === 'pppoe') loadPPPoE();
+  if (tabName === 'wireguard') loadWireGuard();
+  if (tabName === 'ipsec') loadIPSec();
+  if (tabName === 'l2tp') loadL2TP();
+  if (tabName === 'pptp') loadPPTP();
+}
+
+// Fetch all core system, network and VPN telemetry
+async function fetchData(isManual = false) {
+  const spinner = document.getElementById('refresh-spinner');
+  if (isManual && spinner) spinner.classList.add('animate-spin');
+
+  try {
+    const [statusRes, ifacesRes, vlansRes, vpnRes] = await Promise.all([
+      fetch(`${API_BASE}/system/status`),
+      fetch(`${API_BASE}/interfaces`),
+      fetch(`${API_BASE}/vlans`),
+      fetch(`${API_BASE}/vpn/status`)
+    ]);
+
+    if (statusRes.ok) state.systemStatus = await statusRes.json();
+    if (ifacesRes.ok) {
+      const ifacesData = await ifacesRes.json();
+      state.interfaces = Array.isArray(ifacesData) ? ifacesData : [];
+    }
+    if (vlansRes.ok) {
+      const vlansData = await vlansRes.json();
+      state.vlans = Array.isArray(vlansData) ? vlansData : [];
+    }
+    if (vpnRes.ok) state.vpnStatus = await vpnRes.json();
+
+    updateSystemMetrics();
+    updateBadges();
+
+    if (state.activeTab === 'dashboard') renderDashboard();
+    if (state.activeTab === 'interfaces') renderInterfacesList();
+    if (state.activeTab === 'vlans') renderVlansList();
+    if (state.activeTab === 'pppoe') loadPPPoE(false);
+    if (state.activeTab === 'wireguard') loadWireGuard(false);
+    if (state.activeTab === 'ipsec') loadIPSec(false);
+    if (state.activeTab === 'l2tp') loadL2TP(false);
+    if (state.activeTab === 'pptp') loadPPTP(false);
+
+  } catch (err) {
+    console.error('Failed to fetch router state:', err);
+  } finally {
+    if (isManual && spinner) {
+      setTimeout(() => spinner.classList.remove('animate-spin'), 300);
+    }
+  }
+}
+
+// Update Top KPI and Sidebar Telemetry
+function updateSystemMetrics() {
+  const s = state.systemStatus;
+  const v = state.vpnStatus;
+  if (!s) return;
+
+  // Sidebar
+  document.getElementById('side-hostname').innerText = s.hostname || 'debian-lxc';
+  document.getElementById('side-uptime').innerText = s.uptime_human || '0m';
+  document.getElementById('side-gateway-ip').innerText = s.default_gateway ? `GW: ${s.default_gateway}` : 'GW: Isolated';
+
+  if (s.cpu_load && s.cpu_load.length > 0) {
+    document.getElementById('side-cpu-val').innerText = s.cpu_load[0];
+    const cpuPct = Math.min(100, Math.round(parseFloat(s.cpu_load[0]) * 50));
+    document.getElementById('side-cpu-bar').style.width = `${Math.max(5, cpuPct)}%`;
+  }
+
+  document.getElementById('side-ram-val').innerText = `${Math.round(s.mem_usage_pct || 0)}%`;
+  document.getElementById('side-ram-bar').style.width = `${Math.max(5, Math.round(s.mem_usage_pct || 0))}%`;
+
+  // Dashboard Stats
+  document.getElementById('stat-ifaces-up').innerText = s.up_ifaces || 0;
+  document.getElementById('stat-ifaces-total').innerText = `${s.total_ifaces || 0} Total`;
+  document.getElementById('stat-ifaces-down').innerText = `${s.down_ifaces || 0} DOWN`;
+  document.getElementById('stat-vlans-count').innerText = s.vlan_ifaces || 0;
+
+  // VPN Status Indicators
+  if (v) {
+    const totalActive = v.total_active_tunnels || 0;
+    const statVpnActive = document.getElementById('stat-vpn-active');
+    if (statVpnActive) statVpnActive.innerText = totalActive;
+
+    const tunnelsDot = document.getElementById('tunnels-dot');
+    const tunnelsLabel = document.getElementById('tunnels-label');
+    if (tunnelsDot && tunnelsLabel) {
+      if (totalActive > 0) {
+        tunnelsDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+        tunnelsLabel.innerText = `${totalActive} Active VPN Tunnel${totalActive > 1 ? 's' : ''}`;
+      } else {
+        tunnelsDot.className = 'w-2 h-2 rounded-full bg-slate-500';
+        tunnelsLabel.innerText = '0 Active VPN Tunnels';
+      }
+    }
+
+    setDotBadge('badge-pppoe-status', (v.active_pppoe || 0) > 0 || v.pppoe_connected);
+    setDotBadge('badge-wg-status', (v.active_wireguard || 0) > 0 || v.wireguard_active);
+    setDotBadge('badge-ipsec-status', (v.active_ipsec || 0) > 0 || v.ipsec_active);
+    setDotBadge('badge-l2tp-status', (v.active_l2tp || 0) > 0 || v.l2tp_connected);
+    setDotBadge('badge-pptp-status', (v.active_pptp || 0) > 0 || v.pptp_connected);
+  }
+
+  // Total Live Bandwidth Rate
+  let totalRx = 0;
+  let totalTx = 0;
+  (state.interfaces || []).forEach(i => {
+    if (i.rate) {
+      totalRx += i.rate.rx_bytes_sec || 0;
+      totalTx += i.rate.tx_bytes_sec || 0;
+    }
+  });
+
+  document.getElementById('stat-traffic-rx').innerText = formatTraffic(totalRx);
+  document.getElementById('stat-traffic-tx').innerText = formatTraffic(totalTx);
+}
+
+function setDotBadge(id, active) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (active) {
+    el.className = 'w-2 h-2 rounded-full bg-emerald-400 shadow-sm shadow-emerald-400/80';
+  } else {
+    el.className = 'w-2 h-2 rounded-full bg-slate-600';
+  }
+}
+
+function updateBadges() {
+  document.getElementById('badge-ifaces-count').innerText = (state.interfaces || []).length;
+  document.getElementById('badge-vlans-count').innerText = (state.vlans || []).length;
+}
+
+// Render Dashboard View
+function renderDashboard() {
+  const matrix = document.getElementById('port-matrix');
+  matrix.innerHTML = '';
+
+  (state.interfaces || []).forEach(iface => {
+    const isUp = iface.state === 'UP';
+    const isVlan = iface.is_vlan;
+
+    const portCard = document.createElement('div');
+    portCard.className = `p-3 rounded-xl border transition-all cursor-pointer select-none group ${
+      isUp
+        ? (isVlan ? 'bg-cyan-950/20 border-cyan-800/60 hover:border-cyan-500' : 'bg-slate-800/80 border-slate-700/80 hover:border-brand-500')
+        : 'bg-slate-900/40 border-slate-800/60 opacity-60 hover:opacity-100 hover:border-slate-700'
+    }`;
+    portCard.onclick = () => openIfaceModal(iface.name);
+
+    let statusPillClass = isUp ? 'bg-emerald-500 shadow-sm shadow-emerald-500/50' : 'bg-rose-500';
+    if (isVlan) statusPillClass = isUp ? 'bg-cyan-400 shadow-sm shadow-cyan-400/50' : 'bg-rose-500';
+
+    portCard.innerHTML = `
+      <div class="flex items-center justify-between mb-2">
+        <span class="font-bold text-xs font-mono text-white group-hover:text-brand-400 transition truncate">${iface.name}</span>
+        <span class="w-2 h-2 rounded-full ${statusPillClass}"></span>
+      </div>
+      <div class="text-[11px] font-mono text-slate-300 truncate">${iface.ipv4 && iface.ipv4.length > 0 ? iface.ipv4[0] : (iface.mac || 'No IP')}</div>
+      <div class="mt-2 flex items-center justify-between text-[10px] text-slate-400">
+        <span class="uppercase tracking-wider font-semibold">${isVlan ? `VLAN ${iface.vlan_id}` : iface.type}</span>
+        <span>${iface.rate?.rx_human || '0 B/s'}</span>
+      </div>
+    `;
+    matrix.appendChild(portCard);
+  });
+
+  const ifaceTbody = document.getElementById('quick-interfaces-table');
+  ifaceTbody.innerHTML = '';
+  (state.interfaces || []).slice(0, 6).forEach(i => {
+    const isUp = i.state === 'UP';
+    const tr = document.createElement('tr');
+    tr.className = 'hover:bg-slate-800/40 transition cursor-pointer';
+    tr.onclick = () => openIfaceModal(i.name);
+    tr.innerHTML = `
+      <td class="py-2.5 font-bold text-white flex items-center gap-2">
+        <span class="w-1.5 h-1.5 rounded-full ${isUp ? 'bg-emerald-400' : 'bg-rose-400'}"></span>
+        <span>${i.name}</span>
+      </td>
+      <td class="py-2.5 text-slate-300 font-sans"><span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 text-slate-300">${i.role || 'LAN'}</span></td>
+      <td class="py-2.5 text-slate-300">${i.ipv4 && i.ipv4.length > 0 ? i.ipv4[0] : '<span class="text-slate-600">-</span>'}</td>
+      <td class="py-2.5 text-right font-sans font-semibold ${isUp ? 'text-emerald-400' : 'text-rose-400'}">${i.state}</td>
+    `;
+    ifaceTbody.appendChild(tr);
+  });
+
+  const vlanTbody = document.getElementById('quick-vlans-table');
+  vlanTbody.innerHTML = '';
+  const vlans = state.vlans || [];
+  if (vlans.length === 0) {
+    vlanTbody.innerHTML = `<tr><td colspan="4" class="py-4 text-center text-slate-500 font-sans">No VLANs configured. Click "+ Add" above to create one.</td></tr>`;
+  } else {
+    vlans.slice(0, 6).forEach(v => {
+      const tr = document.createElement('tr');
+      tr.className = 'hover:bg-slate-800/40 transition cursor-pointer';
+      tr.onclick = () => openIfaceModal(v.name);
+      tr.innerHTML = `
+        <td class="py-2.5"><span class="px-2 py-0.5 rounded text-[11px] bg-cyan-950 text-cyan-400 border border-cyan-800 font-bold">VLAN ${v.vlan_id}</span></td>
+        <td class="py-2.5 text-white font-bold">${v.name}</td>
+        <td class="py-2.5 text-slate-300">${v.ipv4 && v.ipv4.length > 0 ? v.ipv4[0] : '<span class="text-slate-600">Unnumbered</span>'}</td>
+        <td class="py-2.5 text-right text-slate-400">${v.parent_name || 'eth0'}</td>
+      `;
+      vlanTbody.appendChild(tr);
+    });
+  }
+}
+
+// Expand / Collapse Handlers
+function toggleExpand(parentName) {
+  if (state.expandedParents.has(parentName)) {
+    state.expandedParents.delete(parentName);
+  } else {
+    state.expandedParents.add(parentName);
+  }
+  renderInterfacesList();
+}
+
+function expandAllIfaces(expand) {
+  if (expand) {
+    (state.interfaces || []).forEach(i => {
+      if (!i.is_vlan) state.expandedParents.add(i.name);
+    });
+  } else {
+    state.expandedParents.clear();
+  }
+  renderInterfacesList();
+}
+
+// Filter and Render Hierarchical Interfaces List
+function filterIfaces(filter) {
+  state.ifaceFilter = filter;
+  document.querySelectorAll('.filter-btn').forEach(btn => {
+    btn.className = 'filter-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-white';
+  });
+  const activeBtn = document.getElementById(`filter-${filter}`);
+  if (activeBtn) {
+    activeBtn.className = 'filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-white border border-slate-700';
+  }
+  renderInterfacesList();
+}
+
+function renderInterfacesList() {
+  const tbody = document.getElementById('interfaces-tree-tbody');
+  const emptyState = document.getElementById('interfaces-empty-state');
+  const summary = document.getElementById('ifaces-list-summary');
+  const query = (document.getElementById('iface-search')?.value || '').toLowerCase();
+
+  tbody.innerHTML = '';
+
+  const allIfaces = state.interfaces || [];
+  const allVlans = state.vlans || [];
+
+  const parentIfaces = allIfaces.filter(i => !i.is_vlan);
+
+  const filteredParents = parentIfaces.filter(parent => {
+    const childVlans = allVlans.filter(v => v.parent_name === parent.name || v.name.startsWith(parent.name + '.'));
+
+    if (query) {
+      const matchParent = parent.name.toLowerCase().includes(query) || (parent.role || '').toLowerCase().includes(query);
+      const matchVlan = childVlans.some(v => v.name.toLowerCase().includes(query) || String(v.vlan_id).includes(query) || (v.description || '').toLowerCase().includes(query));
+      if (!matchParent && !matchVlan) return false;
+    }
+
+    if (state.ifaceFilter === 'has_vlans') return childVlans.length > 0;
+    if (state.ifaceFilter === 'physical') return parent.type !== 'loopback';
+    if (state.ifaceFilter === 'up') return parent.state === 'UP';
+    return true;
+  });
+
+  if (summary) {
+    summary.innerText = `${parentIfaces.length} Physical/Parent Links • ${allVlans.length} Active VLANs`;
+  }
+
+  if (filteredParents.length === 0) {
+    emptyState?.classList.remove('hidden');
+    return;
+  }
+  emptyState?.classList.add('hidden');
+
+  filteredParents.forEach(parent => {
+    const isUp = parent.state === 'UP';
+    const childVlans = allVlans.filter(v => v.parent_name === parent.name || v.name.startsWith(parent.name + '.'));
+    const isExpanded = state.expandedParents.has(parent.name);
+
+    const parentRow = document.createElement('tr');
+    parentRow.className = `hover:bg-slate-800/50 transition border-b border-slate-800/80 ${isExpanded ? 'bg-slate-900/80' : ''}`;
+
+    parentRow.innerHTML = `
+      <td class="py-3 px-3 text-center">
+        <button onclick="toggleExpand('${parent.name}')" title="${isExpanded ? 'Collapse VLANs' : 'Expand VLANs'}"
+                class="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-800 text-slate-400 hover:text-white transition">
+          <svg class="w-4 h-4 chevron-icon ${isExpanded ? 'chevron-open text-cyan-400' : 'text-slate-500'}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
+          </svg>
+        </button>
+      </td>
+      <td class="py-3 px-4">
+        <div class="flex items-center space-x-2.5">
+          <div class="w-7 h-7 rounded-lg bg-slate-800 border border-slate-700/80 flex items-center justify-center text-[10px] font-bold text-slate-300">
+            ${parent.type === 'loopback' ? 'LO' : 'NIC'}
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="font-bold text-white text-sm cursor-pointer hover:text-cyan-400" onclick="toggleExpand('${parent.name}')">${parent.name}</span>
+              ${childVlans.length > 0
+                ? `<span onclick="toggleExpand('${parent.name}')" class="cursor-pointer text-[10px] bg-cyan-950 text-cyan-400 border border-cyan-800/60 px-2 py-0.5 rounded-full font-bold hover:bg-cyan-900 transition">${childVlans.length} VLAN${childVlans.length > 1 ? 's' : ''}</span>`
+                : `<span onclick="toggleExpand('${parent.name}')" class="cursor-pointer text-[10px] bg-slate-800/60 text-slate-500 px-1.5 py-0.5 rounded font-mono hover:text-slate-300">0 VLANs</span>`
+              }
+            </div>
+            <div class="text-[10px] text-slate-500 font-sans mt-0.5">${parent.type}</div>
+          </div>
+        </div>
+      </td>
+      <td class="py-3 px-4 font-sans">
+        <div class="flex items-center gap-1.5">
+          <span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700/60">${parent.role || 'LAN'}</span>
+          <span class="text-xs text-slate-400 truncate max-w-[120px]">${parent.description || '-'}</span>
+        </div>
+      </td>
+      <td class="py-3 px-4">
+        ${parent.ipv4 && parent.ipv4.length > 0
+          ? `<div class="text-white font-medium">${parent.ipv4[0]}</div>`
+          : '<span class="text-slate-600 font-sans">Unassigned</span>'
+        }
+      </td>
+      <td class="py-3 px-4 text-slate-400 text-[11px]">
+        <div>${parent.mac || 'N/A'}</div>
+        <div class="text-[10px] text-slate-500">MTU ${parent.mtu}</div>
+      </td>
+      <td class="py-3 px-4 text-[11px]">
+        <div class="flex items-center space-x-2">
+          <span class="text-emerald-400">↓ ${parent.rate?.rx_human || '0 B/s'}</span>
+          <span class="text-cyan-400">↑ ${parent.rate?.tx_human || '0 B/s'}</span>
+        </div>
+      </td>
+      <td class="py-3 px-4 font-sans">
+        <button onclick="toggleInterfaceState('${parent.name}', '${isUp ? 'down' : 'up'}')"
+                class="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full transition ${
+                  isUp ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 hover:bg-rose-500/10 hover:text-rose-400 hover:border-rose-500/30' : 'bg-rose-500/10 text-rose-400 border border-rose-500/30 hover:bg-emerald-500/10 hover:text-emerald-400'
+                }" title="Click to toggle link status">
+          <span class="w-1.5 h-1.5 rounded-full ${isUp ? 'bg-emerald-400' : 'bg-rose-400'}"></span>
+          <span>${parent.state}</span>
+        </button>
+      </td>
+      <td class="py-3 px-4 text-right space-x-2 font-sans">
+        <button onclick="openVlanModal('${parent.name}')"
+                class="text-xs bg-cyan-950/60 hover:bg-cyan-900 text-cyan-300 font-semibold px-2.5 py-1 rounded-lg border border-cyan-800/70 shadow-sm transition">
+          + Add VLAN
+        </button>
+        <button onclick="openIfaceModal('${parent.name}')"
+                class="text-xs bg-slate-800 hover:bg-slate-700 text-white font-medium px-2.5 py-1 rounded-lg border border-slate-700 transition">
+          Configure
+        </button>
+      </td>
+    `;
+    tbody.appendChild(parentRow);
+
+    if (isExpanded) {
+      const drawerRow = document.createElement('tr');
+      drawerRow.className = 'bg-slate-950/80 border-b border-slate-800/90';
+
+      const drawerCell = document.createElement('td');
+      drawerCell.colSpan = 8;
+      drawerCell.className = 'p-0';
+
+      drawerCell.innerHTML = `
+        <div class="py-4 pl-12 pr-6 border-l-4 border-cyan-500 bg-gradient-to-r from-cyan-950/20 via-slate-900/40 to-transparent">
+          <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center space-x-3">
+              <span class="font-bold text-xs text-white uppercase tracking-wider flex items-center gap-1.5 font-sans">
+                <span>VLAN Sub-interfaces on <code class="text-cyan-300 lowercase">${parent.name}</code></span>
+              </span>
+              <span class="text-[11px] bg-cyan-950 text-cyan-400 px-2 py-0.5 rounded-full border border-cyan-800/60 font-mono">
+                ${childVlans.length} Attached
+              </span>
+            </div>
+            <button onclick="openVlanModal('${parent.name}')"
+                    class="flex items-center space-x-1.5 text-xs bg-cyan-600 hover:bg-cyan-500 text-white font-semibold px-3 py-1.5 rounded-lg shadow-md shadow-cyan-500/20 transition font-sans">
+              <span>+ Create VLAN on ${parent.name}</span>
+            </button>
+          </div>
+
+          ${childVlans.length === 0 ? `
+            <div class="p-6 text-center border border-dashed border-slate-800 rounded-xl bg-slate-900/40 font-sans">
+              <p class="text-xs text-slate-400 mb-2">No 802.1Q tagged VLANs have been created under <strong class="text-white">${parent.name}</strong> yet.</p>
+              <button onclick="openVlanModal('${parent.name}')" class="inline-flex items-center space-x-1.5 text-xs text-cyan-400 hover:text-cyan-300 bg-cyan-950/60 border border-cyan-800/70 px-3 py-1.5 rounded-lg transition font-medium">
+                <span>+ Create Your First VLAN on ${parent.name}</span>
+              </button>
+            </div>
+          ` : `
+            <div class="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900/90 shadow-inner">
+              <table class="w-full text-left text-xs font-mono">
+                <thead class="text-slate-400 bg-slate-950/70 border-b border-slate-800 uppercase tracking-wider text-[10px] font-sans">
+                  <tr>
+                    <th class="py-2.5 px-4">VLAN ID</th>
+                    <th class="py-2.5 px-4">Interface Device</th>
+                    <th class="py-2.5 px-4">Subnet Gateway</th>
+                    <th class="py-2.5 px-4">Role / Alias</th>
+                    <th class="py-2.5 px-4">MTU</th>
+                    <th class="py-2.5 px-4">Throughput</th>
+                    <th class="py-2.5 px-4">Status</th>
+                    <th class="py-2.5 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/70">
+                  ${childVlans.map(v => {
+                    const isVlanUp = v.state === 'UP';
+                    return `
+                      <tr class="hover:bg-slate-800/40 transition">
+                        <td class="py-2.5 px-4">
+                          <span class="px-2 py-0.5 rounded text-xs font-bold bg-cyan-950 text-cyan-300 border border-cyan-800 shadow-sm">
+                            VLAN ${v.vlan_id}
+                          </span>
+                        </td>
+                        <td class="py-2.5 px-4 font-bold text-white flex items-center gap-1.5">
+                          <span class="text-cyan-500">└─</span>
+                          <span>${v.name}</span>
+                        </td>
+                        <td class="py-2.5 px-4 text-emerald-400 font-medium">
+                          ${v.ipv4 && v.ipv4.length > 0 ? v.ipv4[0] : '<span class="text-slate-600 font-sans">Unassigned</span>'}
+                        </td>
+                        <td class="py-2.5 px-4 font-sans text-slate-300">
+                          <span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 text-slate-300 mr-1.5">${v.role || 'VLAN'}</span>
+                          <span class="text-slate-400 text-xs">${v.description || '-'}</span>
+                        </td>
+                        <td class="py-2.5 px-4 text-slate-400">${v.mtu}</td>
+                        <td class="py-2.5 px-4 text-[11px]">
+                          <span class="text-emerald-400">↓ ${v.rate?.rx_human || '0 B/s'}</span>
+                          <span class="text-cyan-400 ml-1.5">↑ ${v.rate?.tx_human || '0 B/s'}</span>
+                        </td>
+                        <td class="py-2.5 px-4 font-sans">
+                          <button onclick="toggleInterfaceState('${v.name}', '${isVlanUp ? 'down' : 'up'}')"
+                                  class="flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                                    isVlanUp ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'
+                                  }">
+                            <span class="w-1.5 h-1.5 rounded-full ${isVlanUp ? 'bg-emerald-400' : 'bg-rose-400'}"></span>
+                            <span>${v.state}</span>
+                          </button>
+                        </td>
+                        <td class="py-2.5 px-4 text-right space-x-1.5 font-sans">
+                          <button onclick="openIfaceModal('${v.name}')" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-2 py-0.5 rounded border border-slate-700">Edit</button>
+                          <button onclick="confirmDeleteVlan('${v.name}')" class="text-xs text-rose-400 hover:text-rose-300 hover:bg-rose-950/40 px-2 py-0.5 rounded transition">Delete</button>
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          `}
+        </div>
+      `;
+      drawerRow.appendChild(drawerCell);
+      tbody.appendChild(drawerRow);
+    }
+  });
+}
+
+// Render VLANs Dedicated View
+function renderVlansList() {
+  const tbody = document.getElementById('vlans-table-body');
+  const emptyState = document.getElementById('vlans-empty-state');
+  const countBadge = document.getElementById('vlans-table-count');
+  const query = (document.getElementById('vlan-search')?.value || '').toLowerCase();
+
+  tbody.innerHTML = '';
+  const allVlans = state.vlans || [];
+  countBadge.innerText = allVlans.length;
+
+  const filtered = allVlans.filter(v => {
+    if (!query) return true;
+    return v.name.toLowerCase().includes(query) ||
+           String(v.vlan_id).includes(query) ||
+           (v.description || '').toLowerCase().includes(query) ||
+           (v.ipv4 && v.ipv4.some(ip => ip.includes(query)));
+  });
+
+  if (allVlans.length === 0) {
+    emptyState.classList.remove('hidden');
+    return;
+  }
+  emptyState.classList.add('hidden');
+
+  filtered.forEach(v => {
+    const isUp = v.state === 'UP';
+    const tr = document.createElement('tr');
+    tr.className = 'hover:bg-slate-800/40 transition font-mono text-xs';
+
+    tr.innerHTML = `
+      <td class="py-3 px-4">
+        <span class="px-2.5 py-1 rounded-md text-xs font-bold bg-cyan-950 text-cyan-300 border border-cyan-800/70 shadow-sm">
+          VLAN ${v.vlan_id}
+        </span>
+      </td>
+      <td class="py-3 px-4 font-bold text-white">${v.name}</td>
+      <td class="py-3 px-4 text-slate-300">
+        <span class="bg-slate-800 text-slate-200 px-2 py-0.5 rounded text-[11px]">${v.parent_name || 'eth0'}</span>
+      </td>
+      <td class="py-3 px-4 text-emerald-400 font-medium">
+        ${v.ipv4 && v.ipv4.length > 0 ? v.ipv4[0] : '<span class="text-slate-600 font-sans">Unassigned</span>'}
+      </td>
+      <td class="py-3 px-4 text-slate-300 font-sans">
+        <span class="text-slate-400 text-xs">${v.description || v.role || '-'}</span>
+      </td>
+      <td class="py-3 px-4 text-slate-400">${v.mtu}</td>
+      <td class="py-3 px-4 font-sans">
+        <button onclick="toggleInterfaceState('${v.name}', '${isUp ? 'down' : 'up'}')"
+                class="flex items-center gap-1.5 text-xs font-semibold px-2 py-0.5 rounded-full ${
+                  isUp ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'
+                }">
+          <span class="w-1.5 h-1.5 rounded-full ${isUp ? 'bg-emerald-400' : 'bg-rose-400'}"></span>
+          <span>${v.state}</span>
+        </button>
+      </td>
+      <td class="py-3 px-4 text-right space-x-2 font-sans">
+        <button onclick="openIfaceModal('${v.name}')" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1 rounded border border-slate-700">Edit</button>
+        <button onclick="confirmDeleteVlan('${v.name}')" class="text-xs text-rose-400 hover:text-rose-300 hover:bg-rose-950/40 px-2 py-1 rounded transition">Delete</button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+// Toggle interface UP / DOWN
+async function toggleInterfaceState(name, newState) {
+  try {
+    const res = await fetch(`${API_BASE}/interfaces/${encodeURIComponent(name)}/state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ state: newState })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      showToast('Interface Updated', `Interface ${name} is now ${newState.toUpperCase()}`, 'success');
+      fetchData(false);
+    } else {
+      showToast('Error', data.message || 'Failed to toggle interface state', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+// ---------------- MikroTik Flag & Utilities ----------------
+function renderMikroTikFlag(running, disabled) {
+  if (running) {
+    return `<span class="inline-flex items-center justify-center w-5 h-5 rounded-md font-mono font-bold text-[11px] bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shadow-sm" title="Running (Connected)">R</span>`;
+  }
+  if (disabled) {
+    return `<span class="inline-flex items-center justify-center w-5 h-5 rounded-md font-mono font-bold text-[11px] bg-rose-500/20 text-rose-400 border border-rose-500/40 shadow-sm" title="Disabled">X</span>`;
+  }
+  return `<span class="inline-flex items-center justify-center w-5 h-5 rounded-md font-mono font-bold text-[11px] text-slate-500 bg-slate-800/80 border border-slate-700/60" title="Idle / Disconnected">-</span>`;
+}
+
+function copyToClipboard(text, label = 'Text') {
+  navigator.clipboard.writeText(text).then(() => {
+    showToast('Copied', `${label} copied to clipboard`, 'success');
+  }).catch(() => {
+    prompt('Copy value:', text);
+  });
+}
+
+// ======================== PPPoE Multi-Instance ========================
+async function loadPPPoE(populateInputs = true) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/pppoe/clients`);
+    const list = await res.json();
+    state.pppoeList = Array.isArray(list) ? list : [];
+
+    const badge = document.getElementById('pppoe-count-badge');
+    if (badge) badge.innerText = `${state.pppoeList.length} Interface${state.pppoeList.length !== 1 ? 's' : ''}`;
+
+    const tbody = document.getElementById('pppoe-table-body');
+    const empty = document.getElementById('pppoe-empty');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+
+    if (state.pppoeList.length === 0) {
+      if (empty) empty.classList.remove('hidden');
+    } else {
+      if (empty) empty.classList.add('hidden');
+      state.pppoeList.forEach(inst => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-800/40 transition text-xs';
+        tr.innerHTML = `
+          <td class="py-2.5 px-3 text-center">${renderMikroTikFlag(inst.running, inst.disabled)}</td>
+          <td class="py-2.5 px-3 font-bold text-white">${inst.name}</td>
+          <td class="py-2.5 px-3 text-cyan-400 font-mono">${inst.interface}</td>
+          <td class="py-2.5 px-3 text-slate-300 font-mono">${inst.username || '-'}</td>
+          <td class="py-2.5 px-3 font-mono ${inst.assigned_ip ? 'text-emerald-400 font-bold' : 'text-slate-500'}">${inst.assigned_ip || '-'}</td>
+          <td class="py-2.5 px-3 text-slate-400 font-mono">${inst.ppp_device || '-'}</td>
+          <td class="py-2.5 px-3 text-center">
+            <span class="px-2 py-0.5 rounded text-[10px] font-sans ${inst.default_route ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30' : 'bg-slate-800 text-slate-500'}">
+              ${inst.default_route ? 'Yes' : 'No'}
+            </span>
+          </td>
+          <td class="py-2.5 px-3 text-right space-x-2 font-sans">
+            ${inst.running ? `
+              <button onclick="disconnectPPPoEInstance('${inst.name}')" class="text-xs text-rose-400 hover:text-rose-300">Disconnect</button>
+            ` : `
+              <button onclick="connectPPPoEInstance('${inst.name}')" class="text-xs bg-blue-600/30 hover:bg-blue-600/50 text-blue-300 px-2 py-0.5 rounded border border-blue-500/30">Connect</button>
+            `}
+            <button onclick="togglePPPoEState('${inst.name}', ${inst.disabled ? 'true' : 'false'})" class="text-xs text-slate-400 hover:text-white">
+              ${inst.disabled ? 'Enable' : 'Disable'}
+            </button>
+            <button onclick="openEditPPPoEModal('${inst.name}')" class="text-xs text-slate-400 hover:text-white">Edit</button>
+            <button onclick="deletePPPoEInstance('${inst.name}')" class="text-xs text-slate-500 hover:text-rose-400">Delete</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+  } catch (err) {
+    console.error('Failed to load PPPoE:', err);
+  }
+}
+
+function openAddPPPoEModal() {
+  document.getElementById('pppoe-modal-title').innerText = 'Add PPPoE Client Interface';
+  document.getElementById('pppoe-modal-edit-orig').value = '';
+  document.getElementById('pppoe-modal-name').value = `pppoe-out${(state.pppoeList || []).length + 1}`;
+  document.getElementById('pppoe-modal-name').readOnly = false;
+  document.getElementById('pppoe-modal-user').value = '';
+  document.getElementById('pppoe-modal-pass').value = '';
+  document.getElementById('pppoe-modal-service').value = '';
+  document.getElementById('pppoe-modal-mtu').value = '1492';
+  document.getElementById('pppoe-modal-defroute').checked = true;
+  document.getElementById('pppoe-modal-reconnect').checked = true;
+  document.getElementById('pppoe-modal-disabled').checked = false;
+
+  // Populate interfaces
+  const sel = document.getElementById('pppoe-modal-iface');
+  sel.innerHTML = '';
+  (state.interfaces || []).forEach(i => {
+    if (i.name === 'lo') return;
+    const opt = document.createElement('option');
+    opt.value = i.name;
+    opt.innerText = `${i.name} (${i.role || i.type})`;
+    sel.appendChild(opt);
+  });
+
+  document.getElementById('pppoe-modal').classList.remove('hidden');
+}
+
+function openEditPPPoEModal(name) {
+  const inst = (state.pppoeList || []).find(i => i.name === name);
+  if (!inst) return;
+
+  document.getElementById('pppoe-modal-title').innerText = `Edit PPPoE Client: ${name}`;
+  document.getElementById('pppoe-modal-edit-orig').value = name;
+  document.getElementById('pppoe-modal-name').value = inst.name;
+  document.getElementById('pppoe-modal-name').readOnly = true;
+  document.getElementById('pppoe-modal-user').value = inst.username || '';
+  document.getElementById('pppoe-modal-pass').value = inst.password || '';
+  document.getElementById('pppoe-modal-service').value = inst.service_name || '';
+  document.getElementById('pppoe-modal-mtu').value = inst.mtu || 1492;
+  document.getElementById('pppoe-modal-defroute').checked = inst.default_route ?? true;
+  document.getElementById('pppoe-modal-reconnect').checked = inst.auto_reconnect ?? true;
+  document.getElementById('pppoe-modal-disabled').checked = !!inst.disabled;
+
+  const sel = document.getElementById('pppoe-modal-iface');
+  sel.innerHTML = '';
+  (state.interfaces || []).forEach(i => {
+    if (i.name === 'lo') return;
+    const opt = document.createElement('option');
+    opt.value = i.name;
+    opt.innerText = `${i.name} (${i.role || i.type})`;
+    if (i.name === inst.interface) opt.selected = true;
+    sel.appendChild(opt);
+  });
+
+  document.getElementById('pppoe-modal').classList.remove('hidden');
+}
+
+function closePPPoEModal() {
+  document.getElementById('pppoe-modal').classList.add('hidden');
+}
+
+async function submitSavePPPoE(e) {
+  e.preventDefault();
+  const name = document.getElementById('pppoe-modal-name').value.trim();
+  const iface = document.getElementById('pppoe-modal-iface').value;
+  const user = document.getElementById('pppoe-modal-user').value.trim();
+  const pass = document.getElementById('pppoe-modal-pass').value;
+  const service = document.getElementById('pppoe-modal-service').value.trim();
+  const mtu = parseInt(document.getElementById('pppoe-modal-mtu').value, 10) || 1492;
+  const defRoute = document.getElementById('pppoe-modal-defroute').checked;
+  const reconnect = document.getElementById('pppoe-modal-reconnect').checked;
+  const disabled = document.getElementById('pppoe-modal-disabled').checked;
+
+  try {
+    const res = await fetch(`${API_BASE}/vpn/pppoe/clients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name,
+        interface: iface,
+        username: user,
+        password: pass,
+        service_name: service,
+        mtu,
+        default_route: defRoute,
+        auto_reconnect: reconnect,
+        disabled
+      })
+    });
+    if (res.ok) {
+      showToast('PPPoE Saved', `Configuration for ${name} saved`, 'success');
+      closePPPoEModal();
+      loadPPPoE(false);
+      fetchData(false);
+    } else {
+      const err = await res.json();
+      showToast('Error', err.message || 'Failed to save PPPoE', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function connectPPPoEInstance(name) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/pppoe/clients/${encodeURIComponent(name)}/connect`, { method: 'POST' });
+    if (res.ok) {
+      showToast('Connecting', `Dialing ${name}...`, 'info');
+      setTimeout(() => loadPPPoE(false), 2000);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function disconnectPPPoEInstance(name) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/pppoe/clients/${encodeURIComponent(name)}/disconnect`, { method: 'POST' });
+    if (res.ok) {
+      showToast('Disconnected', `${name} session terminated`, 'info');
+      setTimeout(() => loadPPPoE(false), 1000);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function togglePPPoEState(name, enable) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/pppoe/clients/${encodeURIComponent(name)}/state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: enable })
+    });
+    if (res.ok) {
+      showToast(enable ? 'Enabled' : 'Disabled', `${name} is now ${enable ? 'enabled' : 'disabled'}`, 'info');
+      loadPPPoE(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function deletePPPoEInstance(name) {
+  if (!confirm(`Are you sure you want to delete PPPoE client ${name}?`)) return;
+  try {
+    const res = await fetch(`${API_BASE}/vpn/pppoe/clients/${encodeURIComponent(name)}`, { method: 'DELETE' });
+    if (res.ok) {
+      showToast('Deleted', `PPPoE client ${name} removed`, 'success');
+      loadPPPoE(false);
+      fetchData(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+// ======================== WireGuard Multi-Interface & Multi-Peer ========================
+state.wgSubTab = 'ifaces';
+
+function switchWGSubTab(tab) {
+  state.wgSubTab = tab;
+  const ifacesPanel = document.getElementById('wg-subtab-ifaces');
+  const peersPanel = document.getElementById('wg-subtab-peers');
+  const ifacesBtn = document.getElementById('wg-subtab-btn-ifaces');
+  const peersBtn = document.getElementById('wg-subtab-btn-peers');
+
+  if (tab === 'ifaces') {
+    ifacesPanel?.classList.remove('hidden');
+    peersPanel?.classList.add('hidden');
+    ifacesBtn.className = 'px-4 py-2.5 text-xs font-bold border-b-2 border-rose-500 text-white transition flex items-center gap-2';
+    peersBtn.className = 'px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2';
+  } else {
+    ifacesPanel?.classList.add('hidden');
+    peersPanel?.classList.remove('hidden');
+    ifacesBtn.className = 'px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2';
+    peersBtn.className = 'px-4 py-2.5 text-xs font-bold border-b-2 border-rose-500 text-white transition flex items-center gap-2';
+    renderWGPeers();
+  }
+}
+
+async function loadWireGuard(populateInputs = true) {
+  try {
+    const [ifacesRes, peersRes] = await Promise.all([
+      fetch(`${API_BASE}/vpn/wireguard/interfaces`),
+      fetch(`${API_BASE}/vpn/wireguard/peers`)
+    ]);
+
+    const ifaces = ifacesRes.ok ? await ifacesRes.json() : [];
+    const peers = peersRes.ok ? await peersRes.json() : [];
+
+    state.wgInterfaces = Array.isArray(ifaces) ? ifaces : [];
+    state.wgPeers = Array.isArray(peers) ? peers : [];
+
+    // Badges
+    const ifacesCountBadge = document.getElementById('wg-ifaces-count');
+    if (ifacesCountBadge) ifacesCountBadge.innerText = `${state.wgInterfaces.length} Interfaces`;
+    const peersCountBadge = document.getElementById('wg-peers-count');
+    if (peersCountBadge) peersCountBadge.innerText = `${state.wgPeers.length} Peers`;
+
+    const subTabIfaces = document.getElementById('wg-subtab-badge-ifaces');
+    if (subTabIfaces) subTabIfaces.innerText = state.wgInterfaces.length;
+    const subTabPeers = document.getElementById('wg-subtab-badge-peers');
+    if (subTabPeers) subTabPeers.innerText = state.wgPeers.length;
+
+    // Render Interfaces
+    const ifacesTbody = document.getElementById('wg-ifaces-table-body');
+    const ifacesEmpty = document.getElementById('wg-ifaces-empty');
+    if (ifacesTbody) {
+      ifacesTbody.innerHTML = '';
+      if (state.wgInterfaces.length === 0) {
+        if (ifacesEmpty) ifacesEmpty.classList.remove('hidden');
+      } else {
+        if (ifacesEmpty) ifacesEmpty.classList.add('hidden');
+        state.wgInterfaces.forEach(iface => {
+          const peersOnIface = state.wgPeers.filter(p => p.interface === iface.name).length;
+          const tr = document.createElement('tr');
+          tr.className = 'hover:bg-slate-800/40 transition text-xs';
+          tr.innerHTML = `
+            <td class="py-2.5 px-3 text-center">${renderMikroTikFlag(iface.running, iface.disabled)}</td>
+            <td class="py-2.5 px-3 font-bold text-white">${iface.name}</td>
+            <td class="py-2.5 px-3 text-amber-400 font-mono">${iface.listen_port}</td>
+            <td class="py-2.5 px-3 text-emerald-400 font-mono">${iface.address || '-'}</td>
+            <td class="py-2.5 px-3 text-slate-300 font-mono">
+              <span class="cursor-pointer hover:text-white" onclick="copyToClipboard('${iface.public_key}', 'Public Key')" title="Click to copy: ${iface.public_key}">
+                ${(iface.public_key || '').substring(0, 10)}... 📋
+              </span>
+            </td>
+            <td class="py-2.5 px-3 text-slate-400 font-mono">${iface.mtu || 1420}</td>
+            <td class="py-2.5 px-3 text-center">
+              <span class="px-2 py-0.5 rounded text-[10px] font-sans bg-slate-800 text-slate-300">${peersOnIface} peer${peersOnIface !== 1 ? 's' : ''}</span>
+            </td>
+            <td class="py-2.5 px-3 text-right space-x-2 font-sans">
+              ${iface.running ? `
+                <button onclick="stopWGInterface('${iface.name}')" class="text-xs text-rose-400 hover:text-rose-300">Stop</button>
+              ` : `
+                <button onclick="startWGInterface('${iface.name}')" class="text-xs bg-rose-600/30 hover:bg-rose-600/50 text-rose-300 px-2 py-0.5 rounded border border-rose-500/30">Start</button>
+              `}
+              <button onclick="toggleWGInterfaceState('${iface.name}', ${iface.disabled ? 'true' : 'false'})" class="text-xs text-slate-400 hover:text-white">
+                ${iface.disabled ? 'Enable' : 'Disable'}
+              </button>
+              <button onclick="openEditWGInterfaceModal('${iface.name}')" class="text-xs text-slate-400 hover:text-white">Edit</button>
+              <button onclick="deleteWGInterface('${iface.name}')" class="text-xs text-slate-500 hover:text-rose-400">Delete</button>
+            </td>
+          `;
+          ifacesTbody.appendChild(tr);
+        });
+      }
+    }
+
+    // Populate filter dropdown in peers tab
+    const filterSel = document.getElementById('wg-peers-filter-iface');
+    if (filterSel) {
+      const currentVal = filterSel.value;
+      filterSel.innerHTML = '<option value="">All Interfaces</option>';
+      state.wgInterfaces.forEach(i => {
+        const opt = document.createElement('option');
+        opt.value = i.name;
+        opt.innerText = i.name;
+        if (i.name === currentVal) opt.selected = true;
+        filterSel.appendChild(opt);
+      });
+    }
+
+    renderWGPeers();
+  } catch (err) {
+    console.error('Failed to load WireGuard:', err);
+  }
+}
+
+function renderWGPeers() {
+  const filterSel = document.getElementById('wg-peers-filter-iface');
+  const selectedIface = filterSel ? filterSel.value : '';
+
+  const tbody = document.getElementById('wg-peers-table-body');
+  const empty = document.getElementById('wg-peers-empty');
+  if (!tbody) return;
+  tbody.innerHTML = '';
+
+  const filtered = selectedIface ? state.wgPeers.filter(p => p.interface === selectedIface) : state.wgPeers;
+
+  if (filtered.length === 0) {
+    if (empty) empty.classList.remove('hidden');
+  } else {
+    if (empty) empty.classList.add('hidden');
+    filtered.forEach(p => {
+      const isOnline = p.latest_handshake && !p.latest_handshake.includes('Never');
+      const tr = document.createElement('tr');
+      tr.className = 'hover:bg-slate-800/40 transition text-xs';
+      tr.innerHTML = `
+        <td class="py-2.5 px-3 text-center">${renderMikroTikFlag(isOnline, p.disabled)}</td>
+        <td class="py-2.5 px-3 font-mono font-bold text-rose-400">${p.interface}</td>
+        <td class="py-2.5 px-3 font-bold text-white font-sans">${p.name || 'Unnamed'}</td>
+        <td class="py-2.5 px-3 text-slate-300 font-mono">
+          <span class="cursor-pointer hover:text-white" onclick="copyToClipboard('${p.public_key}', 'Peer Public Key')" title="${p.public_key}">
+            ${p.public_key.substring(0, 10)}... 📋
+          </span>
+        </td>
+        <td class="py-2.5 px-3 text-emerald-400 font-mono font-semibold">${(p.allowed_ips || []).join(', ')}</td>
+        <td class="py-2.5 px-3 text-slate-400 font-mono">${p.endpoint_address ? (p.endpoint_address + (p.endpoint_port ? ':' + p.endpoint_port : '')) : '-'}</td>
+        <td class="py-2.5 px-3 text-slate-300 font-sans">${p.latest_handshake || 'Never'}</td>
+        <td class="py-2.5 px-3 font-mono text-[11px]">
+          <span class="text-emerald-400">↓ ${p.transfer_rx_human || '0 B'}</span>
+          <span class="text-cyan-400 ml-1">↑ ${p.transfer_tx_human || '0 B'}</span>
+        </td>
+        <td class="py-2.5 px-3 text-right font-sans">
+          <button onclick="deleteWGPeer('${p.interface}', '${p.public_key}')" class="text-xs text-rose-400 hover:text-rose-300">Delete</button>
+        </td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+}
+
+function openAddWGInterfaceModal() {
+  document.getElementById('wg-iface-modal-title').innerText = 'Add WireGuard Interface';
+  document.getElementById('wg-iface-modal-edit-orig').value = '';
+  document.getElementById('wg-iface-modal-name').value = `wg${(state.wgInterfaces || []).length}`;
+  document.getElementById('wg-iface-modal-name').readOnly = false;
+  document.getElementById('wg-iface-modal-port').value = 51820 + (state.wgInterfaces || []).length;
+  document.getElementById('wg-iface-modal-addr').value = `10.${10 + (state.wgInterfaces || []).length}.0.1/24`;
+  document.getElementById('wg-iface-modal-mtu').value = '1420';
+  document.getElementById('wg-iface-modal-pubkey').value = '';
+  document.getElementById('wg-iface-modal-privkey').value = '';
+  document.getElementById('wg-iface-modal-disabled').checked = false;
+
+  generateWGInterfaceKeys();
+  document.getElementById('wg-iface-modal').classList.remove('hidden');
+}
+
+function openEditWGInterfaceModal(name) {
+  const iface = (state.wgInterfaces || []).find(i => i.name === name);
+  if (!iface) return;
+
+  document.getElementById('wg-iface-modal-title').innerText = `Edit WireGuard Interface: ${name}`;
+  document.getElementById('wg-iface-modal-edit-orig').value = name;
+  document.getElementById('wg-iface-modal-name').value = iface.name;
+  document.getElementById('wg-iface-modal-name').readOnly = true;
+  document.getElementById('wg-iface-modal-port').value = iface.listen_port || 51820;
+  document.getElementById('wg-iface-modal-addr').value = iface.address || '';
+  document.getElementById('wg-iface-modal-mtu').value = iface.mtu || 1420;
+  document.getElementById('wg-iface-modal-pubkey').value = iface.public_key || '';
+  document.getElementById('wg-iface-modal-privkey').value = iface.private_key || '';
+  document.getElementById('wg-iface-modal-disabled').checked = !!iface.disabled;
+
+  document.getElementById('wg-iface-modal').classList.remove('hidden');
+}
+
+function closeAddWGInterfaceModal() {
+  document.getElementById('wg-iface-modal').classList.add('hidden');
+}
+
+async function generateWGInterfaceKeys() {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/wireguard/genkeys`, { method: 'POST' });
+    const keys = await res.json();
+    if (res.ok) {
+      document.getElementById('wg-iface-modal-privkey').value = keys.private_key;
+      document.getElementById('wg-iface-modal-pubkey').value = keys.public_key;
+    }
+  } catch (err) {
+    showToast('Error', 'Failed to generate keypair: ' + err.message, 'error');
+  }
+}
+
+async function submitSaveWGInterface(e) {
+  e.preventDefault();
+  const name = document.getElementById('wg-iface-modal-name').value.trim();
+  const port = parseInt(document.getElementById('wg-iface-modal-port').value, 10) || 51820;
+  const addr = document.getElementById('wg-iface-modal-addr').value.trim();
+  const mtu = parseInt(document.getElementById('wg-iface-modal-mtu').value, 10) || 1420;
+  const pub = document.getElementById('wg-iface-modal-pubkey').value.trim();
+  const priv = document.getElementById('wg-iface-modal-privkey').value.trim();
+  const disabled = document.getElementById('wg-iface-modal-disabled').checked;
+
+  try {
+    const res = await fetch(`${API_BASE}/vpn/wireguard/interfaces`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name,
+        listen_port: port,
+        address: addr,
+        mtu,
+        public_key: pub,
+        private_key: priv,
+        disabled
+      })
+    });
+    if (res.ok) {
+      showToast('WireGuard Saved', `Interface ${name} configured`, 'success');
+      closeAddWGInterfaceModal();
+      loadWireGuard(false);
+      fetchData(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function startWGInterface(name) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/wireguard/interfaces/${encodeURIComponent(name)}/start`, { method: 'POST' });
+    if (res.ok) {
+      showToast('Interface UP', `Started WireGuard interface ${name}`, 'success');
+      loadWireGuard(false);
+      fetchData(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function stopWGInterface(name) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/wireguard/interfaces/${encodeURIComponent(name)}/stop`, { method: 'POST' });
+    if (res.ok) {
+      showToast('Interface DOWN', `Stopped WireGuard interface ${name}`, 'info');
+      loadWireGuard(false);
+      fetchData(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function toggleWGInterfaceState(name, enable) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/wireguard/interfaces/${encodeURIComponent(name)}/state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: enable })
+    });
+    if (res.ok) {
+      showToast(enable ? 'Enabled' : 'Disabled', `${name} state updated`, 'info');
+      loadWireGuard(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function deleteWGInterface(name) {
+  if (!confirm(`Are you sure you want to delete WireGuard interface ${name}?`)) return;
+  try {
+    const res = await fetch(`${API_BASE}/vpn/wireguard/interfaces/${encodeURIComponent(name)}`, { method: 'DELETE' });
+    if (res.ok) {
+      showToast('Deleted', `Interface ${name} removed`, 'success');
+      loadWireGuard(false);
+      fetchData(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+function openAddWGPeerModal() {
+  const sel = document.getElementById('wg-peer-modal-iface');
+  sel.innerHTML = '';
+  (state.wgInterfaces || []).forEach(i => {
+    const opt = document.createElement('option');
+    opt.value = i.name;
+    opt.innerText = `${i.name} (${i.address || 'No IP'})`;
+    sel.appendChild(opt);
+  });
+
+  if ((state.wgInterfaces || []).length === 0) {
+    showToast('No Interfaces', 'Please add a WireGuard interface first before adding peers', 'warning');
+    openAddWGInterfaceModal();
+    return;
+  }
+
+  document.getElementById('wg-peer-modal-name').value = '';
+  document.getElementById('wg-peer-modal-pubkey').value = '';
+  document.getElementById('wg-peer-modal-allowedips').value = '10.10.0.2/32';
+  document.getElementById('wg-peer-modal-endpoint').value = '';
+  document.getElementById('wg-peer-modal-keepalive').value = '25';
+  document.getElementById('wg-peer-modal-preshared').value = '';
+  document.getElementById('wg-peer-modal-disabled').checked = false;
+
+  document.getElementById('wg-peer-modal').classList.remove('hidden');
+}
+
+function closeAddWGPeerModal() {
+  document.getElementById('wg-peer-modal').classList.add('hidden');
+}
+
+async function submitSaveWGPeer(e) {
+  e.preventDefault();
+  const iface = document.getElementById('wg-peer-modal-iface').value;
+  const name = document.getElementById('wg-peer-modal-name').value.trim();
+  const pub = document.getElementById('wg-peer-modal-pubkey').value.trim();
+  const allowed = document.getElementById('wg-peer-modal-allowedips').value.split(',').map(s => s.trim());
+  const ep = document.getElementById('wg-peer-modal-endpoint').value.trim();
+  const keepalive = parseInt(document.getElementById('wg-peer-modal-keepalive').value, 10) || 25;
+  const psk = document.getElementById('wg-peer-modal-preshared').value.trim();
+  const disabled = document.getElementById('wg-peer-modal-disabled').checked;
+
+  let epAddr = ep;
+  let epPort = 0;
+  if (ep.includes(':')) {
+    const parts = ep.split(':');
+    epAddr = parts[0];
+    epPort = parseInt(parts[1], 10) || 0;
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/vpn/wireguard/peers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        interface: iface,
+        name,
+        public_key: pub,
+        allowed_ips: allowed,
+        endpoint_address: epAddr,
+        endpoint_port: epPort,
+        persistent_keepalive: keepalive,
+        preshared_key: psk,
+        disabled
+      })
+    });
+    if (res.ok) {
+      showToast('Peer Saved', `Peer ${name} added to ${iface}`, 'success');
+      closeAddWGPeerModal();
+      loadWireGuard(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function deleteWGPeer(iface, pubkey) {
+  if (!confirm(`Are you sure you want to remove peer from ${iface}?`)) return;
+  try {
+    const res = await fetch(`${API_BASE}/vpn/wireguard/peers/${encodeURIComponent(iface)}/${encodeURIComponent(pubkey)}`, {
+      method: 'DELETE'
+    });
+    if (res.ok) {
+      showToast('Peer Deleted', 'WireGuard peer removed', 'success');
+      loadWireGuard(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+// ======================== IPSec Multi-Tunnel ========================
+async function loadIPSec(populateInputs = true) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/ipsec/tunnels`);
+    const list = await res.json();
+    state.ipsecTunnels = Array.isArray(list) ? list : [];
+
+    const activeCount = state.ipsecTunnels.filter(t => t.running || t.status === 'ESTABLISHED').length;
+    const badge = document.getElementById('ipsec-sas-badge');
+    if (badge) badge.innerText = `${activeCount} Active SAs`;
+
+    const tbody = document.getElementById('ipsec-table-body');
+    const empty = document.getElementById('ipsec-empty');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+
+    if (state.ipsecTunnels.length === 0) {
+      if (empty) empty.classList.remove('hidden');
+    } else {
+      if (empty) empty.classList.add('hidden');
+      state.ipsecTunnels.forEach(c => {
+        const isEstablished = c.running || c.status === 'ESTABLISHED';
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-800/40 transition text-xs';
+        tr.innerHTML = `
+          <td class="py-2.5 px-3 text-center">${renderMikroTikFlag(isEstablished, c.disabled)}</td>
+          <td class="py-2.5 px-4 font-bold text-white">${c.name}</td>
+          <td class="py-2.5 px-4 text-emerald-400 font-mono">${c.local_subnet || '-'}</td>
+          <td class="py-2.5 px-4 text-slate-300 font-mono">${c.remote_addrs || '-'}</td>
+          <td class="py-2.5 px-4 text-cyan-400 font-mono">${c.remote_subnet || '-'}</td>
+          <td class="py-2.5 px-4 font-sans">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+              isEstablished ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-slate-800 text-slate-400'
+            }">${c.status || (isEstablished ? 'ESTABLISHED' : 'DISCONNECTED')}</span>
+          </td>
+          <td class="py-2.5 px-4 text-right space-x-2 font-sans">
+            ${isEstablished ? `
+              <button onclick="stopIPSecTunnel('${c.name}')" class="text-xs text-rose-400 hover:text-rose-300">Terminate</button>
+            ` : `
+              <button onclick="startIPSecTunnel('${c.name}')" class="text-xs bg-amber-600/30 hover:bg-amber-600/50 text-amber-300 px-2 py-0.5 rounded border border-amber-500/30">Initiate</button>
+            `}
+            <button onclick="toggleIPSecState('${c.name}', ${c.disabled ? 'true' : 'false'})" class="text-xs text-slate-400 hover:text-white">
+              ${c.disabled ? 'Enable' : 'Disable'}
+            </button>
+            <button onclick="openEditIPSecModal('${c.name}')" class="text-xs text-slate-400 hover:text-white">Edit</button>
+            <button onclick="deleteIPSecConn('${c.name}')" class="text-xs text-slate-500 hover:text-rose-400">Delete</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+  } catch (err) {
+    console.error('Failed to load IPSec:', err);
+  }
+}
+
+function openAddIPSecModal() {
+  document.getElementById('ipsec-modal-title').innerText = 'Configure IPSec IKEv2 Tunnel';
+  document.getElementById('ipsec-modal-name').value = `ipsec-${(state.ipsecTunnels || []).length + 1}`;
+  document.getElementById('ipsec-modal-name').readOnly = false;
+  document.getElementById('ipsec-modal-localts').value = '192.168.10.0/24';
+  document.getElementById('ipsec-modal-remotets').value = '192.168.20.0/24';
+  document.getElementById('ipsec-modal-remotegw').value = '';
+  document.getElementById('ipsec-modal-psk').value = '';
+  document.getElementById('ipsec-modal-ikeprop').value = 'aes256-sha256-modp2048,default';
+  document.getElementById('ipsec-modal-espprop').value = 'aes256-sha256-modp2048,default';
+  document.getElementById('ipsec-modal-autostart').checked = true;
+  document.getElementById('ipsec-modal-disabled').checked = false;
+
+  document.getElementById('ipsec-modal').classList.remove('hidden');
+}
+
+function openEditIPSecModal(name) {
+  const conn = (state.ipsecTunnels || []).find(c => c.name === name);
+  if (!conn) return;
+
+  document.getElementById('ipsec-modal-title').innerText = `Edit IPSec Tunnel: ${name}`;
+  document.getElementById('ipsec-modal-name').value = conn.name;
+  document.getElementById('ipsec-modal-name').readOnly = true;
+  document.getElementById('ipsec-modal-localts').value = conn.local_subnet || '';
+  document.getElementById('ipsec-modal-remotets').value = conn.remote_subnet || '';
+  document.getElementById('ipsec-modal-remotegw').value = conn.remote_addrs || '';
+  document.getElementById('ipsec-modal-psk').value = conn.preshared_key || '';
+  document.getElementById('ipsec-modal-ikeprop').value = conn.ike_proposals || 'aes256-sha256-modp2048,default';
+  document.getElementById('ipsec-modal-espprop').value = conn.esp_proposals || 'aes256-sha256-modp2048,default';
+  document.getElementById('ipsec-modal-autostart').checked = conn.auto_start ?? true;
+  document.getElementById('ipsec-modal-disabled').checked = !!conn.disabled;
+
+  document.getElementById('ipsec-modal').classList.remove('hidden');
+}
+
+function closeAddIPSecModal() {
+  document.getElementById('ipsec-modal').classList.add('hidden');
+}
+
+async function submitSaveIPSec(e) {
+  e.preventDefault();
+  const name = document.getElementById('ipsec-modal-name').value.trim();
+  const localts = document.getElementById('ipsec-modal-localts').value.trim();
+  const remotets = document.getElementById('ipsec-modal-remotets').value.trim();
+  const remotegw = document.getElementById('ipsec-modal-remotegw').value.trim();
+  const psk = document.getElementById('ipsec-modal-psk').value;
+  const ike = document.getElementById('ipsec-modal-ikeprop').value.trim();
+  const esp = document.getElementById('ipsec-modal-espprop').value.trim();
+  const autostart = document.getElementById('ipsec-modal-autostart').checked;
+  const disabled = document.getElementById('ipsec-modal-disabled').checked;
+
+  try {
+    const res = await fetch(`${API_BASE}/vpn/ipsec/tunnels`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name,
+        local_addrs: '%any',
+        remote_addrs: remotegw,
+        local_subnet: localts,
+        remote_subnet: remotets,
+        preshared_key: psk,
+        ike_proposals: ike,
+        esp_proposals: esp,
+        auto_start: autostart,
+        disabled
+      })
+    });
+    if (res.ok) {
+      showToast('IPSec Saved', `Tunnel ${name} configured`, 'success');
+      closeAddIPSecModal();
+      loadIPSec(false);
+      fetchData(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function startIPSecTunnel(name) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/ipsec/tunnels/${encodeURIComponent(name)}/start`, { method: 'POST' });
+    if (res.ok) {
+      showToast('Initiating Tunnel', `Attempting SA handshake for ${name}...`, 'info');
+      setTimeout(() => loadIPSec(false), 2000);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function stopIPSecTunnel(name) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/ipsec/tunnels/${encodeURIComponent(name)}/stop`, { method: 'POST' });
+    if (res.ok) {
+      showToast('Terminated', `IPSec SA for ${name} closed`, 'info');
+      loadIPSec(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function toggleIPSecState(name, enable) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/ipsec/tunnels/${encodeURIComponent(name)}/state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: enable })
+    });
+    if (res.ok) {
+      showToast(enable ? 'Enabled' : 'Disabled', `IPSec tunnel ${name} updated`, 'info');
+      loadIPSec(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function deleteIPSecConn(name) {
+  if (!confirm(`Are you sure you want to delete IPSec tunnel ${name}?`)) return;
+  try {
+    const res = await fetch(`${API_BASE}/vpn/ipsec/tunnels/${encodeURIComponent(name)}`, { method: 'DELETE' });
+    if (res.ok) {
+      showToast('Deleted', `IPSec connection ${name} removed`, 'success');
+      loadIPSec(false);
+      fetchData(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+// ======================== L2TP Multi-Instance ========================
+async function loadL2TP(populateInputs = true) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/l2tp/clients`);
+    const list = await res.json();
+    state.l2tpList = Array.isArray(list) ? list : [];
+
+    const badge = document.getElementById('l2tp-count-badge');
+    if (badge) badge.innerText = `${state.l2tpList.length} Client${state.l2tpList.length !== 1 ? 's' : ''}`;
+
+    const tbody = document.getElementById('l2tp-table-body');
+    const empty = document.getElementById('l2tp-empty');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+
+    if (state.l2tpList.length === 0) {
+      if (empty) empty.classList.remove('hidden');
+    } else {
+      if (empty) empty.classList.add('hidden');
+      state.l2tpList.forEach(inst => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-800/40 transition text-xs';
+        tr.innerHTML = `
+          <td class="py-2.5 px-3 text-center">${renderMikroTikFlag(inst.running, inst.disabled)}</td>
+          <td class="py-2.5 px-3 font-bold text-white">${inst.name}</td>
+          <td class="py-2.5 px-3 text-cyan-400 font-mono">${inst.connect_to}</td>
+          <td class="py-2.5 px-3 text-slate-300 font-mono">${inst.username || '-'}</td>
+          <td class="py-2.5 px-3 font-mono ${inst.assigned_ip ? 'text-emerald-400 font-bold' : 'text-slate-500'}">${inst.assigned_ip || '-'}</td>
+          <td class="py-2.5 px-3 text-slate-400 font-mono">${inst.ppp_device || '-'}</td>
+          <td class="py-2.5 px-3 text-center">
+            <span class="px-2 py-0.5 rounded text-[10px] font-sans ${inst.default_route ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30' : 'bg-slate-800 text-slate-500'}">
+              ${inst.default_route ? 'Yes' : 'No'}
+            </span>
+          </td>
+          <td class="py-2.5 px-3 text-right space-x-2 font-sans">
+            ${inst.running ? `
+              <button onclick="disconnectL2TPInstance('${inst.name}')" class="text-xs text-rose-400 hover:text-rose-300">Disconnect</button>
+            ` : `
+              <button onclick="connectL2TPInstance('${inst.name}')" class="text-xs bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-300 px-2 py-0.5 rounded border border-cyan-500/30">Connect</button>
+            `}
+            <button onclick="toggleL2TPState('${inst.name}', ${inst.disabled ? 'true' : 'false'})" class="text-xs text-slate-400 hover:text-white">
+              ${inst.disabled ? 'Enable' : 'Disable'}
+            </button>
+            <button onclick="openEditL2TPModal('${inst.name}')" class="text-xs text-slate-400 hover:text-white">Edit</button>
+            <button onclick="deleteL2TPInstance('${inst.name}')" class="text-xs text-slate-500 hover:text-rose-400">Delete</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+  } catch (err) {
+    console.error('Failed to load L2TP:', err);
+  }
+}
+
+function openAddL2TPModal() {
+  document.getElementById('l2tp-modal-title').innerText = 'Add L2TP Client Interface';
+  document.getElementById('l2tp-modal-name').value = `l2tp-out${(state.l2tpList || []).length + 1}`;
+  document.getElementById('l2tp-modal-name').readOnly = false;
+  document.getElementById('l2tp-modal-server').value = '';
+  document.getElementById('l2tp-modal-user').value = '';
+  document.getElementById('l2tp-modal-pass').value = '';
+  document.getElementById('l2tp-modal-ipsec').value = '';
+  document.getElementById('l2tp-modal-defroute').checked = true;
+  document.getElementById('l2tp-modal-disabled').checked = false;
+
+  document.getElementById('l2tp-modal').classList.remove('hidden');
+}
+
+function openEditL2TPModal(name) {
+  const inst = (state.l2tpList || []).find(i => i.name === name);
+  if (!inst) return;
+
+  document.getElementById('l2tp-modal-title').innerText = `Edit L2TP Client: ${name}`;
+  document.getElementById('l2tp-modal-name').value = inst.name;
+  document.getElementById('l2tp-modal-name').readOnly = true;
+  document.getElementById('l2tp-modal-server').value = inst.connect_to || '';
+  document.getElementById('l2tp-modal-user').value = inst.username || '';
+  document.getElementById('l2tp-modal-pass').value = inst.password || '';
+  document.getElementById('l2tp-modal-ipsec').value = inst.ipsec_secret || '';
+  document.getElementById('l2tp-modal-defroute').checked = inst.default_route ?? true;
+  document.getElementById('l2tp-modal-disabled').checked = !!inst.disabled;
+
+  document.getElementById('l2tp-modal').classList.remove('hidden');
+}
+
+function closeL2TPModal() {
+  document.getElementById('l2tp-modal').classList.add('hidden');
+}
+
+async function submitSaveL2TP(e) {
+  e.preventDefault();
+  const name = document.getElementById('l2tp-modal-name').value.trim();
+  const server = document.getElementById('l2tp-modal-server').value.trim();
+  const user = document.getElementById('l2tp-modal-user').value.trim();
+  const pass = document.getElementById('l2tp-modal-pass').value;
+  const ipsec = document.getElementById('l2tp-modal-ipsec').value;
+  const defRoute = document.getElementById('l2tp-modal-defroute').checked;
+  const disabled = document.getElementById('l2tp-modal-disabled').checked;
+
+  try {
+    const res = await fetch(`${API_BASE}/vpn/l2tp/clients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name,
+        connect_to: server,
+        username: user,
+        password: pass,
+        ipsec_secret: ipsec,
+        default_route: defRoute,
+        disabled
+      })
+    });
+    if (res.ok) {
+      showToast('L2TP Saved', `Client ${name} configuration saved`, 'success');
+      closeL2TPModal();
+      loadL2TP(false);
+      fetchData(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function connectL2TPInstance(name) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/l2tp/clients/${encodeURIComponent(name)}/connect`, { method: 'POST' });
+    if (res.ok) {
+      showToast('Connecting', `Dialing L2TP ${name}...`, 'info');
+      setTimeout(() => loadL2TP(false), 2000);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function disconnectL2TPInstance(name) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/l2tp/clients/${encodeURIComponent(name)}/disconnect`, { method: 'POST' });
+    if (res.ok) {
+      showToast('Disconnected', `L2TP tunnel ${name} terminated`, 'info');
+      loadL2TP(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function toggleL2TPState(name, enable) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/l2tp/clients/${encodeURIComponent(name)}/state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: enable })
+    });
+    if (res.ok) {
+      showToast(enable ? 'Enabled' : 'Disabled', `${name} state updated`, 'info');
+      loadL2TP(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function deleteL2TPInstance(name) {
+  if (!confirm(`Are you sure you want to delete L2TP client ${name}?`)) return;
+  try {
+    const res = await fetch(`${API_BASE}/vpn/l2tp/clients/${encodeURIComponent(name)}`, { method: 'DELETE' });
+    if (res.ok) {
+      showToast('Deleted', `L2TP client ${name} removed`, 'success');
+      loadL2TP(false);
+      fetchData(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+// ======================== PPTP Multi-Instance ========================
+async function loadPPTP(populateInputs = true) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/pptp/clients`);
+    const list = await res.json();
+    state.pptpList = Array.isArray(list) ? list : [];
+
+    const badge = document.getElementById('pptp-count-badge');
+    if (badge) badge.innerText = `${state.pptpList.length} Client${state.pptpList.length !== 1 ? 's' : ''}`;
+
+    const tbody = document.getElementById('pptp-table-body');
+    const empty = document.getElementById('pptp-empty');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+
+    if (state.pptpList.length === 0) {
+      if (empty) empty.classList.remove('hidden');
+    } else {
+      if (empty) empty.classList.add('hidden');
+      state.pptpList.forEach(inst => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-800/40 transition text-xs';
+        tr.innerHTML = `
+          <td class="py-2.5 px-3 text-center">${renderMikroTikFlag(inst.running, inst.disabled)}</td>
+          <td class="py-2.5 px-3 font-bold text-white">${inst.name}</td>
+          <td class="py-2.5 px-3 text-purple-400 font-mono">${inst.connect_to}</td>
+          <td class="py-2.5 px-3 text-slate-300 font-mono">${inst.username || '-'}</td>
+          <td class="py-2.5 px-3 font-mono ${inst.assigned_ip ? 'text-emerald-400 font-bold' : 'text-slate-500'}">${inst.assigned_ip || '-'}</td>
+          <td class="py-2.5 px-3 text-slate-400 font-mono">${inst.ppp_device || '-'}</td>
+          <td class="py-2.5 px-3 text-center">
+            <span class="px-2 py-0.5 rounded text-[10px] font-sans ${inst.require_mppe ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30' : 'bg-slate-800 text-slate-500'}">
+              ${inst.require_mppe ? 'MPPE-128' : 'None'}
+            </span>
+          </td>
+          <td class="py-2.5 px-3 text-right space-x-2 font-sans">
+            ${inst.running ? `
+              <button onclick="disconnectPPTPInstance('${inst.name}')" class="text-xs text-rose-400 hover:text-rose-300">Disconnect</button>
+            ` : `
+              <button onclick="connectPPTPInstance('${inst.name}')" class="text-xs bg-purple-600/30 hover:bg-purple-600/50 text-purple-300 px-2 py-0.5 rounded border border-purple-500/30">Connect</button>
+            `}
+            <button onclick="togglePPTPState('${inst.name}', ${inst.disabled ? 'true' : 'false'})" class="text-xs text-slate-400 hover:text-white">
+              ${inst.disabled ? 'Enable' : 'Disable'}
+            </button>
+            <button onclick="openEditPPTPModal('${inst.name}')" class="text-xs text-slate-400 hover:text-white">Edit</button>
+            <button onclick="deletePPTPInstance('${inst.name}')" class="text-xs text-slate-500 hover:text-rose-400">Delete</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+  } catch (err) {
+    console.error('Failed to load PPTP:', err);
+  }
+}
+
+function openAddPPTPModal() {
+  document.getElementById('pptp-modal-title').innerText = 'Add PPTP Client Interface';
+  document.getElementById('pptp-modal-name').value = `pptp-out${(state.pptpList || []).length + 1}`;
+  document.getElementById('pptp-modal-name').readOnly = false;
+  document.getElementById('pptp-modal-server').value = '';
+  document.getElementById('pptp-modal-user').value = '';
+  document.getElementById('pptp-modal-pass').value = '';
+  document.getElementById('pptp-modal-mppe').checked = true;
+  document.getElementById('pptp-modal-defroute').checked = true;
+  document.getElementById('pptp-modal-disabled').checked = false;
+
+  document.getElementById('pptp-modal').classList.remove('hidden');
+}
+
+function openEditPPTPModal(name) {
+  const inst = (state.pptpList || []).find(i => i.name === name);
+  if (!inst) return;
+
+  document.getElementById('pptp-modal-title').innerText = `Edit PPTP Client: ${name}`;
+  document.getElementById('pptp-modal-name').value = inst.name;
+  document.getElementById('pptp-modal-name').readOnly = true;
+  document.getElementById('pptp-modal-server').value = inst.connect_to || '';
+  document.getElementById('pptp-modal-user').value = inst.username || '';
+  document.getElementById('pptp-modal-pass').value = inst.password || '';
+  document.getElementById('pptp-modal-mppe').checked = inst.require_mppe ?? true;
+  document.getElementById('pptp-modal-defroute').checked = inst.default_route ?? true;
+  document.getElementById('pptp-modal-disabled').checked = !!inst.disabled;
+
+  document.getElementById('pptp-modal').classList.remove('hidden');
+}
+
+function closePPTPModal() {
+  document.getElementById('pptp-modal').classList.add('hidden');
+}
+
+async function submitSavePPTP(e) {
+  e.preventDefault();
+  const name = document.getElementById('pptp-modal-name').value.trim();
+  const server = document.getElementById('pptp-modal-server').value.trim();
+  const user = document.getElementById('pptp-modal-user').value.trim();
+  const pass = document.getElementById('pptp-modal-pass').value;
+  const mppe = document.getElementById('pptp-modal-mppe').checked;
+  const defRoute = document.getElementById('pptp-modal-defroute').checked;
+  const disabled = document.getElementById('pptp-modal-disabled').checked;
+
+  try {
+    const res = await fetch(`${API_BASE}/vpn/pptp/clients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name,
+        connect_to: server,
+        username: user,
+        password: pass,
+        require_mppe: mppe,
+        default_route: defRoute,
+        auto_reconnect: true,
+        disabled
+      })
+    });
+    if (res.ok) {
+      showToast('PPTP Saved', `Client ${name} configuration saved`, 'success');
+      closePPTPModal();
+      loadPPTP(false);
+      fetchData(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function connectPPTPInstance(name) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/pptp/clients/${encodeURIComponent(name)}/connect`, { method: 'POST' });
+    if (res.ok) {
+      showToast('Connecting', `Dialing PPTP ${name}...`, 'info');
+      setTimeout(() => loadPPTP(false), 2000);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function disconnectPPTPInstance(name) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/pptp/clients/${encodeURIComponent(name)}/disconnect`, { method: 'POST' });
+    if (res.ok) {
+      showToast('Disconnected', `PPTP tunnel ${name} terminated`, 'info');
+      loadPPTP(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function togglePPTPState(name, enable) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/pptp/clients/${encodeURIComponent(name)}/state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: enable })
+    });
+    if (res.ok) {
+      showToast(enable ? 'Enabled' : 'Disabled', `${name} state updated`, 'info');
+      loadPPTP(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function deletePPTPInstance(name) {
+  if (!confirm(`Are you sure you want to delete PPTP client ${name}?`)) return;
+  try {
+    const res = await fetch(`${API_BASE}/vpn/pptp/clients/${encodeURIComponent(name)}`, { method: 'DELETE' });
+    if (res.ok) {
+      showToast('Deleted', `PPTP client ${name} removed`, 'success');
+      loadPPTP(false);
+      fetchData(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+// ---------------- Modal & Helper Functions ----------------
+function openVlanModal(defaultParent = '') {
+  const select = document.getElementById('vlan-parent');
+  select.innerHTML = '';
+  const allIfaces = state.interfaces || [];
+  const eligible = allIfaces.filter(i => !i.is_vlan && i.name !== 'lo');
+  if (eligible.length === 0) {
+    allIfaces.forEach(i => eligible.push(i));
+  }
+
+  eligible.forEach(i => {
+    const opt = document.createElement('option');
+    opt.value = i.name;
+    opt.innerText = `${i.name} (${i.role || 'Interface'} - ${i.state})`;
+    if (i.name === defaultParent) opt.selected = true;
+    select.appendChild(opt);
+  });
+
+  document.getElementById('vlan-id').value = '';
+  document.getElementById('vlan-name').value = '';
+  document.getElementById('vlan-ip').value = '';
+  document.getElementById('vlan-desc').value = '';
+  autoSuggestVlanName();
+  document.getElementById('vlan-modal').classList.remove('hidden');
+}
+
+function closeVlanModal() {
+  document.getElementById('vlan-modal').classList.add('hidden');
+}
+
+function autoSuggestVlanName() {
+  const parent = document.getElementById('vlan-parent').value;
+  const id = document.getElementById('vlan-id').value;
+  const nameInput = document.getElementById('vlan-name');
+  if (parent && id) nameInput.placeholder = `${parent}.${id}`;
+}
+
+function setSubnetPreset(cidr) {
+  const ipInput = document.getElementById('vlan-ip');
+  const id = document.getElementById('vlan-id').value || '10';
+  ipInput.value = `192.168.${id}.1${cidr}`;
+}
+
+async function submitCreateVlan(e) {
+  e.preventDefault();
+  const btn = document.getElementById('vlan-submit-btn');
+  btn.disabled = true;
+  btn.innerText = 'Creating...';
+
+  const parent = document.getElementById('vlan-parent').value;
+  const id = parseInt(document.getElementById('vlan-id').value, 10);
+  const name = document.getElementById('vlan-name').value.trim();
+  const ip = document.getElementById('vlan-ip').value.trim();
+  const role = document.getElementById('vlan-role').value;
+  const desc = document.getElementById('vlan-desc').value.trim();
+
+  try {
+    const res = await fetch(`${API_BASE}/vlans`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        parent_name: parent,
+        vlan_id: id,
+        name: name,
+        ip_address: ip,
+        role: role,
+        description: desc,
+        mtu: 1500,
+        auto_up: true
+      })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      showToast('VLAN Created', `Created ${data.name} (VLAN ${data.vlan_id})`, 'success');
+      state.expandedParents.add(parent);
+      closeVlanModal();
+      await fetchData(true);
+      if (state.activeTab !== 'interfaces') navigate('interfaces');
+    } else {
+      showToast('Creation Failed', data.message || 'Failed to create VLAN', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.innerText = 'Create VLAN';
+  }
+}
+
+async function confirmDeleteVlan(name) {
+  if (!confirm(`Delete VLAN interface ${name}?`)) return;
+  try {
+    const res = await fetch(`${API_BASE}/vlans/${encodeURIComponent(name)}`, { method: 'DELETE' });
+    if (res.ok) {
+      showToast('VLAN Deleted', `Interface ${name} removed`, 'success');
+      closeIfaceModal();
+      fetchData(true);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+function openIfaceModal(name) {
+  const iface = (state.interfaces || []).find(i => i.name === name);
+  if (!iface) return;
+
+  state.currentModalIface = iface.name;
+  document.getElementById('modal-iface-name').innerText = iface.name;
+  document.getElementById('modal-iface-badge').innerText = iface.is_vlan ? `VLAN ${iface.vlan_id}` : iface.type;
+  document.getElementById('modal-iface-mtu').value = iface.mtu;
+  document.getElementById('modal-iface-role').value = iface.role || 'LAN';
+  document.getElementById('modal-iface-desc').value = iface.description || '';
+
+  const delBtn = document.getElementById('modal-delete-vlan-btn');
+  if (iface.is_vlan) {
+    delBtn.classList.remove('hidden');
+  } else {
+    delBtn.classList.add('hidden');
+  }
+
+  renderModalIPs(iface);
+  document.getElementById('iface-modal').classList.remove('hidden');
+}
+
+function renderModalIPs(iface) {
+  const container = document.getElementById('modal-ip-list');
+  container.innerHTML = '';
+  const addrs = [...(iface.ipv4 || []), ...(iface.ipv6 || [])];
+  if (addrs.length === 0) {
+    container.innerHTML = `<span class="text-slate-500 text-xs font-sans">No IP addresses currently bound</span>`;
+    return;
+  }
+  addrs.forEach(addr => {
+    const row = document.createElement('div');
+    row.className = 'flex items-center justify-between p-2 rounded bg-slate-900 border border-slate-800';
+    row.innerHTML = `
+      <span class="text-white">${addr}</span>
+      <button onclick="removeInterfaceIP('${addr}')" class="text-[11px] text-rose-400 hover:text-rose-300 font-sans">Remove</button>
+    `;
+    container.appendChild(row);
+  });
+}
+
+function closeIfaceModal() {
+  document.getElementById('iface-modal').classList.add('hidden');
+  state.currentModalIface = null;
+}
+
+async function setIfaceState(name, newState) {
+  await toggleInterfaceState(name, newState);
+  const updated = (state.interfaces || []).find(i => i.name === name);
+  if (updated) openIfaceModal(name);
+}
+
+async function applyMTU() {
+  const mtu = parseInt(document.getElementById('modal-iface-mtu').value, 10);
+  try {
+    const res = await fetch(`${API_BASE}/interfaces/${encodeURIComponent(state.currentModalIface)}/mtu`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mtu })
+    });
+    if (res.ok) {
+      showToast('MTU Applied', `Set MTU to ${mtu} on ${state.currentModalIface}`, 'success');
+      fetchData(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function addInterfaceIP() {
+  const ip = document.getElementById('modal-new-ip').value.trim();
+  if (!ip) return;
+  try {
+    const res = await fetch(`${API_BASE}/interfaces/${encodeURIComponent(state.currentModalIface)}/ip`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ip })
+    });
+    if (res.ok) {
+      showToast('IP Added', `Bound ${ip} to ${state.currentModalIface}`, 'success');
+      document.getElementById('modal-new-ip').value = '';
+      await fetchData(false);
+      const iface = (state.interfaces || []).find(i => i.name === state.currentModalIface);
+      if (iface) renderModalIPs(iface);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function removeInterfaceIP(ip) {
+  if (!confirm(`Remove IP ${ip}?`)) return;
+  try {
+    const res = await fetch(`${API_BASE}/interfaces/${encodeURIComponent(state.currentModalIface)}/ip`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ip })
+    });
+    if (res.ok) {
+      showToast('IP Removed', `Removed ${ip}`, 'success');
+      await fetchData(false);
+      const iface = (state.interfaces || []).find(i => i.name === state.currentModalIface);
+      if (iface) renderModalIPs(iface);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function saveInterfaceMetadata() {
+  const role = document.getElementById('modal-iface-role').value;
+  const desc = document.getElementById('modal-iface-desc').value.trim();
+  try {
+    const res = await fetch(`${API_BASE}/interfaces/${encodeURIComponent(state.currentModalIface)}/metadata`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role, description: desc })
+    });
+    if (res.ok) {
+      showToast('Saved', 'Metadata updated', 'success');
+      closeIfaceModal();
+      fetchData(false);
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+// ---------------- Routes & Debian Config ----------------
+async function loadRoutes() {
+  const tbody = document.getElementById('routes-table-body');
+  tbody.innerHTML = `<tr><td colspan="5" class="py-4 text-center text-slate-500 font-sans">Loading routes...</td></tr>`;
+  try {
+    const res = await fetch(`${API_BASE}/routes`);
+    const routes = await res.json();
+    tbody.innerHTML = '';
+    if (!routes || routes.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5" class="py-4 text-center text-slate-500 font-sans">No active routes found.</td></tr>`;
+      return;
+    }
+    routes.forEach(r => {
+      const isDefault = r.destination === 'default' || r.destination === '0.0.0.0/0';
+      const tr = document.createElement('tr');
+      tr.className = 'hover:bg-slate-800/40 transition font-mono text-xs';
+      tr.innerHTML = `
+        <td class="py-3 px-4 font-bold ${isDefault ? 'text-brand-400' : 'text-white'}">${r.destination}</td>
+        <td class="py-3 px-4 text-slate-300">${r.gateway || '<span class="text-slate-600 font-sans">On-link</span>'}</td>
+        <td class="py-3 px-4 text-white font-medium">${r.interface || '-'}</td>
+        <td class="py-3 px-4 text-slate-400 font-sans">${r.protocol}</td>
+        <td class="py-3 px-4 text-right text-slate-400 font-sans">${r.scope}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="5" class="py-4 text-center text-rose-400 font-sans">Failed to load routes.</td></tr>`;
+  }
+}
+
+async function loadDebianConfig() {
+  const view = document.getElementById('debian-config-view');
+  view.innerText = 'Generating live configuration...';
+  try {
+    const res = await fetch(`${API_BASE}/debian/config`);
+    const data = await res.json();
+    view.innerText = data.content || '# Empty config';
+  } catch (err) {
+    view.innerText = 'Failed to generate Debian network config.';
+  }
+}
+
+async function saveDebianConfig() {
+  try {
+    const res = await fetch(`${API_BASE}/debian/apply`, { method: 'POST' });
+    const data = await res.json();
+    if (res.ok) {
+      showToast('Configuration Saved', data.message || 'Saved to /etc/network/interfaces.d/vlans.cfg', 'success');
+      loadDebianConfig();
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+function showToast(title, message, type = 'info') {
+  const container = document.getElementById('toast-container');
+  const toast = document.createElement('div');
+  const borderColors = {
+    success: 'border-emerald-500/40 bg-slate-900/95 text-emerald-400',
+    error: 'border-rose-500/40 bg-slate-900/95 text-rose-400',
+    info: 'border-cyan-500/40 bg-slate-900/95 text-cyan-400'
+  };
+  toast.className = `pointer-events-auto border rounded-xl p-4 shadow-2xl backdrop-blur-md flex items-start space-x-3 w-80 transform transition-all duration-300 translate-y-2 opacity-0 ${borderColors[type] || borderColors.info}`;
+  toast.innerHTML = `
+    <div class="flex-1">
+      <div class="font-bold text-xs text-white">${title}</div>
+      <div class="text-[11px] text-slate-300 mt-0.5 leading-relaxed font-sans">${message}</div>
+    </div>
+  `;
+  container.appendChild(toast);
+  requestAnimationFrame(() => toast.classList.remove('translate-y-2', 'opacity-0'));
+  setTimeout(() => {
+    toast.classList.add('opacity-0', 'translate-y-2');
+    setTimeout(() => toast.remove(), 300);
+  }, 4000);
+}
+
+function formatTraffic(bytesPerSec) {
+  if (bytesPerSec < 1024) return `${Math.round(bytesPerSec)} B/s`;
+  const kb = bytesPerSec / 1024;
+  if (kb < 1024) return `${kb.toFixed(1)} KB/s`;
+  const mb = kb / 1024;
+  return `${mb.toFixed(2)} MB/s`;
+}
+
+function toggleSidebar() {
+  const sb = document.getElementById('sidebar');
+  sb.classList.toggle('-translate-x-full');
+}

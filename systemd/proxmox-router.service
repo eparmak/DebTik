@@ -1,0 +1,19 @@
+[Unit]
+Description=Proxmox RouterOS Network Appliance Controller
+After=network.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/proxmox-router -addr :80
+Restart=always
+RestartSec=3s
+LimitNOFILE=65535
+
+# Capabilities needed for netlink network management
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_NET_RAW
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_NET_RAW
+
+[Install]
+WantedBy=multi-user.target
