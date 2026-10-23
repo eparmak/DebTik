@@ -173,10 +173,17 @@ function updateSystemMetrics() {
   document.getElementById('side-uptime').innerText = s.uptime_human || '0m';
   document.getElementById('side-gateway-ip').innerText = s.default_gateway ? `GW: ${s.default_gateway}` : 'GW: Isolated';
 
-  if (s.cpu_load && s.cpu_load.length > 0) {
-    document.getElementById('side-cpu-val').innerText = s.cpu_load[0];
-    const cpuPct = Math.min(100, Math.round(parseFloat(s.cpu_load[0]) * 50));
-    document.getElementById('side-cpu-bar').style.width = `${Math.max(5, cpuPct)}%`;
+  if (s.cpu_pct !== undefined) {
+    const pct = s.cpu_pct;
+    document.getElementById('side-cpu-val').innerText = `${pct.toFixed(1)}%`;
+    document.getElementById('side-cpu-bar').style.width = `${Math.max(4, Math.min(100, pct))}%`;
+    const loadStr = s.cpu_load ? s.cpu_load.join(', ') : '-';
+    document.getElementById('side-cpu-bar').title = `Container: ${pct}% | Host Loadavg: ${loadStr} (${s.cpu_cores || 1} cores)`;
+  } else if (s.cpu_load && s.cpu_load.length > 0) {
+    const cores = s.cpu_cores || 4;
+    const pct = Math.min(100, Math.round((parseFloat(s.cpu_load[0]) / cores) * 100));
+    document.getElementById('side-cpu-val').innerText = `${pct}%`;
+    document.getElementById('side-cpu-bar').style.width = `${Math.max(4, pct)}%`;
   }
 
   document.getElementById('side-ram-val').innerText = `${Math.round(s.mem_usage_pct || 0)}%`;

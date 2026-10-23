@@ -3,9 +3,13 @@ package system
 import (
 	"bufio"
 	"fmt"
+	"math"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/vishvananda/netlink"
 )
@@ -16,7 +20,9 @@ type SystemStatus struct {
 	Kernel         string   `json:"kernel"`
 	UptimeSeconds  float64  `json:"uptime_seconds"`
 	UptimeHuman    string   `json:"uptime_human"`
-	CPULoad        []string `json:"cpu_load"` // 1m, 5m, 15m
+	CPUPct         float64  `json:"cpu_pct"`  // Actual container CPU utilization % (0-100)
+	CPULoad        []string `json:"cpu_load"` // 1m, 5m, 15m host load average
+	CPUCores       int      `json:"cpu_cores"`
 	MemTotalMB     uint64   `json:"mem_total_mb"`
 	MemUsedMB      uint64   `json:"mem_used_mb"`
 	MemUsagePct    float64  `json:"mem_usage_pct"`
@@ -59,6 +65,7 @@ func GetStatus() (*SystemStatus, error) {
 
 	uptimeSec, uptimeHuman := getUptime()
 	cpuLoads := getCPULoad()
+	cpuPct := getContainerCPUUsage()
 	memTotal, memUsed, memPct := getMemory()
 	defGateway := getDefaultGateway()
 
@@ -68,12 +75,68 @@ func GetStatus() (*SystemStatus, error) {
 		Kernel:         kernel,
 		UptimeSeconds:  uptimeSec,
 		UptimeHuman:    uptimeHuman,
+		CPUPct:         cpuPct,
 		CPULoad:        cpuLoads,
+		CPUCores:       runtime.NumCPU(),
 		MemTotalMB:     memTotal,
 		MemUsedMB:      memUsed,
 		MemUsagePct:    memPct,
 		DefaultGateway: defGateway,
 	}, nil
+}
+
+var (
+	lastUsageUsec   uint64
+	lastUsageTime   time.Time
+	lastUsageMu     sync.Mutex
+	containerCPUPct float64
+)
+
+func getContainerCPUUsage() float64 {
+	lastUsageMu.Lock()
+	defer lastUsageMu.Unlock()
+
+	// Measure container CPU utilization via cgroup v2
+	if f, err := os.Open("/sys/fs/cgroup/cpu.stat"); err == nil {
+		scanner := bufio.NewScanner(f)
+		var usageUsec uint64
+		for scanner.Scan() {
+			line := scanner.Text()
+			if strings.HasPrefix(line, "usage_usec ") {
+				parts := strings.Fields(line)
+				if len(parts) >= 2 {
+					usageUsec, _ = strconv.ParseUint(parts[1], 10, 64)
+				}
+				break
+			}
+		}
+		_ = f.Close()
+
+		now := time.Now()
+		if lastUsageTime.IsZero() {
+			lastUsageUsec = usageUsec
+			lastUsageTime = now
+			return 0.5
+		}
+
+		elapsedSec := now.Sub(lastUsageTime).Seconds()
+		if elapsedSec >= 0.5 && usageUsec >= lastUsageUsec {
+			deltaUsec := float64(usageUsec - lastUsageUsec)
+			pct := (deltaUsec / (elapsedSec * 1000000.0)) * 100.0
+			if pct < 0 {
+				pct = 0
+			}
+			if pct > 100 {
+				pct = 100
+			}
+			containerCPUPct = math.Round(pct*10) / 10
+			lastUsageUsec = usageUsec
+			lastUsageTime = now
+		}
+		return containerCPUPct
+	}
+
+	return 0.5
 }
 
 func getUptime() (float64, string) {
