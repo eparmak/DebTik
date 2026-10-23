@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"strings"
 
+	"proxmox-router/internal/firewall"
 	"proxmox-router/internal/network"
+	"proxmox-router/internal/routing"
 	"proxmox-router/internal/system"
 	"proxmox-router/internal/vpn"
 )
@@ -15,16 +17,20 @@ type Server struct {
 	persistMgr *network.PersistenceManager
 	metaMgr    *network.MetadataManager
 	vpnMgr     *vpn.Manager
+	fwMgr      *firewall.FirewallManager
+	routingMgr *routing.RoutingManager
 	mux        *http.ServeMux
 	fsHandler  http.Handler
 }
 
-func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fsHandler http.Handler) *Server {
+func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, fsHandler http.Handler) *Server {
 	s := &Server{
 		netMgr:     netMgr,
 		persistMgr: persistMgr,
 		metaMgr:    metaMgr,
 		vpnMgr:     vpnMgr,
+		fwMgr:      fwMgr,
+		routingMgr: routingMgr,
 		mux:        http.NewServeMux(),
 		fsHandler:  fsHandler,
 	}
@@ -35,7 +41,53 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 func (s *Server) registerRoutes() {
 	// API Endpoints
 	s.mux.HandleFunc("GET /api/system/status", s.handleSystemStatus)
-	s.mux.HandleFunc("GET /api/routes", s.handleRoutes)
+
+	// Routing & Policy Rules (/ip route & /ip route rule)
+	s.mux.HandleFunc("GET /api/routes", s.handleListRoutes)
+	s.mux.HandleFunc("POST /api/routes", s.handleSaveRoute)
+	s.mux.HandleFunc("DELETE /api/routes/{id}", s.handleDeleteRoute)
+	s.mux.HandleFunc("POST /api/routes/{id}/state", s.handleSetRouteState)
+
+	s.mux.HandleFunc("GET /api/routing/rules", s.handleListPolicyRules)
+	s.mux.HandleFunc("POST /api/routing/rules", s.handleSavePolicyRule)
+	s.mux.HandleFunc("DELETE /api/routing/rules/{id}", s.handleDeletePolicyRule)
+
+	s.mux.HandleFunc("GET /api/routing/tables", s.handleListRoutingTables)
+	s.mux.HandleFunc("POST /api/routing/tables", s.handleSaveRoutingTable)
+
+	// Firewall Endpoints (/ip firewall)
+	s.mux.HandleFunc("GET /api/firewall/summary", s.handleFirewallSummary)
+	s.mux.HandleFunc("POST /api/firewall/reset-counters", s.handleResetFirewallCounters)
+
+	// Filter Rules
+	s.mux.HandleFunc("GET /api/firewall/filter", s.handleListFilterRules)
+	s.mux.HandleFunc("POST /api/firewall/filter", s.handleSaveFilterRule)
+	s.mux.HandleFunc("DELETE /api/firewall/filter/{id}", s.handleDeleteFilterRule)
+	s.mux.HandleFunc("POST /api/firewall/filter/{id}/move", s.handleMoveFilterRule)
+	s.mux.HandleFunc("POST /api/firewall/filter/{id}/state", s.handleSetFilterRuleState)
+
+	// NAT Rules
+	s.mux.HandleFunc("GET /api/firewall/nat", s.handleListNATRules)
+	s.mux.HandleFunc("POST /api/firewall/nat", s.handleSaveNATRule)
+	s.mux.HandleFunc("DELETE /api/firewall/nat/{id}", s.handleDeleteNATRule)
+	s.mux.HandleFunc("POST /api/firewall/nat/{id}/move", s.handleMoveNATRule)
+	s.mux.HandleFunc("POST /api/firewall/nat/{id}/state", s.handleSetNATRuleState)
+
+	// Mangle Rules
+	s.mux.HandleFunc("GET /api/firewall/mangle", s.handleListMangleRules)
+	s.mux.HandleFunc("POST /api/firewall/mangle", s.handleSaveMangleRule)
+	s.mux.HandleFunc("DELETE /api/firewall/mangle/{id}", s.handleDeleteMangleRule)
+	s.mux.HandleFunc("POST /api/firewall/mangle/{id}/move", s.handleMoveMangleRule)
+	s.mux.HandleFunc("POST /api/firewall/mangle/{id}/state", s.handleSetMangleRuleState)
+
+	// Address Lists
+	s.mux.HandleFunc("GET /api/firewall/address-lists", s.handleListAddressLists)
+	s.mux.HandleFunc("POST /api/firewall/address-lists", s.handleSaveAddressListEntry)
+	s.mux.HandleFunc("DELETE /api/firewall/address-lists/{id}", s.handleDeleteAddressListEntry)
+
+	// Active Connections
+	s.mux.HandleFunc("GET /api/firewall/connections", s.handleListConnections)
+	s.mux.HandleFunc("POST /api/firewall/connections/kill", s.handleKillConnection)
 
 	s.mux.HandleFunc("GET /api/interfaces", s.handleListInterfaces)
 	s.mux.HandleFunc("GET /api/interfaces/{name}", s.handleGetInterface)
