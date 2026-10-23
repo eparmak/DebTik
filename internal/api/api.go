@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"proxmox-router/internal/dynamicrouting"
 	"proxmox-router/internal/firewall"
 	"proxmox-router/internal/network"
 	"proxmox-router/internal/routing"
@@ -13,26 +14,28 @@ import (
 )
 
 type Server struct {
-	netMgr     *network.Manager
-	persistMgr *network.PersistenceManager
-	metaMgr    *network.MetadataManager
-	vpnMgr     *vpn.Manager
-	fwMgr      *firewall.FirewallManager
-	routingMgr *routing.RoutingManager
-	mux        *http.ServeMux
-	fsHandler  http.Handler
+	netMgr        *network.Manager
+	persistMgr    *network.PersistenceManager
+	metaMgr       *network.MetadataManager
+	vpnMgr        *vpn.Manager
+	fwMgr         *firewall.FirewallManager
+	routingMgr    *routing.RoutingManager
+	dynRoutingMgr *dynamicrouting.Manager
+	mux           *http.ServeMux
+	fsHandler     http.Handler
 }
 
-func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, fsHandler http.Handler) *Server {
+func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, fsHandler http.Handler) *Server {
 	s := &Server{
-		netMgr:     netMgr,
-		persistMgr: persistMgr,
-		metaMgr:    metaMgr,
-		vpnMgr:     vpnMgr,
-		fwMgr:      fwMgr,
-		routingMgr: routingMgr,
-		mux:        http.NewServeMux(),
-		fsHandler:  fsHandler,
+		netMgr:        netMgr,
+		persistMgr:    persistMgr,
+		metaMgr:       metaMgr,
+		vpnMgr:        vpnMgr,
+		fwMgr:         fwMgr,
+		routingMgr:    routingMgr,
+		dynRoutingMgr: dynRoutingMgr,
+		mux:           http.NewServeMux(),
+		fsHandler:     fsHandler,
 	}
 	s.registerRoutes()
 	return s
@@ -184,6 +187,34 @@ func (s *Server) registerRoutes() {
 
 	// WireGuard Client Config Generator
 	s.mux.HandleFunc("POST /api/vpn/wireguard/client-config", s.handleGenerateWGClientConfig)
+
+	// Dynamic Routing (BGP & OSPF)
+	s.mux.HandleFunc("GET /api/routing/dynamic/summary", s.handleDynamicRoutingSummary)
+
+	// BGP
+	s.mux.HandleFunc("GET /api/routing/bgp/instance", s.handleGetBGPInstance)
+	s.mux.HandleFunc("POST /api/routing/bgp/instance", s.handleUpdateBGPInstance)
+	s.mux.HandleFunc("GET /api/routing/bgp/peers", s.handleListBGPPeers)
+	s.mux.HandleFunc("POST /api/routing/bgp/peers", s.handleSaveBGPPeer)
+	s.mux.HandleFunc("DELETE /api/routing/bgp/peers/{id}", s.handleDeleteBGPPeer)
+	s.mux.HandleFunc("POST /api/routing/bgp/peers/{id}/state", s.handleSetBGPPeerState)
+	s.mux.HandleFunc("GET /api/routing/bgp/networks", s.handleListBGPNetworks)
+	s.mux.HandleFunc("POST /api/routing/bgp/networks", s.handleSaveBGPNetwork)
+	s.mux.HandleFunc("DELETE /api/routing/bgp/networks/{id}", s.handleDeleteBGPNetwork)
+	s.mux.HandleFunc("GET /api/routing/bgp/routes", s.handleGetBGPRoutes)
+
+	// OSPF
+	s.mux.HandleFunc("GET /api/routing/ospf/instance", s.handleGetOSPFInstance)
+	s.mux.HandleFunc("POST /api/routing/ospf/instance", s.handleUpdateOSPFInstance)
+	s.mux.HandleFunc("GET /api/routing/ospf/areas", s.handleListOSPFAreas)
+	s.mux.HandleFunc("POST /api/routing/ospf/areas", s.handleSaveOSPFArea)
+	s.mux.HandleFunc("DELETE /api/routing/ospf/areas/{id}", s.handleDeleteOSPFArea)
+	s.mux.HandleFunc("GET /api/routing/ospf/interfaces", s.handleListOSPFInterfaces)
+	s.mux.HandleFunc("POST /api/routing/ospf/interfaces", s.handleSaveOSPFInterface)
+	s.mux.HandleFunc("DELETE /api/routing/ospf/interfaces/{id}", s.handleDeleteOSPFInterface)
+	s.mux.HandleFunc("POST /api/routing/ospf/interfaces/{id}/state", s.handleSetOSPFInterfaceState)
+	s.mux.HandleFunc("GET /api/routing/ospf/neighbors", s.handleGetOSPFNeighbors)
+	s.mux.HandleFunc("GET /api/routing/ospf/routes", s.handleGetOSPFRoutes)
 
 	// Web UI Static Files
 	if s.fsHandler != nil {
