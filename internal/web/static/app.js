@@ -131,7 +131,12 @@ async function fetchData(isManual = false) {
     if (statusRes.ok) state.systemStatus = await statusRes.json();
     if (ifacesRes.ok) {
       const ifacesData = await ifacesRes.json();
-      state.interfaces = Array.isArray(ifacesData) ? ifacesData : [];
+      const rawIfaces = Array.isArray(ifacesData) ? ifacesData : [];
+      state.interfaces = rawIfaces.filter(i => {
+        if (!i.name) return false;
+        if (i.name.startsWith('ep_')) return false;
+        return !['gre0', 'gretap0', 'erspan0', 'sit0', 'tunl0', 'ip6tnl0', 'ip6gre0', 'ip6erspan0'].includes(i.name);
+      });
     }
     if (vlansRes.ok) {
       const vlansData = await vlansRes.json();
