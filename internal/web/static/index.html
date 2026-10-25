@@ -1676,7 +1676,7 @@
             <!-- Stats Bar -->
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div class="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3">
-                <span class="text-[10px] uppercase font-bold text-slate-500 block">Active Countries</span>
+                <span class="text-[10px] uppercase font-bold text-slate-500 block">Countries in Rules</span>
                 <span id="geo-stat-active-countries" class="text-base font-bold font-mono text-emerald-400">0</span>
               </div>
               <div class="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3">
@@ -1709,17 +1709,22 @@
                   </select>
 
                   <label class="flex items-center space-x-1.5 text-xs text-slate-300 cursor-pointer ml-2">
-                    <input type="checkbox" id="geo-filter-enabled-only" onchange="renderGeoCountries()" class="rounded bg-slate-800 border-slate-700 text-emerald-500">
-                    <span>Enabled in Firewall only</span>
+                    <input type="checkbox" id="geo-filter-inuse-only" onchange="renderGeoCountries()" class="rounded bg-slate-800 border-slate-700 text-emerald-500">
+                    <span>In Use by Rules only</span>
+                  </label>
+
+                  <label class="flex items-center space-x-1.5 text-xs text-slate-300 cursor-pointer ml-2">
+                    <input type="checkbox" id="geo-filter-cached-only" onchange="renderGeoCountries()" class="rounded bg-slate-800 border-slate-700 text-cyan-500">
+                    <span>Cached Only</span>
                   </label>
                 </div>
 
                 <div class="flex items-center space-x-2">
-                  <span class="text-xs text-slate-400 font-sans">Presets:</span>
-                  <button onclick="applyGeoPreset('GR')" class="px-2.5 py-1 text-xs rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-mono">🇬🇷 GR</button>
-                  <button onclick="applyGeoPreset('EU')" class="px-2.5 py-1 text-xs rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-mono">🇪🇺 EU</button>
-                  <button onclick="applyGeoPreset('BLOCKLIST')" class="px-2.5 py-1 text-xs rounded bg-rose-950/40 hover:bg-rose-900/50 text-rose-300 border border-rose-800/50 font-mono">🚫 High-Risk</button>
-                  <button onclick="applyGeoPreset('NONE')" class="px-2.5 py-1 text-xs rounded bg-slate-800 hover:bg-slate-700 text-slate-400 border border-slate-700 font-mono">Clear All</button>
+                  <span class="text-xs text-slate-400 font-sans">Quick Filter:</span>
+                  <button onclick="quickFilterGeo('GR')" class="px-2.5 py-1 text-xs rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-mono">🇬🇷 GR</button>
+                  <button onclick="quickFilterGeo('Europe')" class="px-2.5 py-1 text-xs rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-mono">🇪🇺 Europe</button>
+                  <button onclick="quickFilterGeo('HIGHRISK')" class="px-2.5 py-1 text-xs rounded bg-rose-950/40 hover:bg-rose-900/50 text-rose-300 border border-rose-800/50 font-mono">🚫 High-Risk</button>
+                  <button onclick="quickFilterGeo('')" class="px-2.5 py-1 text-xs rounded bg-slate-800 hover:bg-slate-700 text-slate-400 border border-slate-700 font-mono">Reset</button>
                 </div>
               </div>
 
@@ -1732,7 +1737,7 @@
                       <th class="py-2.5 px-3">Continent</th>
                       <th class="py-2.5 px-3">Subnets</th>
                       <th class="py-2.5 px-3">Kernel IPSet</th>
-                      <th class="py-2.5 px-3">Firewall Status</th>
+                      <th class="py-2.5 px-3">Rule Usage</th>
                       <th class="py-2.5 px-3 text-right font-sans">Actions</th>
                     </tr>
                   </thead>
@@ -4247,6 +4252,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=2.9"></script>
+  <script src="app.js?v=3.0"></script>
 </body>
 </html>
