@@ -50,6 +50,9 @@ func (m *Manager) ListInterfaces() ([]InterfaceInfo, error) {
 
 	for _, link := range links {
 		attrs := link.Attrs()
+		if strings.HasPrefix(attrs.Name, "ep_") {
+			continue
+		}
 		info := InterfaceInfo{
 			Index:     attrs.Index,
 			Name:      attrs.Name,
