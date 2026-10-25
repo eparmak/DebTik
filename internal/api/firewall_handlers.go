@@ -211,6 +211,100 @@ func (s *Server) handleDeleteAddressListEntry(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "id": id})
 }
 
+func (s *Server) handleSetAddressListEntryState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Disabled bool `json:"disabled"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := s.fwMgr.SetAddressListEntryState(id, req.Disabled); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "id": id, "disabled": req.Disabled})
+}
+
+// ======================== Geo-Location ========================
+func (s *Server) handleGeoIPStatus(w http.ResponseWriter, r *http.Request) {
+	status := s.fwMgr.GeoIP().GetStatus()
+	writeJSON(w, http.StatusOK, status)
+}
+
+func (s *Server) handleGeoIPConfig(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		AutoUpdate    bool `json:"auto_update"`
+		IntervalHours int  `json:"interval_hours"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := s.fwMgr.GeoIP().SetConfig(req.AutoUpdate, req.IntervalHours); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "config": req})
+}
+
+func (s *Server) handleListGeoCountries(w http.ResponseWriter, r *http.Request) {
+	countries := s.fwMgr.GeoIP().ListCountries()
+	writeJSON(w, http.StatusOK, countries)
+}
+
+func (s *Server) handleToggleGeoCountry(w http.ResponseWriter, r *http.Request) {
+	code := r.PathValue("code")
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := s.fwMgr.GeoIP().ToggleCountry(code, req.Enabled); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "code": code, "enabled": req.Enabled})
+}
+
+func (s *Server) handleUpdateGeoCountry(w http.ResponseWriter, r *http.Request) {
+	code := r.PathValue("code")
+	count, err := s.fwMgr.GeoIP().SyncCountryZone(code)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "code": code, "subnets": count})
+}
+
+func (s *Server) handleGeoIPUpdateNow(w http.ResponseWriter, r *http.Request) {
+	if err := s.fwMgr.GeoIP().UpdateNow(); err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "message": "update started"})
+}
+
+func (s *Server) handleGeoIPBatchToggle(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Preset  string   `json:"preset"`
+		Codes   []string `json:"codes"`
+		Enabled bool     `json:"enabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := s.fwMgr.GeoIP().BatchToggle(req.Preset, req.Enabled, req.Codes); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "preset": req.Preset, "enabled": req.Enabled})
+}
+
+func (s *Server) handleGeoCountrySubnets(w http.ResponseWriter, r *http.Request) {
+	code := r.PathValue("code")
+	subnets := s.fwMgr.GeoIP().GetCountrySubnets(code, 100)
+	writeJSON(w, http.StatusOK, map[string]any{"code": code, "subnets": subnets})
+}
+
 // ======================== Active Connections ========================
 func (s *Server) handleListConnections(w http.ResponseWriter, r *http.Request) {
 	conns, err := firewall.ListActiveConnections()

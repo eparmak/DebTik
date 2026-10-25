@@ -2122,7 +2122,7 @@ function renderActionBadge(action) {
 
 function switchFWSubTab(tab) {
   state.fwSubTab = tab;
-  const tabs = ['filter', 'nat', 'mangle', 'addrlist', 'connections'];
+  const tabs = ['filter', 'nat', 'mangle', 'addrlist', 'geo', 'connections'];
   tabs.forEach(t => {
     const panel = document.getElementById(`fw-subtab-${t}`);
     const btn = document.getElementById(`fw-subtab-btn-${t}`);
@@ -2145,9 +2145,11 @@ function switchFWSubTab(tab) {
     else if (tab === 'nat') addBtn.innerHTML = '<span>+ Add NAT Rule</span>';
     else if (tab === 'mangle') addBtn.innerHTML = '<span>+ Add Mangle Rule</span>';
     else if (tab === 'addrlist') addBtn.innerHTML = '<span>+ Add Address List</span>';
+    else if (tab === 'geo') addBtn.innerHTML = '<span>⚙️ Schedule Settings</span>';
     else if (tab === 'connections') addBtn.innerHTML = '<span>Refresh Flows</span>';
   }
 
+  if (tab === 'geo') loadGeoIP();
   if (tab === 'connections') loadConnections();
 }
 
@@ -2156,17 +2158,20 @@ function openCurrentFWModal() {
   else if (state.fwSubTab === 'nat') openAddNATModal();
   else if (state.fwSubTab === 'mangle') openAddMangleModal();
   else if (state.fwSubTab === 'addrlist') openAddAddrListModal();
+  else if (state.fwSubTab === 'geo') openGeoIntervalModal();
   else if (state.fwSubTab === 'connections') loadConnections();
 }
 
 async function loadFirewall(populateDropdowns = true) {
   try {
-    const [summaryRes, filterRes, natRes, mangleRes, addrlistRes] = await Promise.all([
+    const [summaryRes, filterRes, natRes, mangleRes, addrlistRes, geoStatusRes, geoCountriesRes] = await Promise.all([
       fetch(`${API_BASE}/firewall/summary`),
       fetch(`${API_BASE}/firewall/filter`),
       fetch(`${API_BASE}/firewall/nat`),
       fetch(`${API_BASE}/firewall/mangle`),
-      fetch(`${API_BASE}/firewall/address-lists`)
+      fetch(`${API_BASE}/firewall/address-lists`),
+      fetch(`${API_BASE}/firewall/geoip/status`),
+      fetch(`${API_BASE}/firewall/geoip/countries`)
     ]);
 
     if (summaryRes.ok) state.fwSummary = await summaryRes.json();
@@ -2174,6 +2179,8 @@ async function loadFirewall(populateDropdowns = true) {
     if (natRes.ok) state.natRules = await natRes.json();
     if (mangleRes.ok) state.mangleRules = await mangleRes.json();
     if (addrlistRes.ok) state.addressLists = await addrlistRes.json();
+    if (geoStatusRes.ok) state.geoStatus = await geoStatusRes.json();
+    if (geoCountriesRes.ok) state.geoCountries = await geoCountriesRes.json();
 
     // Badges
     const bFilter = document.getElementById('fw-badge-filter');
@@ -2184,15 +2191,22 @@ async function loadFirewall(populateDropdowns = true) {
     if (bMangle) bMangle.innerText = (state.mangleRules || []).length;
     const bAddr = document.getElementById('fw-badge-addrlist');
     if (bAddr) bAddr.innerText = (state.addressLists || []).length;
+    const bGeo = document.getElementById('fw-badge-geo');
+    if (bGeo) bGeo.innerText = state.geoStatus?.enabled_count || 0;
 
     renderFilterRules();
     renderNATRules();
     renderMangleRules();
     renderAddressLists();
+    renderGeoCountries();
 
     if (state.fwSubTab === 'connections') {
       loadConnections();
     }
+  } catch (err) {
+    console.error('Failed to load firewall:', err);
+  }
+}
   } catch (err) {
     console.error('Failed to load firewall:', err);
   }
@@ -2265,14 +2279,49 @@ function populateAddressListSelect(selectId, currentVal = '') {
   const sel = document.getElementById(selectId);
   if (!sel) return;
   sel.innerHTML = '<option value="">(None)</option>';
-  const set = new Set((state.addressLists || []).map(a => a.name));
-  set.forEach(name => {
+
+  const cleanVal = currentVal.startsWith('!') ? currentVal.substring(1) : currentVal;
+
+  // 1. Custom Address Lists
+  const customNames = Array.from(new Set((state.addressLists || []).map(a => a.name))).sort();
+  if (customNames.length > 0) {
+    const optgroup = document.createElement('optgroup');
+    optgroup.label = 'Custom Address Lists';
+    customNames.forEach(name => {
+      const count = (state.addressLists || []).filter(a => a.name === name).length;
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.innerText = `${name} (${count} entries)`;
+      if (name === cleanVal) opt.selected = true;
+      optgroup.appendChild(opt);
+    });
+    sel.appendChild(optgroup);
+  }
+
+  // 2. Enabled Geo-Location Countries
+  const geoCountries = (state.geoCountries || []).filter(c => c.enabled);
+  if (geoCountries.length > 0) {
+    const optgroup = document.createElement('optgroup');
+    optgroup.label = '🌍 Geo-Location Countries';
+    geoCountries.forEach(c => {
+      const val = `geo:${c.code}`;
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.innerText = `${c.name} (${c.code}) - ${c.subnet_count.toLocaleString()} subnets`;
+      if (val === cleanVal || `geo_${c.code}` === cleanVal) opt.selected = true;
+      optgroup.appendChild(opt);
+    });
+    sel.appendChild(optgroup);
+  }
+
+  // Fallback: If cleanVal is set but not in list, add it as custom option
+  if (cleanVal && !sel.querySelector(`option[value="${cleanVal}"]`)) {
     const opt = document.createElement('option');
-    opt.value = name;
-    opt.innerText = name;
-    if (name === currentVal) opt.selected = true;
+    opt.value = cleanVal;
+    opt.innerText = cleanVal;
+    opt.selected = true;
     sel.appendChild(opt);
-  });
+  }
 }
 
 function openAddFilterModal() {
@@ -2515,6 +2564,12 @@ function openAddNATModal() {
 
   populateInterfaceSelect('nat-modal-iniface');
   populateInterfaceSelect('nat-modal-outiface');
+  populateAddressListSelect('nat-modal-srclist');
+  populateAddressListSelect('nat-modal-dstlist');
+  const srcInvEl = document.getElementById('nat-modal-srclist-inv');
+  if (srcInvEl) srcInvEl.checked = false;
+  const dstInvEl = document.getElementById('nat-modal-dstlist-inv');
+  if (dstInvEl) dstInvEl.checked = false;
   toggleNATActionFields();
 
   document.getElementById('nat-modal').classList.remove('hidden');
@@ -2539,6 +2594,15 @@ function openEditNATModal(id) {
 
   populateInterfaceSelect('nat-modal-iniface', r.in_interface);
   populateInterfaceSelect('nat-modal-outiface', r.out_interface);
+
+  const srcInv = (r.src_address_list || '').startsWith('!');
+  const dstInv = (r.dst_address_list || '').startsWith('!');
+  const srcInvEl = document.getElementById('nat-modal-srclist-inv');
+  if (srcInvEl) srcInvEl.checked = srcInv;
+  const dstInvEl = document.getElementById('nat-modal-dstlist-inv');
+  if (dstInvEl) dstInvEl.checked = dstInv;
+  populateAddressListSelect('nat-modal-srclist', r.src_address_list || '');
+  populateAddressListSelect('nat-modal-dstlist', r.dst_address_list || '');
   toggleNATActionFields();
 
   document.getElementById('nat-modal').classList.remove('hidden');
@@ -2581,6 +2645,14 @@ async function submitSaveNATRule(e) {
   const dport = document.getElementById('nat-modal-dport').value.trim();
   const inIface = document.getElementById('nat-modal-iniface').value;
   const outIface = document.getElementById('nat-modal-outiface').value;
+  let srclist = document.getElementById('nat-modal-srclist')?.value || '';
+  if (srclist && document.getElementById('nat-modal-srclist-inv')?.checked) {
+    srclist = '!' + srclist.replace(/^!/, '');
+  }
+  let dstlist = document.getElementById('nat-modal-dstlist')?.value || '';
+  if (dstlist && document.getElementById('nat-modal-dstlist-inv')?.checked) {
+    dstlist = '!' + dstlist.replace(/^!/, '');
+  }
   const comment = document.getElementById('nat-modal-comment').value.trim();
   const disabled = document.getElementById('nat-modal-disabled').checked;
 
@@ -2589,6 +2661,23 @@ async function submitSaveNATRule(e) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        id,
+        chain,
+        action,
+        to_addresses: toaddr,
+        to_ports: toport,
+        protocol: proto,
+        src_address: src,
+        dst_address: dst,
+        dst_port: dport,
+        in_interface: inIface,
+        out_interface: outIface,
+        src_address_list: srclist,
+        dst_address_list: dstlist,
+        comment,
+        disabled
+      })
+    });
         id,
         chain,
         action,
@@ -2715,6 +2804,13 @@ function openAddMangleModal() {
   document.getElementById('mangle-modal-disabled').checked = false;
 
   populateInterfaceSelect('mangle-modal-iniface');
+  populateAddressListSelect('mangle-modal-srclist');
+  populateAddressListSelect('mangle-modal-dstlist');
+  const srcInvEl = document.getElementById('mangle-modal-srclist-inv');
+  if (srcInvEl) srcInvEl.checked = false;
+  const dstInvEl = document.getElementById('mangle-modal-dstlist-inv');
+  if (dstInvEl) dstInvEl.checked = false;
+
   document.getElementById('mangle-modal').classList.remove('hidden');
 }
 
@@ -2735,6 +2831,16 @@ function openEditMangleModal(id) {
   document.getElementById('mangle-modal-disabled').checked = !!r.disabled;
 
   populateInterfaceSelect('mangle-modal-iniface', r.in_interface);
+
+  const srcInv = (r.src_address_list || '').startsWith('!');
+  const dstInv = (r.dst_address_list || '').startsWith('!');
+  const srcInvEl = document.getElementById('mangle-modal-srclist-inv');
+  if (srcInvEl) srcInvEl.checked = srcInv;
+  const dstInvEl = document.getElementById('mangle-modal-dstlist-inv');
+  if (dstInvEl) dstInvEl.checked = dstInv;
+  populateAddressListSelect('mangle-modal-srclist', r.src_address_list || '');
+  populateAddressListSelect('mangle-modal-dstlist', r.dst_address_list || '');
+
   document.getElementById('mangle-modal').classList.remove('hidden');
 }
 
@@ -2756,6 +2862,14 @@ async function submitSaveMangleRule(e) {
   const src = document.getElementById('mangle-modal-src').value.trim();
   const dst = document.getElementById('mangle-modal-dst').value.trim();
   const inIface = document.getElementById('mangle-modal-iniface').value;
+  let srclist = document.getElementById('mangle-modal-srclist')?.value || '';
+  if (srclist && document.getElementById('mangle-modal-srclist-inv')?.checked) {
+    srclist = '!' + srclist.replace(/^!/, '');
+  }
+  let dstlist = document.getElementById('mangle-modal-dstlist')?.value || '';
+  if (dstlist && document.getElementById('mangle-modal-dstlist-inv')?.checked) {
+    dstlist = '!' + dstlist.replace(/^!/, '');
+  }
   const connmark = document.getElementById('mangle-modal-connmark').value.trim();
   const comment = document.getElementById('mangle-modal-comment').value.trim();
   const disabled = document.getElementById('mangle-modal-disabled').checked;
@@ -2768,6 +2882,8 @@ async function submitSaveMangleRule(e) {
     src_address: src,
     dst_address: dst,
     in_interface: inIface,
+    src_address_list: srclist,
+    dst_address_list: dstlist,
     connection_mark: connmark,
     comment,
     disabled
@@ -2867,14 +2983,17 @@ function renderAddressLists() {
 
   entries.forEach((e, idx) => {
     const tr = document.createElement('tr');
-    tr.className = `hover:bg-slate-800/40 transition text-xs ${e.disabled ? 'opacity-50' : ''}`;
+    tr.className = `hover:bg-slate-800/40 transition text-xs cursor-pointer ${e.disabled ? 'opacity-50' : ''}`;
+    tr.setAttribute('ondblclick', `openEditAddrListModal('${e.id}')`);
     tr.innerHTML = `
       <td class="py-2.5 px-3 text-center text-slate-500 font-bold">${idx + 1}</td>
-      <td class="py-2.5 px-3 text-center">${e.disabled ? '<span class="text-rose-400 font-bold">X</span>' : '<span class="text-slate-600">-</span>'}</td>
+      <td class="py-2.5 px-3 text-center">${e.disabled ? '<span class="text-rose-400 font-bold" title="Disabled">X</span>' : '<span class="text-emerald-400 font-bold">✓</span>'}</td>
       <td class="py-2.5 px-3 font-bold text-white font-mono">${e.name}</td>
       <td class="py-2.5 px-3 font-mono font-bold text-emerald-400">${e.address}</td>
-      <td class="py-2.5 px-3 text-slate-400 italic">${e.comment || '-'}</td>
-      <td class="py-2.5 px-3 text-right font-sans">
+      <td class="py-2.5 px-3 text-slate-400 italic truncate max-w-[150px]">${e.comment || '-'}</td>
+      <td class="py-2.5 px-3 text-right space-x-2 font-sans whitespace-nowrap">
+        <button onclick="toggleAddrListState('${e.id}', ${!e.disabled})" class="text-xs ${e.disabled ? 'text-emerald-400' : 'text-slate-400'} hover:underline">${e.disabled ? 'Enable' : 'Disable'}</button>
+        <button onclick="openEditAddrListModal('${e.id}')" class="text-xs text-cyan-400 hover:text-cyan-300 font-medium">Edit</button>
         <button onclick="deleteAddrList('${e.id}')" class="text-xs text-slate-500 hover:text-rose-400">Delete</button>
       </td>
     `;
@@ -2883,9 +3002,29 @@ function renderAddressLists() {
 }
 
 function openAddAddrListModal() {
+  document.getElementById('addrlist-modal-title').innerText = 'Add Address List Entry';
+  document.getElementById('addrlist-modal-id').value = '';
   document.getElementById('addrlist-modal-name').value = '';
   document.getElementById('addrlist-modal-addr').value = '';
   document.getElementById('addrlist-modal-comment').value = '';
+  document.getElementById('addrlist-modal-disabled').checked = false;
+  const submitBtn = document.getElementById('addrlist-modal-submit-btn');
+  if (submitBtn) submitBtn.innerText = 'Add to List';
+  document.getElementById('addrlist-modal').classList.remove('hidden');
+}
+
+function openEditAddrListModal(id) {
+  const e = (state.addressLists || []).find(item => item.id === id);
+  if (!e) return;
+
+  document.getElementById('addrlist-modal-title').innerText = `Edit Address List Entry: ${e.name}`;
+  document.getElementById('addrlist-modal-id').value = e.id;
+  document.getElementById('addrlist-modal-name').value = e.name;
+  document.getElementById('addrlist-modal-addr').value = e.address;
+  document.getElementById('addrlist-modal-comment').value = e.comment || '';
+  document.getElementById('addrlist-modal-disabled').checked = !!e.disabled;
+  const submitBtn = document.getElementById('addrlist-modal-submit-btn');
+  if (submitBtn) submitBtn.innerText = 'Save Changes';
   document.getElementById('addrlist-modal').classList.remove('hidden');
 }
 
@@ -2895,19 +3034,39 @@ function closeAddrListModal() {
 
 async function submitSaveAddrList(e) {
   e.preventDefault();
+  const id = document.getElementById('addrlist-modal-id').value;
   const name = document.getElementById('addrlist-modal-name').value.trim();
   const addr = document.getElementById('addrlist-modal-addr').value.trim();
   const comment = document.getElementById('addrlist-modal-comment').value.trim();
+  const disabled = document.getElementById('addrlist-modal-disabled').checked;
 
   try {
     const res = await fetch(`${API_BASE}/firewall/address-lists`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, address: addr, comment, disabled: false })
+      body: JSON.stringify({ id, name, address: addr, comment, disabled })
     });
     if (res.ok) {
-      showToast('Address List Item Added', `Added ${addr} to ${name}`, 'success');
+      showToast('Address List Item Saved', `Saved ${addr} in ${name}`, 'success');
       closeAddrListModal();
+      loadFirewall(false);
+    } else {
+      const err = await res.json();
+      showToast('Error', err.message || 'Failed to save address list', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function toggleAddrListState(id, disabled) {
+  try {
+    const res = await fetch(`${API_BASE}/firewall/address-lists/${encodeURIComponent(id)}/state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ disabled })
+    });
+    if (res.ok) {
       loadFirewall(false);
     }
   } catch (err) {
@@ -2916,6 +3075,7 @@ async function submitSaveAddrList(e) {
 }
 
 async function deleteAddrList(id) {
+  if (!confirm('Are you sure you want to delete this address list item?')) return;
   try {
     const res = await fetch(`${API_BASE}/firewall/address-lists/${encodeURIComponent(id)}`, { method: 'DELETE' });
     if (res.ok) {
@@ -2925,6 +3085,301 @@ async function deleteAddrList(id) {
   } catch (err) {
     showToast('Error', err.message, 'error');
   }
+}
+
+// ----------------- Geo-Location IP Management -----------------
+async function loadGeoIP() {
+  try {
+    const [statusRes, countriesRes] = await Promise.all([
+      fetch(`${API_BASE}/firewall/geoip/status`),
+      fetch(`${API_BASE}/firewall/geoip/countries`)
+    ]);
+
+    if (statusRes.ok) state.geoStatus = await statusRes.json();
+    if (countriesRes.ok) state.geoCountries = await countriesRes.json();
+
+    updateGeoHeader();
+    renderGeoCountries();
+  } catch (err) {
+    console.error('Failed to load GeoIP:', err);
+  }
+}
+
+function updateGeoHeader() {
+  const s = state.geoStatus || {};
+  const statusBadge = document.getElementById('geo-status-badge');
+  if (statusBadge) {
+    statusBadge.innerText = s.auto_update ? 'Auto-Update ON' : 'Auto-Update OFF';
+    statusBadge.className = s.auto_update
+      ? 'px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+      : 'px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-800 text-slate-400';
+  }
+
+  const intervalLabel = document.getElementById('geo-interval-label');
+  if (intervalLabel) {
+    intervalLabel.innerText = `Every ${s.interval_hours || 24}h`;
+  }
+
+  const activeCountEl = document.getElementById('geo-stat-active-countries');
+  if (activeCountEl) activeCountEl.innerText = (s.enabled_count || 0).toLocaleString();
+
+  const totalSubnetsEl = document.getElementById('geo-stat-total-subnets');
+  if (totalSubnetsEl) totalSubnetsEl.innerText = (s.total_subnets || 0).toLocaleString();
+
+  const lastSyncEl = document.getElementById('geo-stat-last-sync');
+  if (lastSyncEl) {
+    if (s.last_updated && !s.last_updated.startsWith('0001')) {
+      const d = new Date(s.last_updated);
+      lastSyncEl.innerText = d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } else {
+      lastSyncEl.innerText = 'Never (Sync Pending)';
+    }
+  }
+
+  const nextSyncEl = document.getElementById('geo-stat-next-sync');
+  if (nextSyncEl) {
+    if (s.next_update && !s.next_update.startsWith('0001')) {
+      const d = new Date(s.next_update);
+      nextSyncEl.innerText = d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } else {
+      nextSyncEl.innerText = '-';
+    }
+  }
+
+  const badge = document.getElementById('fw-badge-geo');
+  if (badge) badge.innerText = s.enabled_count || 0;
+}
+
+function renderGeoCountries() {
+  const tbody = document.getElementById('geo-table-body');
+  const empty = document.getElementById('geo-empty');
+  if (!tbody) return;
+  tbody.innerHTML = '';
+
+  const q = (document.getElementById('geo-search-input')?.value || '').trim().toLowerCase();
+  const continent = document.getElementById('geo-continent-filter')?.value || '';
+  const enabledOnly = document.getElementById('geo-filter-enabled-only')?.checked;
+
+  const countries = (state.geoCountries || []).filter(c => {
+    if (enabledOnly && !c.enabled) return false;
+    if (continent && c.continent !== continent) return false;
+    if (q) {
+      const matchCode = c.code.toLowerCase().includes(q);
+      const matchName = c.name.toLowerCase().includes(q);
+      if (!matchCode && !matchName) return false;
+    }
+    return true;
+  });
+
+  if (countries.length === 0) {
+    empty?.classList.remove('hidden');
+    return;
+  }
+  empty?.classList.add('hidden');
+
+  countries.forEach(c => {
+    const tr = document.createElement('tr');
+    tr.className = `hover:bg-slate-800/40 transition text-xs ${c.enabled ? 'bg-emerald-950/10' : ''}`;
+
+    tr.innerHTML = `
+      <td class="py-2.5 px-3 text-center">
+        <span class="px-2 py-0.5 rounded font-mono font-bold ${c.enabled ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-slate-800 text-cyan-300 border border-slate-700'}">
+          ${c.code}
+        </span>
+      </td>
+      <td class="py-2.5 px-3 font-bold text-white">${c.name}</td>
+      <td class="py-2.5 px-3 text-slate-400">${c.continent}</td>
+      <td class="py-2.5 px-3 font-mono ${c.subnet_count > 0 ? 'text-emerald-400 font-bold' : 'text-slate-500'}">
+        ${c.subnet_count > 0 ? c.subnet_count.toLocaleString() + ' CIDRs' : 'Not Cached'}
+      </td>
+      <td class="py-2.5 px-3 font-mono text-purple-300">${c.ipset_name}</td>
+      <td class="py-2.5 px-3">
+        ${c.enabled
+          ? '<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">ENABLED</span>'
+          : '<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-800 text-slate-500">DISABLED</span>'}
+      </td>
+      <td class="py-2.5 px-3 text-right space-x-2 font-sans whitespace-nowrap">
+        ${c.enabled
+          ? `<button onclick="toggleGeoCountry('${c.code}', false)" class="text-xs text-rose-400 hover:underline font-semibold">Disable</button>`
+          : `<button onclick="toggleGeoCountry('${c.code}', true)" class="text-xs text-emerald-400 hover:underline font-semibold">Enable</button>`}
+        <button onclick="updateGeoCountry('${c.code}')" class="text-xs text-cyan-400 hover:text-cyan-300" title="Re-download latest country IP blocks">Sync</button>
+        <button onclick="viewGeoSubnets('${c.code}', '${c.name.replace(/'/g, "\\'")}')" class="text-xs text-slate-400 hover:text-white" title="Preview Subnet Ranges">View</button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+async function toggleGeoCountry(code, enabled) {
+  try {
+    const res = await fetch(`${API_BASE}/firewall/geoip/countries/${encodeURIComponent(code)}/toggle`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled })
+    });
+    if (res.ok) {
+      showToast(enabled ? 'Country Enabled' : 'Country Disabled', `${code} ${enabled ? 'active in firewall' : 'removed from firewall'}`, 'success');
+      loadGeoIP();
+    } else {
+      const err = await res.json();
+      showToast('Error', err.message || 'Failed to toggle country', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function updateGeoCountry(code) {
+  try {
+    showToast('Syncing Country', `Downloading latest IP blocks for ${code}...`, 'info');
+    const res = await fetch(`${API_BASE}/firewall/geoip/countries/${encodeURIComponent(code)}/update`, { method: 'POST' });
+    if (res.ok) {
+      const data = await res.json();
+      showToast('Synced', `Loaded ${data.subnets} CIDR blocks for ${code}`, 'success');
+      loadGeoIP();
+    } else {
+      const err = await res.json();
+      showToast('Sync Error', err.message || 'Failed to sync country', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function triggerGeoUpdateNow() {
+  const spinner = document.getElementById('geo-update-spinner');
+  if (spinner) spinner.classList.remove('hidden');
+
+  try {
+    const res = await fetch(`${API_BASE}/firewall/geoip/update-now`, { method: 'POST' });
+    if (res.ok) {
+      showToast('Update Started', 'Updating all active GeoIP country zones in background...', 'info');
+      setTimeout(() => {
+        loadGeoIP();
+        if (spinner) spinner.classList.add('hidden');
+      }, 2500);
+    } else {
+      const err = await res.json();
+      showToast('Notice', err.message || 'Update in progress', 'info');
+      if (spinner) spinner.classList.add('hidden');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+    if (spinner) spinner.classList.add('hidden');
+  }
+}
+
+async function applyGeoPreset(preset) {
+  try {
+    const res = await fetch(`${API_BASE}/firewall/geoip/batch-toggle`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset, enabled: preset !== 'NONE' })
+    });
+    if (res.ok) {
+      showToast('Preset Applied', `Preset ${preset} updated in firewall`, 'success');
+      loadGeoIP();
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+function openGeoIntervalModal() {
+  const s = state.geoStatus || {};
+  document.getElementById('geo-cfg-autoupdate').checked = s.auto_update !== false;
+
+  const sel = document.getElementById('geo-cfg-interval');
+  const customBox = document.getElementById('geo-cfg-custom-box');
+  const customHoursInput = document.getElementById('geo-cfg-custom-hours');
+
+  const curHours = s.interval_hours || 24;
+  const matchOption = Array.from(sel.options).find(o => parseInt(o.value, 10) === curHours);
+
+  if (matchOption) {
+    sel.value = String(curHours);
+    customBox.classList.add('hidden');
+  } else {
+    sel.value = 'custom';
+    customHoursInput.value = curHours;
+    customBox.classList.remove('hidden');
+  }
+
+  document.getElementById('geo-interval-modal').classList.remove('hidden');
+}
+
+function closeGeoIntervalModal() {
+  document.getElementById('geo-interval-modal').classList.add('hidden');
+}
+
+function toggleCustomGeoInterval() {
+  const val = document.getElementById('geo-cfg-interval').value;
+  const customBox = document.getElementById('geo-cfg-custom-box');
+  if (val === 'custom') {
+    customBox.classList.remove('hidden');
+  } else {
+    customBox.classList.add('hidden');
+  }
+}
+
+async function submitGeoIntervalSettings(e) {
+  e.preventDefault();
+  const autoUpdate = document.getElementById('geo-cfg-autoupdate').checked;
+  const intervalVal = document.getElementById('geo-cfg-interval').value;
+  let hours = 24;
+
+  if (intervalVal === 'custom') {
+    hours = parseInt(document.getElementById('geo-cfg-custom-hours').value, 10) || 24;
+  } else {
+    hours = parseInt(intervalVal, 10) || 24;
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/firewall/geoip/config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ auto_update: autoUpdate, interval_hours: hours })
+    });
+    if (res.ok) {
+      showToast('Schedule Saved', `Auto-update set to every ${hours} hours`, 'success');
+      closeGeoIntervalModal();
+      loadGeoIP();
+    } else {
+      const err = await res.json();
+      showToast('Error', err.message || 'Failed to save schedule', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function viewGeoSubnets(code, name) {
+  document.getElementById('geo-subnets-title').innerText = `${name} (${code}) Subnets`;
+  document.getElementById('geo-subnets-subtitle').innerText = `Kernel IPSet: mk_geo_${code}`;
+  const listEl = document.getElementById('geo-subnets-list');
+  listEl.innerHTML = '<span class="text-slate-500">Loading subnets...</span>';
+  document.getElementById('geo-subnets-modal').classList.remove('hidden');
+
+  try {
+    const res = await fetch(`${API_BASE}/firewall/geoip/countries/${encodeURIComponent(code)}/subnets`);
+    if (res.ok) {
+      const data = await res.json();
+      const subnets = data.subnets || [];
+      if (subnets.length === 0) {
+        listEl.innerHTML = '<span class="text-slate-500">No cached subnets found. Click Sync to download this zone.</span>';
+      } else {
+        listEl.innerHTML = subnets.map(s => `<div>${s}</div>`).join('');
+      }
+    } else {
+      listEl.innerHTML = '<span class="text-rose-400">Failed to load subnets.</span>';
+    }
+  } catch (err) {
+    listEl.innerHTML = `<span class="text-rose-400">Error: ${err.message}</span>`;
+  }
+}
+
+function closeGeoSubnetsModal() {
+  document.getElementById('geo-subnets-modal').classList.add('hidden');
 }
 
 // ----------------- Active Connections Tracking -----------------

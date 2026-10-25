@@ -87,6 +87,17 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/firewall/address-lists", s.handleListAddressLists)
 	s.mux.HandleFunc("POST /api/firewall/address-lists", s.handleSaveAddressListEntry)
 	s.mux.HandleFunc("DELETE /api/firewall/address-lists/{id}", s.handleDeleteAddressListEntry)
+	s.mux.HandleFunc("POST /api/firewall/address-lists/{id}/state", s.handleSetAddressListEntryState)
+
+	// Geo-Location
+	s.mux.HandleFunc("GET /api/firewall/geoip/status", s.handleGeoIPStatus)
+	s.mux.HandleFunc("POST /api/firewall/geoip/config", s.handleGeoIPConfig)
+	s.mux.HandleFunc("GET /api/firewall/geoip/countries", s.handleListGeoCountries)
+	s.mux.HandleFunc("POST /api/firewall/geoip/countries/{code}/toggle", s.handleToggleGeoCountry)
+	s.mux.HandleFunc("POST /api/firewall/geoip/countries/{code}/update", s.handleUpdateGeoCountry)
+	s.mux.HandleFunc("POST /api/firewall/geoip/update-now", s.handleGeoIPUpdateNow)
+	s.mux.HandleFunc("POST /api/firewall/geoip/batch-toggle", s.handleGeoIPBatchToggle)
+	s.mux.HandleFunc("GET /api/firewall/geoip/countries/{code}/subnets", s.handleGeoCountrySubnets)
 
 	// Active Connections
 	s.mux.HandleFunc("GET /api/firewall/connections", s.handleListConnections)

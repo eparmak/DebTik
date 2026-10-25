@@ -16,12 +16,12 @@ func SyncAddressLists(entries []AddressListEntry) error {
 		listMap[e.Name] = append(listMap[e.Name], e.Address)
 	}
 
-	// Clean up any mk_ sets that no longer exist or are now empty
+	// Clean up any mk_ sets that no longer exist or are now empty (ignoring mk_geo_ sets managed by GeoIP)
 	if out, err := exec.Command("ipset", "list", "-name").Output(); err == nil {
 		lines := strings.Split(string(out), "\n")
 		for _, line := range lines {
 			line = strings.TrimSpace(line)
-			if strings.HasPrefix(line, "mk_") {
+			if strings.HasPrefix(line, "mk_") && !strings.HasPrefix(line, "mk_geo_") {
 				name := strings.TrimPrefix(line, "mk_")
 				if _, ok := listMap[name]; !ok {
 					_ = exec.Command("ipset", "flush", line).Run()
@@ -50,5 +50,13 @@ func GetIPSetName(listName string) string {
 	if listName == "" {
 		return ""
 	}
-	return "mk_" + strings.ReplaceAll(listName, " ", "_")
+	clean := strings.TrimPrefix(listName, "!")
+	if strings.HasPrefix(clean, "geo:") {
+		code := strings.ToUpper(strings.TrimPrefix(clean, "geo:"))
+		return "mk_geo_" + code
+	}
+	if strings.HasPrefix(clean, "geo_") {
+		return "mk_" + clean
+	}
+	return "mk_" + strings.ReplaceAll(clean, " ", "_")
 }

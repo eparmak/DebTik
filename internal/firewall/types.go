@@ -1,5 +1,7 @@
 package firewall
 
+import "time"
+
 // FilterRule represents a MikroTik-style /ip firewall filter rule
 type FilterRule struct {
 	ID              string   `json:"id"`
@@ -90,6 +92,17 @@ type AddressListEntry struct {
 	Disabled bool   `json:"disabled"`
 }
 
+// GeoCountryInfo represents a Geo-Location country entry in the firewall
+type GeoCountryInfo struct {
+	Code        string `json:"code"`         // e.g. "GR"
+	Name        string `json:"name"`         // e.g. "Greece"
+	Continent   string `json:"continent"`    // e.g. "Europe"
+	SubnetCount int    `json:"subnet_count"` // number of CIDR subnets
+	Enabled     bool   `json:"enabled"`      // enabled in firewall (mk_geo_XX)
+	IPSetName   string `json:"ipset_name"`   // e.g. "mk_geo_GR"
+	LastUpdated time.Time `json:"last_updated,omitempty"`
+}
+
 // ActiveConnection represents an active flow from /proc/net/nf_conntrack / conntrack table
 type ActiveConnection struct {
 	ID               string `json:"id"`
@@ -112,9 +125,11 @@ type ActiveConnection struct {
 
 // FirewallSummary contains total rule and connection counts
 type FirewallSummary struct {
-	FilterRulesCount   int `json:"filter_rules_count"`
-	NATRulesCount      int `json:"nat_rules_count"`
-	MangleRulesCount   int `json:"mangle_rules_count"`
-	AddressListsCount  int `json:"address_lists_count"`
-	ActiveConnections  int `json:"active_connections"`
+	FilterRulesCount  int `json:"filter_rules_count"`
+	NATRulesCount     int `json:"nat_rules_count"`
+	MangleRulesCount  int `json:"mangle_rules_count"`
+	AddressListsCount int `json:"address_lists_count"`
+	GeoCountriesCount int `json:"geo_countries_count"`
+	GeoSubnetsCount   int `json:"geo_subnets_count"`
+	ActiveConnections int `json:"active_connections"`
 }

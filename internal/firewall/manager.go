@@ -22,6 +22,7 @@ type FirewallManager struct {
 	natRules     []NATRule
 	mangleRules  []MangleRule
 	addressLists []AddressListEntry
+	geoIPMgr     *GeoIPManager
 }
 
 func NewFirewallManager() *FirewallManager {
@@ -30,6 +31,7 @@ func NewFirewallManager() *FirewallManager {
 		natRules:     make([]NATRule, 0),
 		mangleRules:  make([]MangleRule, 0),
 		addressLists: make([]AddressListEntry, 0),
+		geoIPMgr:     NewGeoIPManager(),
 	}
 	m.load()
 
@@ -110,13 +112,22 @@ func (m *FirewallManager) save() error {
 	return nil
 }
 
-// Apply re-synchronizes AddressLists with ipset and applies iptables
+// Apply re-synchronizes AddressLists & GeoIP sets with ipset and applies iptables
 func (m *FirewallManager) Apply() error {
-	// Sync ipset address lists
+	// Sync GeoIP country sets
+	if m.geoIPMgr != nil {
+		_ = m.geoIPMgr.ApplyAllEnabledSets()
+	}
+
+	// Sync custom ipset address lists
 	_ = SyncAddressLists(m.addressLists)
 
 	payload := BuildIPTablesRestore(m.filterRules, m.natRules, m.mangleRules)
 	return ApplyIPTables(payload)
+}
+
+func (m *FirewallManager) GeoIP() *GeoIPManager {
+	return m.geoIPMgr
 }
 
 // ==================== Filter Rules ====================
@@ -491,6 +502,20 @@ func (m *FirewallManager) DeleteAddressListEntry(id string) error {
 	return m.Apply()
 }
 
+func (m *FirewallManager) SetAddressListEntryState(id string, disabled bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for i := range m.addressLists {
+		if m.addressLists[i].ID == id {
+			m.addressLists[i].Disabled = disabled
+			_ = m.save()
+			return m.Apply()
+		}
+	}
+	return fmt.Errorf("address list entry not found")
+}
+
 func (m *FirewallManager) ResetCounters() error {
 	_ = exec.Command("iptables", "-Z").Run()
 	return nil
@@ -502,11 +527,25 @@ func (m *FirewallManager) GetSummary() FirewallSummary {
 
 	conns, _ := ListActiveConnections()
 
+	geoCount := 0
+	geoSubnets := 0
+	if m.geoIPMgr != nil {
+		status := m.geoIPMgr.GetStatus()
+		if c, ok := status["enabled_count"].(int); ok {
+			geoCount = c
+		}
+		if s, ok := status["total_subnets"].(int); ok {
+			geoSubnets = s
+		}
+	}
+
 	return FirewallSummary{
 		FilterRulesCount:  len(m.filterRules),
 		NATRulesCount:     len(m.natRules),
 		MangleRulesCount:  len(m.mangleRules),
 		AddressListsCount: len(m.addressLists),
+		GeoCountriesCount: geoCount,
+		GeoSubnetsCount:   geoSubnets,
 		ActiveConnections: len(conns),
 	}
 }

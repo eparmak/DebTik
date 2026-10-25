@@ -1197,6 +1197,10 @@
               <span>Address Lists</span>
               <span id="fw-badge-addrlist" class="px-1.5 py-0.2 rounded text-[10px] bg-slate-800 text-slate-300">0</span>
             </button>
+            <button id="fw-subtab-btn-geo" onclick="switchFWSubTab('geo')" class="px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2 whitespace-nowrap">
+              <span>Geo-Location</span>
+              <span id="fw-badge-geo" class="px-1.5 py-0.2 rounded text-[10px] bg-slate-800 text-slate-300">0</span>
+            </button>
             <button id="fw-subtab-btn-connections" onclick="switchFWSubTab('connections')" class="px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2 whitespace-nowrap">
               <span>Connections</span>
               <span id="fw-badge-connections" class="px-1.5 py-0.2 rounded text-[10px] bg-emerald-950 text-emerald-400 border border-emerald-800/40">0</span>
@@ -1414,6 +1418,112 @@
 
             <div id="conns-empty" class="hidden p-10 text-center text-slate-500 text-xs font-sans">
               No active connections found matching your search.
+            </div>
+          </div>
+
+          <!-- ================= TAB 5: GEO-LOCATION ================= -->
+          <div id="fw-subtab-geo" class="hidden space-y-4">
+            <!-- Geo Header & Scheduler Status -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+              <div class="flex items-center space-x-3">
+                <div class="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+                  <span class="text-xl">🌍</span>
+                </div>
+                <div>
+                  <div class="flex items-center gap-2">
+                    <h3 class="text-sm font-bold text-white">Geo-Location IP Filtering</h3>
+                    <span id="geo-status-badge" class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Auto-Update ON</span>
+                  </div>
+                  <p class="text-xs text-slate-400">Aggregated country CIDR databases loaded into Linux kernel <code class="text-emerald-300">ipset</code>. Usable anywhere in Filter, NAT, and Mangle rules.</p>
+                </div>
+              </div>
+
+              <!-- Controls -->
+              <div class="flex items-center flex-wrap gap-2">
+                <div class="flex items-center space-x-1.5 bg-slate-950/60 border border-slate-800 px-3 py-1.5 rounded-lg text-xs font-mono">
+                  <span class="text-slate-400">Schedule:</span>
+                  <span id="geo-interval-label" class="font-bold text-white">Every 24h</span>
+                </div>
+                <button onclick="openGeoIntervalModal()" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+                  ⚙️ Settings
+                </button>
+                <button id="geo-btn-update-now" onclick="triggerGeoUpdateNow()" class="text-xs font-semibold px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-500/20 transition flex items-center gap-1.5">
+                  <span id="geo-update-spinner" class="hidden animate-spin text-xs">⏳</span>
+                  <span>🔄 Update Now</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Stats Bar -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div class="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3">
+                <span class="text-[10px] uppercase font-bold text-slate-500 block">Active Countries</span>
+                <span id="geo-stat-active-countries" class="text-base font-bold font-mono text-emerald-400">0</span>
+              </div>
+              <div class="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3">
+                <span class="text-[10px] uppercase font-bold text-slate-500 block">Total Subnets in Kernel</span>
+                <span id="geo-stat-total-subnets" class="text-base font-bold font-mono text-cyan-400">0</span>
+              </div>
+              <div class="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3">
+                <span class="text-[10px] uppercase font-bold text-slate-500 block">Last Synced</span>
+                <span id="geo-stat-last-sync" class="text-xs font-mono text-slate-300">-</span>
+              </div>
+              <div class="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3">
+                <span class="text-[10px] uppercase font-bold text-slate-500 block">Next Scheduled Run</span>
+                <span id="geo-stat-next-sync" class="text-xs font-mono text-slate-300">-</span>
+              </div>
+            </div>
+
+            <!-- Filters & Country Table -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+              <div class="p-4 border-b border-slate-800 flex items-center justify-between flex-wrap gap-3">
+                <div class="flex items-center flex-wrap gap-2">
+                  <input type="text" id="geo-search-input" oninput="renderGeoCountries()" placeholder="Search country name or code (e.g. Greece, GR, Germany)..." class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 w-64">
+
+                  <select id="geo-continent-filter" onchange="renderGeoCountries()" class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono">
+                    <option value="">All Continents</option>
+                    <option value="Europe">Europe</option>
+                    <option value="Asia">Asia</option>
+                    <option value="Americas">Americas</option>
+                    <option value="Africa">Africa</option>
+                    <option value="Oceania">Oceania</option>
+                  </select>
+
+                  <label class="flex items-center space-x-1.5 text-xs text-slate-300 cursor-pointer ml-2">
+                    <input type="checkbox" id="geo-filter-enabled-only" onchange="renderGeoCountries()" class="rounded bg-slate-800 border-slate-700 text-emerald-500">
+                    <span>Enabled in Firewall only</span>
+                  </label>
+                </div>
+
+                <div class="flex items-center space-x-2">
+                  <span class="text-xs text-slate-400 font-sans">Presets:</span>
+                  <button onclick="applyGeoPreset('GR')" class="px-2.5 py-1 text-xs rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-mono">🇬🇷 GR</button>
+                  <button onclick="applyGeoPreset('EU')" class="px-2.5 py-1 text-xs rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-mono">🇪🇺 EU</button>
+                  <button onclick="applyGeoPreset('BLOCKLIST')" class="px-2.5 py-1 text-xs rounded bg-rose-950/40 hover:bg-rose-900/50 text-rose-300 border border-rose-800/50 font-mono">🚫 High-Risk</button>
+                  <button onclick="applyGeoPreset('NONE')" class="px-2.5 py-1 text-xs rounded bg-slate-800 hover:bg-slate-700 text-slate-400 border border-slate-700 font-mono">Clear All</button>
+                </div>
+              </div>
+
+              <div class="overflow-x-auto max-h-[600px] overflow-y-auto">
+                <table class="w-full text-left text-xs font-mono">
+                  <thead class="text-slate-400 bg-slate-950/80 border-b border-slate-800 uppercase tracking-wider text-[10px] font-sans sticky top-0 z-10 backdrop-blur-sm">
+                    <tr>
+                      <th class="py-2.5 px-3 w-16 text-center">Code</th>
+                      <th class="py-2.5 px-3">Country Name</th>
+                      <th class="py-2.5 px-3">Continent</th>
+                      <th class="py-2.5 px-3">Subnets</th>
+                      <th class="py-2.5 px-3">Kernel IPSet</th>
+                      <th class="py-2.5 px-3">Firewall Status</th>
+                      <th class="py-2.5 px-3 text-right font-sans">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="geo-table-body" class="divide-y divide-slate-800/60"></tbody>
+                </table>
+              </div>
+
+              <div id="geo-empty" class="hidden p-10 text-center text-slate-500 text-xs font-sans">
+                No countries found matching your search.
+              </div>
             </div>
           </div>
         </section>
@@ -2534,6 +2644,29 @@
               <select id="nat-modal-outiface" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono"></select>
             </div>
           </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class="font-semibold text-slate-300">Src. Address List</label>
+                <label class="flex items-center space-x-1 cursor-pointer text-[10px] text-amber-400 font-mono">
+                  <input type="checkbox" id="nat-modal-srclist-inv" class="rounded bg-slate-800 border-slate-700">
+                  <span>! Invert</span>
+                </label>
+              </div>
+              <select id="nat-modal-srclist" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono"></select>
+            </div>
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class="font-semibold text-slate-300">Dst. Address List</label>
+                <label class="flex items-center space-x-1 cursor-pointer text-[10px] text-amber-400 font-mono">
+                  <input type="checkbox" id="nat-modal-dstlist-inv" class="rounded bg-slate-800 border-slate-700">
+                  <span>! Invert</span>
+                </label>
+              </div>
+              <select id="nat-modal-dstlist" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono"></select>
+            </div>
+          </div>
         </div>
 
         <div>
@@ -2629,6 +2762,29 @@
               <select id="mangle-modal-iniface" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono"></select>
             </div>
           </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class="font-semibold text-slate-300">Src. Address List</label>
+                <label class="flex items-center space-x-1 cursor-pointer text-[10px] text-amber-400 font-mono">
+                  <input type="checkbox" id="mangle-modal-srclist-inv" class="rounded bg-slate-800 border-slate-700">
+                  <span>! Invert</span>
+                </label>
+              </div>
+              <select id="mangle-modal-srclist" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono"></select>
+            </div>
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class="font-semibold text-slate-300">Dst. Address List</label>
+                <label class="flex items-center space-x-1 cursor-pointer text-[10px] text-amber-400 font-mono">
+                  <input type="checkbox" id="mangle-modal-dstlist-inv" class="rounded bg-slate-800 border-slate-700">
+                  <span>! Invert</span>
+                </label>
+              </div>
+              <select id="mangle-modal-dstlist" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono"></select>
+            </div>
+          </div>
         </div>
 
         <div>
@@ -2659,6 +2815,7 @@
         <button onclick="closeAddrListModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
       </div>
       <form onsubmit="submitSaveAddrList(event)" class="p-6 space-y-4 text-xs">
+        <input type="hidden" id="addrlist-modal-id">
         <div>
           <label class="block font-semibold text-slate-300 mb-1.5">List Name *</label>
           <input type="text" id="addrlist-modal-name" placeholder="e.g. LAN_Subnets, Blocked_IPs" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-emerald-500">
@@ -2671,11 +2828,79 @@
           <label class="block font-semibold text-slate-300 mb-1.5">Comment</label>
           <input type="text" id="addrlist-modal-comment" placeholder="Optional description" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
         </div>
+        <div class="pt-2">
+          <label class="flex items-center space-x-2 cursor-pointer">
+            <input type="checkbox" id="addrlist-modal-disabled" class="rounded bg-slate-800 border-slate-700 text-rose-500">
+            <span class="font-medium text-slate-300">Disabled (X)</span>
+          </label>
+        </div>
         <div class="pt-4 border-t border-slate-800 flex justify-end space-x-3">
           <button type="button" onclick="closeAddrListModal()" class="px-4 py-2 rounded-lg text-slate-400 hover:bg-slate-800">Cancel</button>
-          <button type="submit" class="px-5 py-2 rounded-lg font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-500/20">Add to List</button>
+          <button type="submit" id="addrlist-modal-submit-btn" class="px-5 py-2 rounded-lg font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-500/20">Save Entry</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: GEO INTERVAL SETTINGS ================= -->
+  <div id="geo-interval-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/40">
+        <h3 class="text-sm font-bold text-white">Geo-Location Auto-Update Settings</h3>
+        <button onclick="closeGeoIntervalModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form onsubmit="submitGeoIntervalSettings(event)" class="p-6 space-y-4 text-xs">
+        <div class="p-3 bg-slate-950/60 border border-slate-800 rounded-xl space-y-2">
+          <label class="flex items-center space-x-2.5 cursor-pointer">
+            <input type="checkbox" id="geo-cfg-autoupdate" checked class="rounded bg-slate-800 border-slate-700 text-emerald-500">
+            <span class="font-semibold text-white">Enable Automatic Background Updates</span>
+          </label>
+          <p class="text-[11px] text-slate-400 pl-6">Automatically fetches the latest country IP blocks from IPdeny registries and updates active kernel ipsets without service interruption.</p>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1.5">Update Interval *</label>
+          <select id="geo-cfg-interval" onchange="toggleCustomGeoInterval()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-emerald-500">
+            <option value="12">Every 12 Hours</option>
+            <option value="24" selected>Every 24 Hours (Daily - Recommended)</option>
+            <option value="48">Every 48 Hours (2 Days)</option>
+            <option value="72">Every 3 Days</option>
+            <option value="168">Every 7 Days (Weekly)</option>
+            <option value="720">Every 30 Days (Monthly)</option>
+            <option value="custom">Custom Hours...</option>
+          </select>
+        </div>
+
+        <div id="geo-cfg-custom-box" class="hidden">
+          <label class="block font-semibold text-slate-300 mb-1.5">Custom Interval (Hours)</label>
+          <input type="number" id="geo-cfg-custom-hours" min="1" max="8760" value="24" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+        </div>
+
+        <div class="pt-4 border-t border-slate-800 flex justify-end space-x-3">
+          <button type="button" onclick="closeGeoIntervalModal()" class="px-4 py-2 rounded-lg text-slate-400 hover:bg-slate-800">Cancel</button>
+          <button type="submit" class="px-5 py-2 rounded-lg font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-500/20">Save Schedule</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: GEO SUBNETS PREVIEW ================= -->
+  <div id="geo-subnets-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/40">
+        <div>
+          <h3 id="geo-subnets-title" class="text-sm font-bold text-white">Country Subnets</h3>
+          <span id="geo-subnets-subtitle" class="text-[11px] font-mono text-slate-400">CIDR Blocks</span>
+        </div>
+        <button onclick="closeGeoSubnetsModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <div class="p-6 space-y-3 text-xs">
+        <p class="text-slate-400">Showing first 100 subnets in this country zone:</p>
+        <div id="geo-subnets-list" class="bg-slate-950 border border-slate-800 rounded-xl p-3 max-h-72 overflow-y-auto font-mono text-[11px] text-emerald-400 space-y-1"></div>
+        <div class="pt-3 border-t border-slate-800 flex justify-end">
+          <button type="button" onclick="closeGeoSubnetsModal()" class="px-4 py-2 rounded-lg text-slate-400 hover:bg-slate-800">Close</button>
+        </div>
+      </div>
     </div>
   </div>
 

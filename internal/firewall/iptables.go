@@ -394,11 +394,25 @@ func appendMatchCriteria(args []string, srcAddr, dstAddr, proto, srcPort, dstPor
 	}
 
 	if srcList != "" {
-		args = append(args, fmt.Sprintf("-m set --match-set %s src", GetIPSetName(srcList)))
+		invert := ""
+		cleanList := srcList
+		if strings.HasPrefix(cleanList, "!") {
+			invert = "! "
+			cleanList = strings.TrimPrefix(cleanList, "!")
+		}
+		setName := GetIPSetName(cleanList)
+		args = append(args, fmt.Sprintf("-m set %s--match-set %s src", invert, setName))
 	}
 
 	if dstList != "" {
-		args = append(args, fmt.Sprintf("-m set --match-set %s dst", GetIPSetName(dstList)))
+		invert := ""
+		cleanList := dstList
+		if strings.HasPrefix(cleanList, "!") {
+			invert = "! "
+			cleanList = strings.TrimPrefix(cleanList, "!")
+		}
+		setName := GetIPSetName(cleanList)
+		args = append(args, fmt.Sprintf("-m set %s--match-set %s dst", invert, setName))
 	}
 
 	return args
