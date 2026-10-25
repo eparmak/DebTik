@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"proxmox-router/internal/api"
+	"proxmox-router/internal/bridge"
 	"proxmox-router/internal/dynamicrouting"
 	"proxmox-router/internal/firewall"
 	"proxmox-router/internal/network"
@@ -33,9 +34,10 @@ func main() {
 	fwMgr := firewall.NewFirewallManager()
 	routingMgr := routing.NewRoutingManager()
 	dynRoutingMgr := dynamicrouting.NewManager("")
+	bridgeMgr := bridge.NewBridgeManager()
 	webHandler := web.Handler()
 
-	srv := api.NewServer(netMgr, persistMgr, metaMgr, vpnMgr, fwMgr, routingMgr, dynRoutingMgr, webHandler)
+	srv := api.NewServer(netMgr, persistMgr, metaMgr, vpnMgr, fwMgr, routingMgr, dynRoutingMgr, bridgeMgr, webHandler)
 
 	httpServer := &http.Server{
 		Addr:         *addr,

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"proxmox-router/internal/bridge"
 	"proxmox-router/internal/dynamicrouting"
 	"proxmox-router/internal/firewall"
 	"proxmox-router/internal/network"
@@ -21,11 +22,12 @@ type Server struct {
 	fwMgr         *firewall.FirewallManager
 	routingMgr    *routing.RoutingManager
 	dynRoutingMgr *dynamicrouting.Manager
+	bridgeMgr     *bridge.BridgeManager
 	mux           *http.ServeMux
 	fsHandler     http.Handler
 }
 
-func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, fsHandler http.Handler) *Server {
+func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, fsHandler http.Handler) *Server {
 	s := &Server{
 		netMgr:        netMgr,
 		persistMgr:    persistMgr,
@@ -34,6 +36,7 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 		fwMgr:         fwMgr,
 		routingMgr:    routingMgr,
 		dynRoutingMgr: dynRoutingMgr,
+		bridgeMgr:     bridgeMgr,
 		mux:           http.NewServeMux(),
 		fsHandler:     fsHandler,
 	}
@@ -114,6 +117,28 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/vlans", s.handleListVLANs)
 	s.mux.HandleFunc("POST /api/vlans", s.handleCreateVLAN)
 	s.mux.HandleFunc("DELETE /api/vlans/{name}", s.handleDeleteVLAN)
+
+	// Bridge Management (/interface bridge)
+	s.mux.HandleFunc("GET /api/bridge/summary", s.handleBridgeSummary)
+	s.mux.HandleFunc("GET /api/bridge/bridges", s.handleListBridges)
+	s.mux.HandleFunc("POST /api/bridge/bridges", s.handleSaveBridge)
+	s.mux.HandleFunc("DELETE /api/bridge/bridges/{id}", s.handleDeleteBridge)
+	s.mux.HandleFunc("POST /api/bridge/bridges/{id}/state", s.handleSetBridgeState)
+	s.mux.HandleFunc("POST /api/bridge/bridges/{id}/ip", s.handleAddBridgeIP)
+	s.mux.HandleFunc("DELETE /api/bridge/bridges/{id}/ip", s.handleDeleteBridgeIP)
+
+	s.mux.HandleFunc("GET /api/bridge/ports", s.handleListBridgePorts)
+	s.mux.HandleFunc("POST /api/bridge/ports", s.handleSaveBridgePort)
+	s.mux.HandleFunc("DELETE /api/bridge/ports/{id}", s.handleDeleteBridgePort)
+	s.mux.HandleFunc("POST /api/bridge/ports/{id}/state", s.handleSetBridgePortState)
+
+	s.mux.HandleFunc("GET /api/bridge/vlans", s.handleListBridgeVLANs)
+	s.mux.HandleFunc("POST /api/bridge/vlans", s.handleSaveBridgeVLAN)
+	s.mux.HandleFunc("DELETE /api/bridge/vlans/{id}", s.handleDeleteBridgeVLAN)
+	s.mux.HandleFunc("POST /api/bridge/vlans/{id}/state", s.handleSetBridgeVLANState)
+
+	s.mux.HandleFunc("GET /api/bridge/hosts", s.handleListBridgeHosts)
+	s.mux.HandleFunc("POST /api/bridge/hosts/flush", s.handleFlushBridgeHosts)
 
 	s.mux.HandleFunc("GET /api/debian/config", s.handleGetDebianConfig)
 	s.mux.HandleFunc("POST /api/debian/apply", s.handleSaveDebianConfig)
