@@ -117,10 +117,51 @@ func (m *FirewallManager) Apply() error {
 	// Sync GeoIP country sets
 	if m.geoIPMgr != nil {
 		_ = m.geoIPMgr.ApplyAllEnabledSets()
+
+		// Also ensure any GeoIP lists explicitly referenced in active rules are loaded into ipset
+		for _, r := range m.filterRules {
+			if !r.Disabled {
+				if r.SrcGeoIP != "" { _ = m.geoIPMgr.EnsureCountryOrPreset(r.SrcGeoIP) }
+				if r.DstGeoIP != "" { _ = m.geoIPMgr.EnsureCountryOrPreset(r.DstGeoIP) }
+			}
+		}
+		for _, r := range m.natRules {
+			if !r.Disabled {
+				if r.SrcGeoIP != "" { _ = m.geoIPMgr.EnsureCountryOrPreset(r.SrcGeoIP) }
+				if r.DstGeoIP != "" { _ = m.geoIPMgr.EnsureCountryOrPreset(r.DstGeoIP) }
+			}
+		}
+		for _, r := range m.mangleRules {
+			if !r.Disabled {
+				if r.SrcGeoIP != "" { _ = m.geoIPMgr.EnsureCountryOrPreset(r.SrcGeoIP) }
+				if r.DstGeoIP != "" { _ = m.geoIPMgr.EnsureCountryOrPreset(r.DstGeoIP) }
+			}
+		}
+	}
+
+	// Collect any custom address lists referenced in active rules
+	var refLists []string
+	for _, r := range m.filterRules {
+		if !r.Disabled {
+			if r.SrcAddressList != "" { refLists = append(refLists, r.SrcAddressList) }
+			if r.DstAddressList != "" { refLists = append(refLists, r.DstAddressList) }
+		}
+	}
+	for _, r := range m.natRules {
+		if !r.Disabled {
+			if r.SrcAddressList != "" { refLists = append(refLists, r.SrcAddressList) }
+			if r.DstAddressList != "" { refLists = append(refLists, r.DstAddressList) }
+		}
+	}
+	for _, r := range m.mangleRules {
+		if !r.Disabled {
+			if r.SrcAddressList != "" { refLists = append(refLists, r.SrcAddressList) }
+			if r.DstAddressList != "" { refLists = append(refLists, r.DstAddressList) }
+		}
 	}
 
 	// Sync custom ipset address lists
-	_ = SyncAddressLists(m.addressLists)
+	_ = SyncAddressLists(m.addressLists, refLists...)
 
 	payload := BuildIPTablesRestore(m.filterRules, m.natRules, m.mangleRules)
 	return ApplyIPTables(payload)

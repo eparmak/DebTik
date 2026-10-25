@@ -176,7 +176,7 @@ func buildFilterRuleLine(r FilterRule) string {
 	args = append(args, fmt.Sprintf("-A %s", chain))
 
 	// Match criteria
-	args = appendMatchCriteria(args, r.SrcAddress, r.DstAddress, r.Protocol, r.SrcPort, r.DstPort, r.InInterface, r.OutInterface, r.ConnectionState, r.ConnectionMark, r.RoutingMark, r.SrcAddressList, r.DstAddressList)
+	args = appendMatchCriteria(args, r.SrcAddress, r.DstAddress, r.Protocol, r.SrcPort, r.DstPort, r.InInterface, r.OutInterface, r.ConnectionState, r.ConnectionMark, r.RoutingMark, r.SrcAddressList, r.DstAddressList, r.SrcGeoIP, r.DstGeoIP)
 
 	// Comment ID for counters mapping & user comment
 	args = append(args, fmt.Sprintf("-m comment --comment \"id:%s\"", r.ID))
@@ -225,7 +225,7 @@ func buildNATRuleLine(r NATRule) string {
 	var args []string
 	args = append(args, fmt.Sprintf("-A %s", chain))
 
-	args = appendMatchCriteria(args, r.SrcAddress, r.DstAddress, r.Protocol, r.SrcPort, r.DstPort, r.InInterface, r.OutInterface, nil, "", "", r.SrcAddressList, r.DstAddressList)
+	args = appendMatchCriteria(args, r.SrcAddress, r.DstAddress, r.Protocol, r.SrcPort, r.DstPort, r.InInterface, r.OutInterface, nil, "", "", r.SrcAddressList, r.DstAddressList, r.SrcGeoIP, r.DstGeoIP)
 	args = append(args, fmt.Sprintf("-m comment --comment \"id:%s\"", r.ID))
 
 	act := strings.ToLower(r.Action)
@@ -276,7 +276,7 @@ func buildMangleRuleLine(r MangleRule) string {
 	var args []string
 	args = append(args, fmt.Sprintf("-A %s", chain))
 
-	args = appendMatchCriteria(args, r.SrcAddress, r.DstAddress, r.Protocol, r.SrcPort, r.DstPort, r.InInterface, r.OutInterface, r.ConnectionState, r.ConnectionMark, r.RoutingMark, r.SrcAddressList, r.DstAddressList)
+	args = appendMatchCriteria(args, r.SrcAddress, r.DstAddress, r.Protocol, r.SrcPort, r.DstPort, r.InInterface, r.OutInterface, r.ConnectionState, r.ConnectionMark, r.RoutingMark, r.SrcAddressList, r.DstAddressList, r.SrcGeoIP, r.DstGeoIP)
 	args = append(args, fmt.Sprintf("-m comment --comment \"id:%s\"", r.ID))
 
 	act := strings.ToLower(r.Action)
@@ -318,7 +318,7 @@ func buildMangleRuleLine(r MangleRule) string {
 	return strings.Join(args, " ")
 }
 
-func appendMatchCriteria(args []string, srcAddr, dstAddr, proto, srcPort, dstPort, inIface, outIface string, ctStates []string, connMark, routingMark, srcList, dstList string) []string {
+func appendMatchCriteria(args []string, srcAddr, dstAddr, proto, srcPort, dstPort, inIface, outIface string, ctStates []string, connMark, routingMark, srcList, dstList, srcGeoIP, dstGeoIP string) []string {
 	if srcAddr != "" {
 		if strings.HasPrefix(srcAddr, "!") {
 			args = append(args, fmt.Sprintf("! -s %s", strings.TrimPrefix(srcAddr, "!")))
@@ -412,6 +412,28 @@ func appendMatchCriteria(args []string, srcAddr, dstAddr, proto, srcPort, dstPor
 			cleanList = strings.TrimPrefix(cleanList, "!")
 		}
 		setName := GetIPSetName(cleanList)
+		args = append(args, fmt.Sprintf("-m set %s--match-set %s dst", invert, setName))
+	}
+
+	if srcGeoIP != "" {
+		invert := ""
+		cleanGeo := srcGeoIP
+		if strings.HasPrefix(cleanGeo, "!") {
+			invert = "! "
+			cleanGeo = strings.TrimPrefix(cleanGeo, "!")
+		}
+		setName := GetGeoIPSetName(cleanGeo)
+		args = append(args, fmt.Sprintf("-m set %s--match-set %s src", invert, setName))
+	}
+
+	if dstGeoIP != "" {
+		invert := ""
+		cleanGeo := dstGeoIP
+		if strings.HasPrefix(cleanGeo, "!") {
+			invert = "! "
+			cleanGeo = strings.TrimPrefix(cleanGeo, "!")
+		}
+		setName := GetGeoIPSetName(cleanGeo)
 		args = append(args, fmt.Sprintf("-m set %s--match-set %s dst", invert, setName))
 	}
 

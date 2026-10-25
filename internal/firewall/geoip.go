@@ -500,3 +500,70 @@ func (m *GeoIPManager) GetCountrySubnets(code string, limit int) []string {
 	}
 	return res
 }
+
+// EnsureCountryOrPreset guarantees that the ipset mk_geo_<CODE> exists and has subnets loaded
+func (m *GeoIPManager) EnsureCountryOrPreset(code string) error {
+	code = strings.TrimPrefix(code, "!")
+	code = strings.TrimPrefix(code, "geo:")
+	code = strings.TrimPrefix(code, "geo_")
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if code == "" {
+		return nil
+	}
+
+	// Check if it is a preset
+	var targetCodes []string
+	switch code {
+	case "EU":
+		targetCodes = []string{"AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE"}
+	case "BALKANS":
+		targetCodes = []string{"GR", "CY", "AL", "BG", "RO", "RS", "MK", "ME", "BA", "HR", "SI", "TR"}
+	case "BLOCKLIST", "HIGHRISK":
+		targetCodes = []string{"CN", "RU", "IR", "KP", "BY"}
+	}
+
+	if len(targetCodes) > 0 {
+		setName := "mk_geo_" + code
+		var sb strings.Builder
+		sb.WriteString(fmt.Sprintf("create %s hash:net maxelem 262144 -exist\n", setName))
+		sb.WriteString(fmt.Sprintf("flush %s\n", setName))
+
+		for _, tc := range targetCodes {
+			zoneFile := filepath.Join(GeoIPZonesDir, strings.ToLower(tc)+".zone")
+			if _, err := os.Stat(zoneFile); os.IsNotExist(err) {
+				_, _ = m.SyncCountryZone(tc)
+			}
+			if f, err := os.Open(zoneFile); err == nil {
+				scanner := bufio.NewScanner(f)
+				for scanner.Scan() {
+					line := strings.TrimSpace(scanner.Text())
+					if line != "" && !strings.HasPrefix(line, "#") {
+						sb.WriteString(fmt.Sprintf("add %s %s -exist\n", setName, line))
+					}
+				}
+				f.Close()
+			}
+		}
+
+		cmd := exec.Command("ipset", "restore")
+		cmd.Stdin = strings.NewReader(sb.String())
+		return cmd.Run()
+	}
+
+	// Single country
+	zoneFile := filepath.Join(GeoIPZonesDir, strings.ToLower(code)+".zone")
+	if _, err := os.Stat(zoneFile); os.IsNotExist(err) {
+		if _, err := m.SyncCountryZone(code); err != nil {
+			return err
+		}
+	}
+
+	m.mu.Lock()
+	if c, ok := m.countries[code]; ok {
+		c.Enabled = true
+		_ = m.saveConfig()
+	}
+	m.mu.Unlock()
+
+	return m.ApplyCountryIPSet(code)
+}

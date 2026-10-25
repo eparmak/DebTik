@@ -22,6 +22,8 @@ type FilterRule struct {
 	RoutingMark     string   `json:"routing_mark,omitempty"`
 	SrcAddressList  string   `json:"src_address_list,omitempty"`
 	DstAddressList  string   `json:"dst_address_list,omitempty"`
+	SrcGeoIP        string   `json:"src_geoip,omitempty"`
+	DstGeoIP        string   `json:"dst_geoip,omitempty"`
 	Log             bool     `json:"log"`
 	LogPrefix       string   `json:"log_prefix,omitempty"`
 	Comment         string   `json:"comment,omitempty"`
@@ -47,6 +49,8 @@ type NATRule struct {
 	OutInterface   string `json:"out_interface,omitempty"`
 	SrcAddressList string `json:"src_address_list,omitempty"`
 	DstAddressList string `json:"dst_address_list,omitempty"`
+	SrcGeoIP       string `json:"src_geoip,omitempty"`
+	DstGeoIP       string `json:"dst_geoip,omitempty"`
 	Comment        string `json:"comment,omitempty"`
 	Disabled       bool   `json:"disabled"`
 	Packets        uint64 `json:"packets"`
@@ -77,6 +81,8 @@ type MangleRule struct {
 	RoutingMark        string   `json:"routing_mark,omitempty"`
 	SrcAddressList     string   `json:"src_address_list,omitempty"`
 	DstAddressList     string   `json:"dst_address_list,omitempty"`
+	SrcGeoIP           string   `json:"src_geoip,omitempty"`
+	DstGeoIP           string   `json:"dst_geoip,omitempty"`
 	Comment            string   `json:"comment,omitempty"`
 	Disabled           bool     `json:"disabled"`
 	Packets            uint64   `json:"packets"`

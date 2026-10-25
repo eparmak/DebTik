@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// SyncAddressLists updates Linux ipsets to match the configured AddressList entries
-func SyncAddressLists(entries []AddressListEntry) error {
+// SyncAddressLists updates Linux ipsets to match the configured AddressList entries and referenced lists
+func SyncAddressLists(entries []AddressListEntry, referencedLists ...string) error {
 	// Group addresses by list name
 	listMap := make(map[string][]string)
 	for _, e := range entries {
@@ -14,6 +14,16 @@ func SyncAddressLists(entries []AddressListEntry) error {
 			continue
 		}
 		listMap[e.Name] = append(listMap[e.Name], e.Address)
+	}
+
+	// Ensure any custom list explicitly referenced in rules exists even if empty
+	for _, ref := range referencedLists {
+		ref = strings.TrimPrefix(ref, "!")
+		if ref != "" && !strings.HasPrefix(ref, "geo:") && !strings.HasPrefix(ref, "geo_") {
+			if _, ok := listMap[ref]; !ok {
+				listMap[ref] = []string{}
+			}
+		}
 	}
 
 	// Clean up any mk_ sets that no longer exist or are now empty (ignoring mk_geo_ sets managed by GeoIP)
@@ -59,4 +69,15 @@ func GetIPSetName(listName string) string {
 		return "mk_" + clean
 	}
 	return "mk_" + strings.ReplaceAll(clean, " ", "_")
+}
+
+// GetGeoIPSetName returns the internal ipset name for a Geo-Location country or preset
+func GetGeoIPSetName(code string) string {
+	if code == "" {
+		return ""
+	}
+	clean := strings.TrimPrefix(code, "!")
+	clean = strings.TrimPrefix(clean, "geo:")
+	clean = strings.TrimPrefix(clean, "geo_")
+	return "mk_geo_" + strings.ToUpper(clean)
 }
