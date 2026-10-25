@@ -2688,6 +2688,11 @@
       </div>
       <form onsubmit="submitSaveRoute(event)" class="p-6 space-y-4 text-xs">
         <input type="hidden" id="route-modal-id">
+        <input type="hidden" id="route-modal-old-dst">
+        <input type="hidden" id="route-modal-old-gw">
+        <input type="hidden" id="route-modal-old-distance">
+        <input type="hidden" id="route-modal-old-table">
+        <input type="hidden" id="route-modal-old-iface">
 
         <div>
           <label class="block font-semibold text-slate-300 mb-1.5">Dst. Address (CIDR) *</label>
@@ -2696,8 +2701,8 @@
 
         <div class="grid grid-cols-2 gap-4">
           <div>
-            <label class="block font-semibold text-slate-300 mb-1.5">Gateway (IP or Interface) *</label>
-            <input type="text" id="route-modal-gw" placeholder="192.168.1.1 or wg0" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-cyan-500">
+            <label class="block font-semibold text-slate-300 mb-1.5">Gateway (IP or Interface)</label>
+            <input type="text" id="route-modal-gw" placeholder="10.42.36.1 or wg0" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-cyan-500">
           </div>
           <div>
             <label class="block font-semibold text-slate-300 mb-1.5">Routing Table / Mark</label>
@@ -2710,11 +2715,11 @@
         <div class="grid grid-cols-2 gap-4">
           <div>
             <label class="block font-semibold text-slate-300 mb-1.5">Distance (Metric)</label>
-            <input type="number" id="route-modal-distance" value="1" min="1" max="255" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            <input type="number" id="route-modal-distance" value="1" min="0" max="255" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-cyan-500">
           </div>
           <div>
             <label class="block font-semibold text-slate-300 mb-1.5">Interface (Optional)</label>
-            <select id="route-modal-iface" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono"></select>
+            <select id="route-modal-iface" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-cyan-500"></select>
           </div>
         </div>
 

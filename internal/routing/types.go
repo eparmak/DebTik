@@ -15,6 +15,13 @@ type RouteItem struct {
 	Static       bool   `json:"static"`        // MikroTik 'S' flag (user defined)
 	Disabled     bool   `json:"disabled"`      // MikroTik 'X' flag
 	Comment      string `json:"comment,omitempty"`
+
+	// Old values for modifying existing routes
+	OldDstAddress   string `json:"old_dst_address,omitempty"`
+	OldGateway      string `json:"old_gateway,omitempty"`
+	OldRoutingTable string `json:"old_routing_table,omitempty"`
+	OldDistance     *int   `json:"old_distance,omitempty"`
+	OldInterface    string `json:"old_interface,omitempty"`
 }
 
 // PolicyRuleItem represents a MikroTik /ip route rule (Linux `ip rule`)
