@@ -260,6 +260,21 @@
           <span id="badge-eoip-count" class="text-[10px] bg-slate-800 text-slate-300 px-1.5 py-0.2 rounded-full font-mono">0</span>
         </a>
 
+        <!-- CATEGORY: DIAGNOSTICS & TOOLS -->
+        <div class="px-3 pt-3 pb-1 text-[10px] font-bold text-slate-500 uppercase tracking-wider">Diagnostics</div>
+
+        <a href="#tools" onclick="navigate('tools')" id="nav-tools"
+           class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
+          <div class="flex items-center space-x-2.5">
+            <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span>Troubleshoot (/tool)</span>
+          </div>
+          <span class="text-[10px] bg-amber-950 text-amber-300 border border-amber-800/40 px-1.5 py-0.2 rounded-full font-mono">Tools</span>
+        </a>
+
         <!-- CATEGORY: SYSTEM -->
         <div class="px-3 pt-3 pb-1 text-[10px] font-bold text-slate-500 uppercase tracking-wider">System</div>
 
@@ -2335,6 +2350,399 @@
             </div>
             <div class="relative">
               <pre id="debian-config-view" class="bg-slate-950 p-4 rounded-lg font-mono text-xs text-slate-300 overflow-x-auto border border-slate-800 max-h-96 leading-relaxed">Loading config preview...</pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= SECTION: TROUBLESHOOT TOOLS (/tool) ================= -->
+        <section id="section-tools" class="hidden space-y-6">
+          <!-- Top Banner -->
+          <div class="bg-gradient-to-r from-amber-950/40 via-slate-900 to-slate-900 border border-amber-900/30 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div class="flex items-center gap-2 mb-1">
+                <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-amber-500/20 text-amber-300 border border-amber-500/30 font-semibold">/tool</span>
+                <h2 class="text-base font-bold text-white">Troubleshoot & Diagnostic Tools</h2>
+              </div>
+              <p class="text-xs text-slate-400">RouterOS-style network diagnostics: ICMP Ping, Traceroute, MTR telemetry, DNS Resolution, and TCP Port Probing</p>
+            </div>
+          </div>
+
+          <!-- Tools Subtabs Navigation -->
+          <div class="flex items-center gap-1 border-b border-slate-800 pb-0 overflow-x-auto">
+            <button id="tools-subtab-btn-ping" onclick="switchToolsSubTab('ping')" class="px-4 py-2.5 text-xs font-bold border-b-2 border-amber-400 text-amber-300 transition flex items-center gap-2 whitespace-nowrap">
+              <span>Ping (/tool ping)</span>
+            </button>
+            <button id="tools-subtab-btn-traceroute" onclick="switchToolsSubTab('traceroute')" class="px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2 whitespace-nowrap">
+              <span>Traceroute (/tool traceroute)</span>
+            </button>
+            <button id="tools-subtab-btn-mtr" onclick="switchToolsSubTab('mtr')" class="px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2 whitespace-nowrap">
+              <span>MTR Telemetry</span>
+            </button>
+            <button id="tools-subtab-btn-dns" onclick="switchToolsSubTab('dns')" class="px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2 whitespace-nowrap">
+              <span>DNS Lookup (/tool resolve)</span>
+            </button>
+            <button id="tools-subtab-btn-port" onclick="switchToolsSubTab('port')" class="px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2 whitespace-nowrap">
+              <span>Port Probe (TCP Check)</span>
+            </button>
+          </div>
+
+          <!-- ================= SUBTAB: PING ================= -->
+          <div id="tools-view-ping" class="space-y-5">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-5">
+              <form id="tools-ping-form" onsubmit="executePing(event)" class="space-y-4">
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                  <div class="md:col-span-2">
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Target Host or IP *</label>
+                    <input type="text" id="tools-ping-target" required placeholder="e.g. 8.8.8.8, 1.1.1.1, google.com" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Count</label>
+                    <select id="tools-ping-count" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+                      <option value="4" selected>4 packets</option>
+                      <option value="5">5 packets</option>
+                      <option value="10">10 packets</option>
+                      <option value="20">20 packets</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Source Interface</label>
+                    <select id="tools-ping-iface" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+                      <option value="">Auto (Default Route)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-4 pt-2">
+                  <div class="flex items-center space-x-6 text-xs">
+                    <label class="flex items-center space-x-2 text-slate-300 cursor-pointer">
+                      <input type="checkbox" id="tools-ping-df" class="rounded text-amber-500 bg-slate-800 border-slate-700">
+                      <span>Don't Fragment (DF bit)</span>
+                    </label>
+                    <div class="flex items-center space-x-2">
+                      <span class="text-slate-400">Size (bytes):</span>
+                      <input type="number" id="tools-ping-size" value="56" min="1" max="65500" class="w-20 bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs text-white font-mono">
+                    </div>
+                  </div>
+
+                  <button type="submit" id="tools-ping-btn" class="px-5 py-2 rounded-lg font-semibold text-xs bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/20 transition flex items-center gap-2">
+                    <span id="tools-ping-spinner" class="hidden">↻</span>
+                    <span>Start Ping</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Ping Results Container -->
+            <div id="tools-ping-results" class="hidden space-y-4">
+              <!-- KPI Summary Cards -->
+              <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 text-center">
+                  <div class="text-[10px] text-slate-400 uppercase">Packets Sent</div>
+                  <div id="tools-ping-stat-sent" class="text-base font-bold text-white font-mono mt-1">0</div>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 text-center">
+                  <div class="text-[10px] text-slate-400 uppercase">Received</div>
+                  <div id="tools-ping-stat-recv" class="text-base font-bold text-emerald-400 font-mono mt-1">0</div>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 text-center">
+                  <div class="text-[10px] text-slate-400 uppercase">Packet Loss</div>
+                  <div id="tools-ping-stat-loss" class="text-base font-bold font-mono mt-1">0%</div>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 text-center">
+                  <div class="text-[10px] text-slate-400 uppercase">Avg RTT</div>
+                  <div id="tools-ping-stat-avg" class="text-base font-bold text-cyan-400 font-mono mt-1">0 ms</div>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 text-center">
+                  <div class="text-[10px] text-slate-400 uppercase">Min / Max</div>
+                  <div id="tools-ping-stat-minmax" class="text-xs font-bold text-purple-300 font-mono mt-1.5">-</div>
+                </div>
+              </div>
+
+              <!-- Replies Table -->
+              <div class="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+                <div class="p-3 border-b border-slate-800 flex items-center justify-between">
+                  <span class="text-xs font-bold text-white">ICMP Echo Replies</span>
+                  <span id="tools-ping-status-badge" class="px-2 py-0.5 rounded text-[10px] font-mono font-semibold"></span>
+                </div>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left text-xs font-mono">
+                    <thead class="text-slate-400 bg-slate-950/60 border-b border-slate-800 uppercase tracking-wider text-[10px] font-sans">
+                      <tr>
+                        <th class="py-2 px-3"># Seq</th>
+                        <th class="py-2 px-3">Responder</th>
+                        <th class="py-2 px-3">Bytes</th>
+                        <th class="py-2 px-3">TTL</th>
+                        <th class="py-2 px-3">Latency (RTT)</th>
+                        <th class="py-2 px-3 text-right">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tools-ping-tbody" class="divide-y divide-slate-800/80"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <!-- Raw CLI Drawer -->
+              <details class="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3 text-xs">
+                <summary class="cursor-pointer text-slate-400 font-medium hover:text-white">Raw CLI Console Output</summary>
+                <pre id="tools-ping-raw" class="mt-2 bg-slate-950 p-3 rounded font-mono text-[11px] text-slate-300 overflow-x-auto border border-slate-800 leading-relaxed"></pre>
+              </details>
+            </div>
+          </div>
+
+          <!-- ================= SUBTAB: TRACEROUTE ================= -->
+          <div id="tools-view-traceroute" class="hidden space-y-5">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-5">
+              <form id="tools-traceroute-form" onsubmit="executeTraceroute(event)" class="space-y-4">
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                  <div class="md:col-span-2">
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Target Host or IP *</label>
+                    <input type="text" id="tools-tr-target" required placeholder="e.g. 1.1.1.1 or google.com" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Max Hops</label>
+                    <input type="number" id="tools-tr-maxhops" value="15" min="1" max="30" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Protocol</label>
+                    <select id="tools-tr-proto" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+                      <option value="icmp" selected>ICMP Echo (-I)</option>
+                      <option value="udp">UDP Probe</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-between pt-2">
+                  <label class="flex items-center space-x-2 text-xs text-slate-300 cursor-pointer">
+                    <input type="checkbox" id="tools-tr-resolve" class="rounded text-amber-500 bg-slate-800 border-slate-700">
+                    <span>Resolve Hostnames (Reverse DNS)</span>
+                  </label>
+
+                  <button type="submit" id="tools-tr-btn" class="px-5 py-2 rounded-lg font-semibold text-xs bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/20 transition flex items-center gap-2">
+                    <span id="tools-tr-spinner" class="hidden">↻</span>
+                    <span>Start Traceroute</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div id="tools-tr-results" class="hidden space-y-4">
+              <div class="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+                <div class="p-3 border-b border-slate-800 flex items-center justify-between">
+                  <span class="text-xs font-bold text-white">Route Hops</span>
+                  <span id="tools-tr-hops-count" class="text-xs font-mono text-slate-400">0 Hops</span>
+                </div>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left text-xs font-mono">
+                    <thead class="text-slate-400 bg-slate-950/60 border-b border-slate-800 uppercase tracking-wider text-[10px] font-sans">
+                      <tr>
+                        <th class="py-2.5 px-3 w-16">Hop #</th>
+                        <th class="py-2.5 px-3">Gateway Host / IP</th>
+                        <th class="py-2.5 px-3">RTT 1</th>
+                        <th class="py-2.5 px-3">RTT 2</th>
+                        <th class="py-2.5 px-3 text-right">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tools-tr-tbody" class="divide-y divide-slate-800/80"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <details class="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3 text-xs">
+                <summary class="cursor-pointer text-slate-400 font-medium hover:text-white">Raw CLI Console Output</summary>
+                <pre id="tools-tr-raw" class="mt-2 bg-slate-950 p-3 rounded font-mono text-[11px] text-slate-300 overflow-x-auto border border-slate-800 leading-relaxed"></pre>
+              </details>
+            </div>
+          </div>
+
+          <!-- ================= SUBTAB: MTR ================= -->
+          <div id="tools-view-mtr" class="hidden space-y-5">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-5">
+              <form id="tools-mtr-form" onsubmit="executeMTR(event)" class="space-y-4">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div class="md:col-span-2">
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Target Host or IP *</label>
+                    <input type="text" id="tools-mtr-target" required placeholder="e.g. 1.1.1.1 or 8.8.8.8" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Cycle Count</label>
+                    <select id="tools-mtr-count" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+                      <option value="2">2 cycles (Fast)</option>
+                      <option value="3" selected>3 cycles</option>
+                      <option value="5">5 cycles</option>
+                      <option value="10">10 cycles (Deep)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="flex justify-end pt-2">
+                  <button type="submit" id="tools-mtr-btn" class="px-5 py-2 rounded-lg font-semibold text-xs bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/20 transition flex items-center gap-2">
+                    <span id="tools-mtr-spinner" class="hidden">↻</span>
+                    <span>Start MTR Report</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div id="tools-mtr-results" class="hidden space-y-4">
+              <div class="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+                <div class="p-3 border-b border-slate-800 flex items-center justify-between">
+                  <span class="text-xs font-bold text-white">MTR Route Telemetry</span>
+                  <span id="tools-mtr-hops-count" class="text-xs font-mono text-slate-400">0 Hops</span>
+                </div>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left text-xs font-mono">
+                    <thead class="text-slate-400 bg-slate-950/60 border-b border-slate-800 uppercase tracking-wider text-[10px] font-sans">
+                      <tr>
+                        <th class="py-2.5 px-3 w-16">Hop #</th>
+                        <th class="py-2.5 px-3">Host / Router</th>
+                        <th class="py-2.5 px-3">Loss %</th>
+                        <th class="py-2.5 px-3">Sent</th>
+                        <th class="py-2.5 px-3">Last (ms)</th>
+                        <th class="py-2.5 px-3">Avg (ms)</th>
+                        <th class="py-2.5 px-3">Best (ms)</th>
+                        <th class="py-2.5 px-3">Worst (ms)</th>
+                        <th class="py-2.5 px-3">StDev</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tools-mtr-tbody" class="divide-y divide-slate-800/80"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <details class="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3 text-xs">
+                <summary class="cursor-pointer text-slate-400 font-medium hover:text-white">Raw CLI Console Output</summary>
+                <pre id="tools-mtr-raw" class="mt-2 bg-slate-950 p-3 rounded font-mono text-[11px] text-slate-300 overflow-x-auto border border-slate-800 leading-relaxed"></pre>
+              </details>
+            </div>
+          </div>
+
+          <!-- ================= SUBTAB: DNS LOOKUP ================= -->
+          <div id="tools-view-dns" class="hidden space-y-5">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-5">
+              <form id="tools-dns-form" onsubmit="executeDNS(event)" class="space-y-4">
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                  <div class="md:col-span-2">
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Domain Name *</label>
+                    <input type="text" id="tools-dns-domain" required placeholder="e.g. cloudflare.com, google.com" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Record Type</label>
+                    <select id="tools-dns-type" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+                      <option value="A" selected>A (IPv4)</option>
+                      <option value="AAAA">AAAA (IPv6)</option>
+                      <option value="CNAME">CNAME</option>
+                      <option value="MX">MX (Mail)</option>
+                      <option value="TXT">TXT</option>
+                      <option value="NS">NS (Nameserver)</option>
+                      <option value="SOA">SOA</option>
+                      <option value="ANY">ANY</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Custom DNS Server (Optional)</label>
+                    <input type="text" id="tools-dns-server" placeholder="e.g. 1.1.1.1, 8.8.8.8" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+                  </div>
+                </div>
+
+                <div class="flex justify-end pt-2">
+                  <button type="submit" id="tools-dns-btn" class="px-5 py-2 rounded-lg font-semibold text-xs bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/20 transition flex items-center gap-2">
+                    <span id="tools-dns-spinner" class="hidden">↻</span>
+                    <span>Resolve Domain</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div id="tools-dns-results" class="hidden space-y-4">
+              <div class="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+                <div class="p-3 border-b border-slate-800 flex items-center justify-between">
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-bold text-white">DNS Answer Records</span>
+                    <span id="tools-dns-meta" class="text-[11px] font-mono text-cyan-300"></span>
+                  </div>
+                </div>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left text-xs font-mono">
+                    <thead class="text-slate-400 bg-slate-950/60 border-b border-slate-800 uppercase tracking-wider text-[10px] font-sans">
+                      <tr>
+                        <th class="py-2.5 px-3">Name</th>
+                        <th class="py-2.5 px-3">TTL (s)</th>
+                        <th class="py-2.5 px-3">Class</th>
+                        <th class="py-2.5 px-3">Type</th>
+                        <th class="py-2.5 px-3">Value / Target</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tools-dns-tbody" class="divide-y divide-slate-800/80"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <details class="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3 text-xs">
+                <summary class="cursor-pointer text-slate-400 font-medium hover:text-white">Raw CLI Console Output</summary>
+                <pre id="tools-dns-raw" class="mt-2 bg-slate-950 p-3 rounded font-mono text-[11px] text-slate-300 overflow-x-auto border border-slate-800 leading-relaxed"></pre>
+              </details>
+            </div>
+          </div>
+
+          <!-- ================= SUBTAB: PORT PROBE ================= -->
+          <div id="tools-view-port" class="hidden space-y-5">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-5">
+              <form id="tools-port-form" onsubmit="executePortProbe(event)" class="space-y-4">
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                  <div class="md:col-span-2">
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Target Host or IP *</label>
+                    <input type="text" id="tools-port-target" required placeholder="e.g. 1.1.1.1, 192.168.131.1" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Port (TCP) *</label>
+                    <input type="number" id="tools-port-num" required min="1" max="65535" value="80" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Timeout (s)</label>
+                    <input type="number" id="tools-port-timeout" value="3" min="1" max="10" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+                  </div>
+                </div>
+
+                <!-- Quick Presets -->
+                <div class="flex flex-wrap items-center gap-2 pt-1">
+                  <span class="text-[11px] text-slate-400">Quick Ports:</span>
+                  <button type="button" onclick="setPortPreset(80)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-mono text-cyan-300 border border-slate-700">HTTP: 80</button>
+                  <button type="button" onclick="setPortPreset(443)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-mono text-emerald-300 border border-slate-700">HTTPS: 443</button>
+                  <button type="button" onclick="setPortPreset(22)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-mono text-purple-300 border border-slate-700">SSH: 22</button>
+                  <button type="button" onclick="setPortPreset(53)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-mono text-indigo-300 border border-slate-700">DNS: 53</button>
+                  <button type="button" onclick="setPortPreset(179)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-mono text-amber-300 border border-slate-700">BGP: 179</button>
+                  <button type="button" onclick="setPortPreset(8291)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-mono text-pink-300 border border-slate-700">Winbox: 8291</button>
+                  <button type="button" onclick="setPortPreset(8006)" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-mono text-orange-300 border border-slate-700">PVE: 8006</button>
+                </div>
+
+                <div class="flex justify-end pt-2">
+                  <button type="submit" id="tools-port-btn" class="px-5 py-2 rounded-lg font-semibold text-xs bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/20 transition flex items-center gap-2">
+                    <span id="tools-port-spinner" class="hidden">↻</span>
+                    <span>Probe Port</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div id="tools-port-results" class="hidden space-y-4">
+              <div id="tools-port-banner" class="rounded-xl p-5 border flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                  <span id="tools-port-icon" class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-sm"></span>
+                  <div>
+                    <h3 id="tools-port-title" class="text-sm font-bold"></h3>
+                    <p id="tools-port-sub" class="text-xs mt-0.5 font-mono"></p>
+                  </div>
+                </div>
+                <div class="text-right">
+                  <div class="text-[10px] uppercase text-slate-400">Handshake Latency</div>
+                  <div id="tools-port-latency" class="text-base font-bold font-mono text-white"></div>
+                </div>
+              </div>
+
+              <details class="bg-slate-900/60 border border-slate-800/80 rounded-xl p-3 text-xs">
+                <summary class="cursor-pointer text-slate-400 font-medium hover:text-white">Handshake Details</summary>
+                <pre id="tools-port-raw" class="mt-2 bg-slate-950 p-3 rounded font-mono text-[11px] text-slate-300 overflow-x-auto border border-slate-800 leading-relaxed"></pre>
+              </details>
             </div>
           </div>
         </section>
@@ -4552,6 +4960,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=3.6"></script>
+  <script src="app.js?v=3.7"></script>
 </body>
 </html>

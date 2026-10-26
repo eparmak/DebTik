@@ -11,6 +11,7 @@ import (
 	"proxmox-router/internal/network"
 	"proxmox-router/internal/routing"
 	"proxmox-router/internal/system"
+	"proxmox-router/internal/tools"
 	"proxmox-router/internal/vpn"
 )
 
@@ -23,11 +24,12 @@ type Server struct {
 	routingMgr    *routing.RoutingManager
 	dynRoutingMgr *dynamicrouting.Manager
 	bridgeMgr     *bridge.BridgeManager
+	toolsMgr      *tools.Manager
 	mux           *http.ServeMux
 	fsHandler     http.Handler
 }
 
-func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, fsHandler http.Handler) *Server {
+func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, fsHandler http.Handler) *Server {
 	s := &Server{
 		netMgr:        netMgr,
 		persistMgr:    persistMgr,
@@ -37,6 +39,7 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 		routingMgr:    routingMgr,
 		dynRoutingMgr: dynRoutingMgr,
 		bridgeMgr:     bridgeMgr,
+		toolsMgr:      toolsMgr,
 		mux:           http.NewServeMux(),
 		fsHandler:     fsHandler,
 	}
@@ -257,6 +260,13 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/routing/filters", s.handleSaveRoutingFilter)
 	s.mux.HandleFunc("DELETE /api/routing/filters/{id}", s.handleDeleteRoutingFilter)
 	s.mux.HandleFunc("POST /api/routing/filters/{id}/state", s.handleSetRoutingFilterState)
+
+	// Troubleshooting Tools (/tool ping, traceroute, mtr, dns, port-probe)
+	s.mux.HandleFunc("POST /api/tools/ping", s.handleToolsPing)
+	s.mux.HandleFunc("POST /api/tools/traceroute", s.handleToolsTraceroute)
+	s.mux.HandleFunc("POST /api/tools/dns", s.handleToolsDNS)
+	s.mux.HandleFunc("POST /api/tools/port-probe", s.handleToolsPortProbe)
+	s.mux.HandleFunc("POST /api/tools/mtr", s.handleToolsMTR)
 
 	// Web UI Static Files
 	if s.fsHandler != nil {
