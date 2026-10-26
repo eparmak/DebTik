@@ -2493,7 +2493,7 @@
           <div id="tools-view-traceroute" class="hidden space-y-5">
             <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-5">
               <form id="tools-traceroute-form" onsubmit="executeTraceroute(event)" class="space-y-4">
-                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
                   <div class="md:col-span-2">
                     <label class="block text-xs font-semibold text-slate-300 mb-1.5">Target Host or IP *</label>
                     <input type="text" id="tools-tr-target" required placeholder="e.g. 1.1.1.1 or google.com" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
@@ -2507,6 +2507,12 @@
                     <select id="tools-tr-proto" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
                       <option value="icmp" selected>ICMP Echo (-I)</option>
                       <option value="udp">UDP Probe</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Source Interface</label>
+                    <select id="tools-tr-iface" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+                      <option value="">Auto (Default Route)</option>
                     </select>
                   </div>
                 </div>
@@ -4960,6 +4966,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=3.7"></script>
+  <script src="app.js?v=3.8"></script>
 </body>
 </html>
