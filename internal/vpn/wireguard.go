@@ -68,15 +68,22 @@ func (m *WireGuardManager) GenerateKeyPair() (string, string, error) {
 	}
 	privKey := strings.TrimSpace(string(privOut))
 
-	pubCmd := exec.Command("wg", "pubkey")
-	pubCmd.Stdin = strings.NewReader(privKey)
-	pubOut, err := pubCmd.Output()
+	pubKey, err := m.CalcPublicKey(privKey)
 	if err != nil {
-		return "", "", fmt.Errorf("failed to generate public key: %w", err)
+		return "", "", err
 	}
-	pubKey := strings.TrimSpace(string(pubOut))
 
 	return privKey, pubKey, nil
+}
+
+func (m *WireGuardManager) CalcPublicKey(privateKey string) (string, error) {
+	pubCmd := exec.Command("wg", "pubkey")
+	pubCmd.Stdin = strings.NewReader(strings.TrimSpace(privateKey))
+	pubOut, err := pubCmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("failed to derive public key: %w", err)
+	}
+	return strings.TrimSpace(string(pubOut)), nil
 }
 
 // ListInterfaces returns all WireGuard interfaces with MikroTik running flags
@@ -106,51 +113,75 @@ func (m *WireGuardManager) ListInterfaces() []WireGuardInterface {
 	return res
 }
 
-func (m *WireGuardManager) SaveInterface(iface WireGuardInterface) error {
+func (m *WireGuardManager) SaveInterface(req SaveWireGuardInterfaceRequest) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if iface.Name == "" {
+	if req.Name == "" {
 		return fmt.Errorf("interface name is required (e.g. wg0)")
 	}
-	if iface.ListenPort <= 0 {
-		iface.ListenPort = 51820
+	if req.ListenPort <= 0 {
+		req.ListenPort = 51820
 	}
-	if iface.Address == "" {
-		iface.Address = "10.10.0.1/24"
-	}
-	if iface.MTU <= 0 {
-		iface.MTU = 1420
+	if req.MTU <= 0 {
+		req.MTU = 1420
 	}
 
-	// Auto generate keys if not provided
-	if iface.PrivateKey == "" {
+	// Auto generate or derive public key
+	if req.PrivateKey != "" {
+		pub, err := m.CalcPublicKey(req.PrivateKey)
+		if err == nil && pub != "" {
+			req.PublicKey = pub
+		}
+	} else {
 		priv, pub, err := m.GenerateKeyPair()
 		if err == nil {
-			iface.PrivateKey = priv
-			iface.PublicKey = pub
+			req.PrivateKey = priv
+			req.PublicKey = pub
 		}
+	}
+
+	// Support interface renaming: clean up old interface if renamed
+	if req.OrigName != "" && req.OrigName != req.Name {
+		_ = m.stopWGInterface(req.OrigName)
+		_ = os.Remove(fmt.Sprintf("/etc/wireguard/%s.conf", req.OrigName))
+
+		// Update all peers associated with OrigName
+		for i := range m.peers {
+			if m.peers[i].Interface == req.OrigName {
+				m.peers[i].Interface = req.Name
+			}
+		}
+
+		// Remove old interface from slice
+		updated := make([]WireGuardInterface, 0)
+		for _, iface := range m.interfaces {
+			if iface.Name != req.OrigName {
+				updated = append(updated, iface)
+			}
+		}
+		m.interfaces = updated
 	}
 
 	found := false
 	for i, existing := range m.interfaces {
-		if existing.Name == iface.Name {
-			m.interfaces[i] = iface
+		if existing.Name == req.Name {
+			m.interfaces[i] = req.WireGuardInterface
 			found = true
 			break
 		}
 	}
 	if !found {
-		m.interfaces = append(m.interfaces, iface)
+		m.interfaces = append(m.interfaces, req.WireGuardInterface)
 	}
 
 	_ = m.save()
-	_ = m.generateWGConfigFile(iface.Name)
+	_ = m.generateWGConfigFile(req.Name)
 
-	if !iface.Disabled {
-		go m.startWGInterface(iface.Name)
+	if !req.Disabled {
+		go m.startWGInterface(req.Name)
 	} else {
-		go m.stopWGInterface(iface.Name)
+		go m.stopWGInterface(req.Name)
 	}
 
 	return nil
@@ -303,51 +334,154 @@ func (m *WireGuardManager) ListPeers(ifaceFilter string) []WireGuardPeer {
 	return result
 }
 
-func (m *WireGuardManager) SavePeer(peer WireGuardPeer) error {
+func (m *WireGuardManager) SavePeer(req SaveWireGuardPeerRequest) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if peer.Interface == "" {
+	if req.Interface == "" {
 		return fmt.Errorf("target WireGuard interface is required")
 	}
-	if peer.PublicKey == "" {
-		return fmt.Errorf("public key is required")
+	if strings.TrimSpace(req.PublicKey) == "" {
+		return fmt.Errorf("peer public key is required")
+	}
+	req.PublicKey = strings.TrimSpace(req.PublicKey)
+
+	// Validate that peer public key is not the same as the interface's own public key
+	for _, iface := range m.interfaces {
+		if iface.Name == req.Interface && iface.PublicKey == req.PublicKey {
+			return fmt.Errorf("peer public key cannot be identical to interface %s public key", iface.Name)
+		}
+	}
+
+	// Handle modifying an existing peer's public key or moving to a different interface
+	if req.OrigPublicKey != "" && (req.OrigPublicKey != req.PublicKey || (req.OrigInterface != "" && req.OrigInterface != req.Interface)) {
+		oldIface := req.OrigInterface
+		if oldIface == "" {
+			oldIface = req.Interface
+		}
+		// Remove old peer from runtime
+		if _, err := netlink.LinkByName(oldIface); err == nil {
+			_ = exec.Command("wg", "set", oldIface, "peer", req.OrigPublicKey, "remove").Run()
+		}
+
+		// Remove old peer entry
+		updated := make([]WireGuardPeer, 0)
+		for _, p := range m.peers {
+			if !(p.Interface == oldIface && p.PublicKey == req.OrigPublicKey) {
+				updated = append(updated, p)
+			}
+		}
+		m.peers = updated
+
+		if oldIface != req.Interface {
+			_ = m.generateWGConfigFile(oldIface)
+		}
 	}
 
 	found := false
 	for i, existing := range m.peers {
-		if existing.PublicKey == peer.PublicKey && existing.Interface == peer.Interface {
-			m.peers[i] = peer
+		if existing.PublicKey == req.PublicKey && existing.Interface == req.Interface {
+			m.peers[i] = req.WireGuardPeer
 			found = true
 			break
 		}
 	}
 	if !found {
-		m.peers = append(m.peers, peer)
+		m.peers = append(m.peers, req.WireGuardPeer)
 	}
 
 	_ = m.save()
-	_ = m.generateWGConfigFile(peer.Interface)
+	_ = m.generateWGConfigFile(req.Interface)
 
 	// Apply dynamically to kernel if running
-	if _, err := netlink.LinkByName(peer.Interface); err == nil && !peer.Disabled {
-		args := []string{"set", peer.Interface, "peer", peer.PublicKey}
-		if len(peer.AllowedIPs) > 0 {
-			args = append(args, "allowed-ips", strings.Join(peer.AllowedIPs, ","))
-		}
-		if peer.EndpointAddress != "" {
-			ep := peer.EndpointAddress
-			if peer.EndpointPort > 0 {
-				ep = fmt.Sprintf("%s:%d", peer.EndpointAddress, peer.EndpointPort)
+	if _, err := netlink.LinkByName(req.Interface); err == nil {
+		if req.Disabled {
+			_ = exec.Command("wg", "set", req.Interface, "peer", req.PublicKey, "remove").Run()
+		} else {
+			args := []string{"set", req.Interface, "peer", req.PublicKey}
+			if len(req.AllowedIPs) > 0 {
+				args = append(args, "allowed-ips", strings.Join(req.AllowedIPs, ","))
 			}
-			args = append(args, "endpoint", ep)
+			if req.EndpointAddress != "" {
+				ep := req.EndpointAddress
+				if req.EndpointPort > 0 {
+					ep = fmt.Sprintf("%s:%d", req.EndpointAddress, req.EndpointPort)
+				}
+				args = append(args, "endpoint", ep)
+			}
+			if req.PersistentKeepalive > 0 {
+				args = append(args, "persistent-keepalive", strconv.Itoa(req.PersistentKeepalive))
+			}
+			if req.PresharedKey != "" {
+				pskFile, err := os.CreateTemp("", "wg-psk-*")
+				if err == nil {
+					_, _ = pskFile.WriteString(req.PresharedKey)
+					_ = pskFile.Close()
+					args = append(args, "preshared-key", pskFile.Name())
+					defer os.Remove(pskFile.Name())
+				}
+			}
+			_ = exec.Command("wg", args...).Run()
 		}
-		if peer.PersistentKeepalive > 0 {
-			args = append(args, "persistent-keepalive", strconv.Itoa(peer.PersistentKeepalive))
-		}
-		_ = exec.Command("wg", args...).Run()
 	}
 
+	return nil
+}
+
+func (m *WireGuardManager) SetPeerEnabled(ifaceName, pubKey string, enabled bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	found := false
+	for i, p := range m.peers {
+		if p.Interface == ifaceName && p.PublicKey == pubKey {
+			m.peers[i].Disabled = !enabled
+			found = true
+			break
+		}
+	}
+	if !found {
+		return fmt.Errorf("peer with public key %s not found on interface %s", pubKey, ifaceName)
+	}
+
+	_ = m.save()
+	_ = m.generateWGConfigFile(ifaceName)
+
+	if _, err := netlink.LinkByName(ifaceName); err == nil {
+		if !enabled {
+			_ = exec.Command("wg", "set", ifaceName, "peer", pubKey, "remove").Run()
+		} else {
+			for _, p := range m.peers {
+				if p.Interface == ifaceName && p.PublicKey == pubKey {
+					args := []string{"set", ifaceName, "peer", pubKey}
+					if len(p.AllowedIPs) > 0 {
+						args = append(args, "allowed-ips", strings.Join(p.AllowedIPs, ","))
+					}
+					if p.EndpointAddress != "" {
+						ep := p.EndpointAddress
+						if p.EndpointPort > 0 {
+							ep = fmt.Sprintf("%s:%d", p.EndpointAddress, p.EndpointPort)
+						}
+						args = append(args, "endpoint", ep)
+					}
+					if p.PersistentKeepalive > 0 {
+						args = append(args, "persistent-keepalive", strconv.Itoa(p.PersistentKeepalive))
+					}
+					if p.PresharedKey != "" {
+						pskFile, err := os.CreateTemp("", "wg-psk-*")
+						if err == nil {
+							_, _ = pskFile.WriteString(p.PresharedKey)
+							_ = pskFile.Close()
+							args = append(args, "preshared-key", pskFile.Name())
+							defer os.Remove(pskFile.Name())
+						}
+					}
+					_ = exec.Command("wg", args...).Run()
+					break
+				}
+			}
+		}
+	}
 	return nil
 }
 
@@ -390,9 +524,14 @@ func (m *WireGuardManager) generateWGConfigFile(ifaceName string) error {
 
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("# MikroTik-Style WireGuard Interface: %s\n", targetIface.Name))
+	if targetIface.Comment != "" {
+		sb.WriteString(fmt.Sprintf("# Comment: %s\n", targetIface.Comment))
+	}
 	sb.WriteString("[Interface]\n")
 	sb.WriteString(fmt.Sprintf("PrivateKey = %s\n", targetIface.PrivateKey))
-	sb.WriteString(fmt.Sprintf("Address = %s\n", targetIface.Address))
+	if targetIface.Address != "" && targetIface.Address != "0.0.0.0/0" {
+		sb.WriteString(fmt.Sprintf("Address = %s\n", targetIface.Address))
+	}
 	sb.WriteString(fmt.Sprintf("ListenPort = %d\n", targetIface.ListenPort))
 	if targetIface.MTU > 0 {
 		sb.WriteString(fmt.Sprintf("MTU = %d\n", targetIface.MTU))

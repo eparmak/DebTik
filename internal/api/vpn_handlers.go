@@ -82,17 +82,17 @@ func (s *Server) handleListWireGuardInterfaces(w http.ResponseWriter, r *http.Re
 }
 
 func (s *Server) handleSaveWireGuardInterface(w http.ResponseWriter, r *http.Request) {
-	var iface vpn.WireGuardInterface
-	if err := json.NewDecoder(r.Body).Decode(&iface); err != nil {
+	var req vpn.SaveWireGuardInterfaceRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
-	if err := s.vpnMgr.WireGuard.SaveInterface(iface); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+	if err := s.vpnMgr.WireGuard.SaveInterface(req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "name": iface.Name})
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "name": req.Name})
 }
 
 func (s *Server) handleDeleteWireGuardInterface(w http.ResponseWriter, r *http.Request) {
@@ -143,28 +143,77 @@ func (s *Server) handleListWireGuardPeers(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleSaveWireGuardPeer(w http.ResponseWriter, r *http.Request) {
-	var peer vpn.WireGuardPeer
-	if err := json.NewDecoder(r.Body).Decode(&peer); err != nil || peer.PublicKey == "" || peer.Interface == "" {
+	var req vpn.SaveWireGuardPeerRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.PublicKey == "" || req.Interface == "" {
 		writeError(w, http.StatusBadRequest, "interface and public_key are required")
 		return
 	}
 
-	if err := s.vpnMgr.WireGuard.SavePeer(peer); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+	if err := s.vpnMgr.WireGuard.SavePeer(req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "interface": peer.Interface, "public_key": peer.PublicKey})
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "interface": req.Interface, "public_key": req.PublicKey})
 }
 
 func (s *Server) handleDeleteWireGuardPeer(w http.ResponseWriter, r *http.Request) {
 	iface := r.PathValue("iface")
 	pubkey := r.PathValue("pubkey")
 
+	if iface == "" || pubkey == "" {
+		iface = r.URL.Query().Get("interface")
+		pubkey = r.URL.Query().Get("public_key")
+	}
+	if iface == "" || pubkey == "" {
+		var body struct {
+			Interface string `json:"interface"`
+			PublicKey string `json:"public_key"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Interface != "" {
+			iface = body.Interface
+		}
+		if body.PublicKey != "" {
+			pubkey = body.PublicKey
+		}
+	}
+
+	if iface == "" || pubkey == "" {
+		writeError(w, http.StatusBadRequest, "interface and public_key are required")
+		return
+	}
+
 	if err := s.vpnMgr.WireGuard.DeletePeer(iface, pubkey); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "interface": iface, "public_key": pubkey})
+}
+
+func (s *Server) handleSetWireGuardPeerState(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Interface string `json:"interface"`
+		PublicKey string `json:"public_key"`
+		Enabled   bool   `json:"enabled"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if req.Interface == "" {
+		req.Interface = r.PathValue("iface")
+	}
+	if req.PublicKey == "" {
+		req.PublicKey = r.PathValue("pubkey")
+	}
+
+	if req.Interface == "" || req.PublicKey == "" {
+		writeError(w, http.StatusBadRequest, "interface and public_key are required")
+		return
+	}
+
+	if err := s.vpnMgr.WireGuard.SetPeerEnabled(req.Interface, req.PublicKey, req.Enabled); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "interface": req.Interface, "public_key": req.PublicKey, "enabled": req.Enabled})
 }
 
 func (s *Server) handleWireGuardGenKeys(w http.ResponseWriter, r *http.Request) {
@@ -177,6 +226,22 @@ func (s *Server) handleWireGuardGenKeys(w http.ResponseWriter, r *http.Request) 
 		"private_key": priv,
 		"public_key":  pub,
 	})
+}
+
+func (s *Server) handleWireGuardCalcPubKey(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		PrivateKey string `json:"private_key"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.PrivateKey == "" {
+		writeError(w, http.StatusBadRequest, "private_key is required")
+		return
+	}
+	pub, err := s.vpnMgr.WireGuard.CalcPublicKey(req.PrivateKey)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"public_key": pub})
 }
 
 // ======================== PPTP Multi-Instance Handlers ========================

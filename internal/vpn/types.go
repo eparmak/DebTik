@@ -45,6 +45,7 @@ type PPPoEInstance struct {
 type WireGuardPeer struct {
 	Interface           string   `json:"interface"`            // Name of parent WG interface (e.g. "wg0")
 	Name                string   `json:"name"`                 // Friendly label (e.g. "Peer-Office", "Laptop")
+	Comment             string   `json:"comment,omitempty"`
 	PublicKey           string   `json:"public_key"`
 	AllowedIPs          []string `json:"allowed_ips"`
 	EndpointAddress     string   `json:"endpoint_address,omitempty"`
@@ -66,11 +67,23 @@ type WireGuardInterface struct {
 	PublicKey   string           `json:"public_key"`
 	Address     string           `json:"address"`     // e.g. "10.10.0.1/24"
 	MTU         int              `json:"mtu"`         // default 1420
+	Comment     string           `json:"comment,omitempty"`
 	Disabled    bool             `json:"disabled"`
 	Running     bool             `json:"running"`     // MikroTik 'R' flag
 	PeersCount  int              `json:"peers_count"`
 	Peers       []WireGuardPeer  `json:"peers"`
 	LastError   string           `json:"last_error,omitempty"`
+}
+
+type SaveWireGuardInterfaceRequest struct {
+	WireGuardInterface
+	OrigName string `json:"orig_name,omitempty"`
+}
+
+type SaveWireGuardPeerRequest struct {
+	WireGuardPeer
+	OrigInterface string `json:"orig_interface,omitempty"`
+	OrigPublicKey string `json:"orig_public_key,omitempty"`
 }
 
 // ======================== PPTP Client (MikroTik style) ========================
