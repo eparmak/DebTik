@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"proxmox-router/internal/bridge"
+	"proxmox-router/internal/dhcp"
 	"proxmox-router/internal/dynamicrouting"
 	"proxmox-router/internal/firewall"
 	"proxmox-router/internal/network"
@@ -25,11 +26,12 @@ type Server struct {
 	dynRoutingMgr *dynamicrouting.Manager
 	bridgeMgr     *bridge.BridgeManager
 	toolsMgr      *tools.Manager
+	dhcpMgr       *dhcp.Manager
 	mux           *http.ServeMux
 	fsHandler     http.Handler
 }
 
-func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, fsHandler http.Handler) *Server {
+func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, fsHandler http.Handler) *Server {
 	s := &Server{
 		netMgr:        netMgr,
 		persistMgr:    persistMgr,
@@ -40,6 +42,7 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 		dynRoutingMgr: dynRoutingMgr,
 		bridgeMgr:     bridgeMgr,
 		toolsMgr:      toolsMgr,
+		dhcpMgr:       dhcpMgr,
 		mux:           http.NewServeMux(),
 		fsHandler:     fsHandler,
 	}
@@ -271,6 +274,16 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/tools/dns", s.handleToolsDNS)
 	s.mux.HandleFunc("POST /api/tools/port-probe", s.handleToolsPortProbe)
 	s.mux.HandleFunc("POST /api/tools/mtr", s.handleToolsMTR)
+
+	// DHCP Client (/ip dhcp-client)
+	s.mux.HandleFunc("GET /api/dhcp/clients", s.handleListDHCPClients)
+	s.mux.HandleFunc("GET /api/dhcp/clients/summary", s.handleGetDHCPSummary)
+	s.mux.HandleFunc("POST /api/dhcp/clients", s.handleCreateDHCPClient)
+	s.mux.HandleFunc("PUT /api/dhcp/clients/{id}", s.handleUpdateDHCPClient)
+	s.mux.HandleFunc("DELETE /api/dhcp/clients/{id}", s.handleDeleteDHCPClient)
+	s.mux.HandleFunc("POST /api/dhcp/clients/{id}/state", s.handleToggleDHCPClientState)
+	s.mux.HandleFunc("POST /api/dhcp/clients/{id}/renew", s.handleRenewDHCPClient)
+	s.mux.HandleFunc("POST /api/dhcp/clients/{id}/release", s.handleReleaseDHCPClient)
 
 	// Web UI Static Files
 	if s.fsHandler != nil {
