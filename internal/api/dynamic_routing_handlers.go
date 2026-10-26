@@ -264,3 +264,68 @@ func (s *Server) handleGetOSPFRoutes(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, routes)
 }
+
+// -------------------------------------------------------------
+// Routing Filters Handlers (/routing filter)
+// -------------------------------------------------------------
+
+func (s *Server) handleListRoutingFilters(w http.ResponseWriter, r *http.Request) {
+	filters := s.dynRoutingMgr.ListRoutingFilters()
+	if filters == nil {
+		filters = []dynamicrouting.RoutingFilterRule{}
+	}
+	writeJSON(w, http.StatusOK, filters)
+}
+
+func (s *Server) handleSaveRoutingFilter(w http.ResponseWriter, r *http.Request) {
+	var rule dynamicrouting.RoutingFilterRule
+	if err := json.NewDecoder(r.Body).Decode(&rule); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	if rule.Chain == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Chain name is required"})
+		return
+	}
+	if rule.Action == "" {
+		rule.Action = "accept"
+	}
+	if err := s.dynRoutingMgr.SaveRoutingFilter(&rule); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "success", "id": rule.ID})
+}
+
+func (s *Server) handleDeleteRoutingFilter(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing filter rule ID"})
+		return
+	}
+	if err := s.dynRoutingMgr.DeleteRoutingFilter(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleSetRoutingFilterState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing filter rule ID"})
+		return
+	}
+	var req struct {
+		Disabled bool `json:"disabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	if err := s.dynRoutingMgr.SetRoutingFilterState(id, req.Disabled); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "disabled": req.Disabled})
+}

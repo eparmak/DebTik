@@ -26,6 +26,8 @@ type BGPPeer struct {
 	Password       string `json:"password,omitempty"`
 	Disabled       bool   `json:"disabled"`
 	Comment        string `json:"comment,omitempty"`
+	InFilter       string `json:"in_filter,omitempty"`  // Routing Filter chain for incoming routes
+	OutFilter      string `json:"out_filter,omitempty"` // Routing Filter chain for outgoing routes
 	// Runtime telemetry
 	State          string `json:"state,omitempty"` // Established, Active, Connect, Idle
 	Uptime         string `json:"uptime,omitempty"`
@@ -109,6 +111,27 @@ type OSPFRoute struct {
 	Interface string `json:"interface"`
 }
 
+// RoutingFilterRule represents a route filter rule (/routing filter)
+type RoutingFilterRule struct {
+	ID             string `json:"id"`
+	Chain          string `json:"chain"`                   // e.g. "bgp-in", "bgp-out", "isp-in"
+	RuleOrder      int    `json:"rule_order"`              // e.g. 10, 20, 30... Sequence number
+	Action         string `json:"action"`                  // "accept" (permit), "discard" (deny), "reject", "passthrough"
+	Prefix         string `json:"prefix,omitempty"`         // CIDR e.g. "10.0.0.0/8" or "0.0.0.0/0"
+	PrefixLen      string `json:"prefix_len,omitempty"`     // e.g. "24-32", "ge 24 le 32", "24"
+	MatchProtocol  string `json:"match_protocol,omitempty"`  // "any", "bgp", "ospf", "connected", "static"
+	MatchASPath    string `json:"match_as_path,omitempty"`  // regex e.g. "^65000_"
+	MatchCommunity string `json:"match_community,omitempty"`// e.g. "65001:100"
+	SetLocalPref   int    `json:"set_local_pref,omitempty"` // BGP Local Preference
+	SetMetric      int    `json:"set_metric,omitempty"`     // BGP MED / OSPF Metric
+	SetASPrepend   int    `json:"set_as_prepend,omitempty"` // AS Path prepend count
+	SetCommunity   string `json:"set_community,omitempty"`  // Set BGP community
+	SetNextHop     string `json:"set_next_hop,omitempty"`   // Custom Next Hop IP
+	SetDistance    int    `json:"set_distance,omitempty"`   // Administrative Distance
+	Disabled       bool   `json:"disabled"`
+	Comment        string `json:"comment,omitempty"`
+}
+
 // DynamicRoutingSummary aggregates status for dashboard & badges
 type DynamicRoutingSummary struct {
 	BGPEnabled          bool `json:"bgp_enabled"`
@@ -119,14 +142,16 @@ type DynamicRoutingSummary struct {
 	OSPFRunning         bool `json:"ospf_running"`
 	OSPFNeighborCount   int  `json:"ospf_neighbor_count"`
 	OSPFAdjacentCount   int  `json:"ospf_adjacent_count"`
+	RoutingFilterCount  int  `json:"routing_filter_count"`
 }
 
 // DynamicConfig stores all dynamic routing data on disk
 type DynamicConfig struct {
-	BGPInstance    BGPInstance     `json:"bgp_instance"`
-	BGPPeers       []BGPPeer       `json:"bgp_peers"`
-	BGPNetworks    []BGPNetwork    `json:"bgp_networks"`
-	OSPFInstance   OSPFInstance    `json:"ospf_instance"`
-	OSPFAreas      []OSPFArea      `json:"ospf_areas"`
-	OSPFInterfaces []OSPFInterface `json:"ospf_interfaces"`
+	BGPInstance    BGPInstance         `json:"bgp_instance"`
+	BGPPeers       []BGPPeer           `json:"bgp_peers"`
+	BGPNetworks    []BGPNetwork        `json:"bgp_networks"`
+	OSPFInstance   OSPFInstance        `json:"ospf_instance"`
+	OSPFAreas      []OSPFArea          `json:"ospf_areas"`
+	OSPFInterfaces []OSPFInterface     `json:"ospf_interfaces"`
+	RoutingFilters []RoutingFilterRule `json:"routing_filters"`
 }

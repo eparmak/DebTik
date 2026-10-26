@@ -252,6 +252,12 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/routing/ospf/neighbors", s.handleGetOSPFNeighbors)
 	s.mux.HandleFunc("GET /api/routing/ospf/routes", s.handleGetOSPFRoutes)
 
+	// Routing Filters (/routing filter)
+	s.mux.HandleFunc("GET /api/routing/filters", s.handleListRoutingFilters)
+	s.mux.HandleFunc("POST /api/routing/filters", s.handleSaveRoutingFilter)
+	s.mux.HandleFunc("DELETE /api/routing/filters/{id}", s.handleDeleteRoutingFilter)
+	s.mux.HandleFunc("POST /api/routing/filters/{id}/state", s.handleSetRoutingFilterState)
+
 	// Web UI Static Files
 	if s.fsHandler != nil {
 		s.mux.Handle("/", s.fsHandler)

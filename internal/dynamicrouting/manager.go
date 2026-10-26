@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -78,6 +79,7 @@ func (m *Manager) initDefaults() {
 			},
 		},
 		OSPFInterfaces: []OSPFInterface{},
+		RoutingFilters: []RoutingFilterRule{},
 	}
 }
 
@@ -205,6 +207,12 @@ func (m *Manager) applyFRRConfig() error {
 			if peer.NexthopSelf {
 				sb.WriteString(fmt.Sprintf("  neighbor %s next-hop-self\n", peer.RemoteAddress))
 			}
+			if peer.InFilter != "" {
+				sb.WriteString(fmt.Sprintf("  neighbor %s route-map %s in\n", peer.RemoteAddress, peer.InFilter))
+			}
+			if peer.OutFilter != "" {
+				sb.WriteString(fmt.Sprintf("  neighbor %s route-map %s out\n", peer.RemoteAddress, peer.OutFilter))
+			}
 		}
 
 		// Redistribute
@@ -254,6 +262,87 @@ func (m *Manager) applyFRRConfig() error {
 			}
 		}
 		sb.WriteString("!\n")
+	}
+
+	// 4. Routing Filters (Prefix lists, AS-Path ACLs, Community lists, Route Maps)
+	chainRules := make(map[string][]RoutingFilterRule)
+	for _, rule := range m.config.RoutingFilters {
+		if rule.Disabled || strings.TrimSpace(rule.Chain) == "" {
+			continue
+		}
+		chain := strings.TrimSpace(rule.Chain)
+		chainRules[chain] = append(chainRules[chain], rule)
+	}
+
+	for chain, rules := range chainRules {
+		// Sort rules by RuleOrder
+		sort.Slice(rules, func(i, j int) bool {
+			return rules[i].RuleOrder < rules[j].RuleOrder
+		})
+
+		safeChain := strings.ReplaceAll(chain, "-", "_")
+
+		for _, rule := range rules {
+			order := rule.RuleOrder
+			if order <= 0 {
+				order = 10
+			}
+			act := "permit"
+			if rule.Action == "discard" || rule.Action == "reject" {
+				act = "deny"
+			}
+
+			// Generate Prefix List if prefix specified
+			pfxName := fmt.Sprintf("pfx_%s_%d", safeChain, order)
+			if rule.Prefix != "" {
+				pfxClause := formatPrefixListClause(rule.Action, rule.Prefix, rule.PrefixLen)
+				sb.WriteString(fmt.Sprintf("ip prefix-list %s seq 5 %s\n", pfxName, pfxClause))
+			}
+
+			// Generate AS-Path ACL if specified
+			asPathName := fmt.Sprintf("asp_%s_%d", safeChain, order)
+			if rule.MatchASPath != "" {
+				sb.WriteString(fmt.Sprintf("bgp as-path access-list %s permit %s\n", asPathName, rule.MatchASPath))
+			}
+
+			// Generate Community List if specified
+			commName := fmt.Sprintf("comm_%s_%d", safeChain, order)
+			if rule.MatchCommunity != "" {
+				sb.WriteString(fmt.Sprintf("bgp community-list standard %s permit %s\n", commName, rule.MatchCommunity))
+			}
+
+			// Generate Route-Map
+			sb.WriteString(fmt.Sprintf("route-map %s %s %d\n", chain, act, order))
+			if rule.Prefix != "" {
+				sb.WriteString(fmt.Sprintf(" match ip address prefix-list %s\n", pfxName))
+			}
+			if rule.MatchASPath != "" {
+				sb.WriteString(fmt.Sprintf(" match as-path %s\n", asPathName))
+			}
+			if rule.MatchCommunity != "" {
+				sb.WriteString(fmt.Sprintf(" match community %s\n", commName))
+			}
+
+			// Set modifications if action is permit/accept or passthrough
+			if act == "permit" {
+				if rule.SetLocalPref > 0 {
+					sb.WriteString(fmt.Sprintf(" set local-preference %d\n", rule.SetLocalPref))
+				}
+				if rule.SetMetric > 0 {
+					sb.WriteString(fmt.Sprintf(" set metric %d\n", rule.SetMetric))
+				}
+				if rule.SetASPrepend > 0 {
+					sb.WriteString(fmt.Sprintf(" set as-path prepend last-as %d\n", rule.SetASPrepend))
+				}
+				if rule.SetCommunity != "" {
+					sb.WriteString(fmt.Sprintf(" set community %s\n", rule.SetCommunity))
+				}
+				if rule.SetNextHop != "" {
+					sb.WriteString(fmt.Sprintf(" set ip next-hop %s\n", rule.SetNextHop))
+				}
+			}
+			sb.WriteString("!\n")
+		}
 	}
 
 	sb.WriteString("end\n")
@@ -785,5 +874,97 @@ func (m *Manager) GetSummary() DynamicRoutingSummary {
 		}
 	}
 
+	summary.RoutingFilterCount = len(m.config.RoutingFilters)
+
 	return summary
+}
+
+func formatPrefixListClause(action, prefix, prefixLen string) string {
+	act := "permit"
+	if action == "discard" || action == "reject" {
+		act = "deny"
+	}
+	clause := fmt.Sprintf("%s %s", act, prefix)
+	prefixLen = strings.TrimSpace(prefixLen)
+	if prefixLen != "" {
+		if strings.Contains(prefixLen, "-") {
+			parts := strings.Split(prefixLen, "-")
+			if len(parts) == 2 {
+				clause += fmt.Sprintf(" ge %s le %s", strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]))
+			}
+		} else if strings.HasPrefix(prefixLen, "ge ") || strings.HasPrefix(prefixLen, "le ") {
+			clause += " " + prefixLen
+		} else {
+			clause += fmt.Sprintf(" ge %s le %s", prefixLen, prefixLen)
+		}
+	}
+	return clause
+}
+
+// -------------------------------------------------------------
+// Routing Filter API & Operations (/routing filter)
+// -------------------------------------------------------------
+
+func (m *Manager) ListRoutingFilters() []RoutingFilterRule {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	filters := make([]RoutingFilterRule, len(m.config.RoutingFilters))
+	copy(filters, m.config.RoutingFilters)
+	return filters
+}
+
+func (m *Manager) SaveRoutingFilter(rule *RoutingFilterRule) error {
+	m.mu.Lock()
+	if rule.ID == "" {
+		rule.ID = fmt.Sprintf("rf-%d", time.Now().UnixNano()/1e6)
+	}
+	if rule.RuleOrder <= 0 {
+		rule.RuleOrder = (len(m.config.RoutingFilters) + 1) * 10
+	}
+
+	found := false
+	for i, r := range m.config.RoutingFilters {
+		if r.ID == rule.ID {
+			m.config.RoutingFilters[i] = *rule
+			found = true
+			break
+		}
+	}
+	if !found {
+		m.config.RoutingFilters = append(m.config.RoutingFilters, *rule)
+	}
+	_ = m.save()
+	m.mu.Unlock()
+
+	return m.applyFRRConfig()
+}
+
+func (m *Manager) DeleteRoutingFilter(id string) error {
+	m.mu.Lock()
+	newRules := make([]RoutingFilterRule, 0, len(m.config.RoutingFilters))
+	for _, r := range m.config.RoutingFilters {
+		if r.ID != id {
+			newRules = append(newRules, r)
+		}
+	}
+	m.config.RoutingFilters = newRules
+	_ = m.save()
+	m.mu.Unlock()
+
+	return m.applyFRRConfig()
+}
+
+func (m *Manager) SetRoutingFilterState(id string, disabled bool) error {
+	m.mu.Lock()
+	for i := range m.config.RoutingFilters {
+		if m.config.RoutingFilters[i].ID == id {
+			m.config.RoutingFilters[i].Disabled = disabled
+			break
+		}
+	}
+	_ = m.save()
+	m.mu.Unlock()
+
+	return m.applyFRRConfig()
 }
