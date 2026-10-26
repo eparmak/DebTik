@@ -60,6 +60,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // Navigation Handler
 function navigate(tabName) {
+  if (tabName === 'dynamic-routing' || tabName === 'routing') {
+    navigate('bgp');
+    return;
+  }
+
   state.activeTab = tabName;
   window.location.hash = tabName;
 
@@ -81,7 +86,9 @@ function navigate(tabName) {
     vlans: { title: 'VLAN Virtual Networks', sub: 'IEEE 802.1Q sub-interface segmentation and routing' },
     firewall: { title: 'MikroTik Firewall', sub: 'Filter rules, NAT, Mangle, Address Lists & Active Connections tracking' },
     routes: { title: 'Routing & Policy', sub: 'Routing tables, static routes (DAS/DAC), and policy routing rules' },
-    'dynamic-routing': { title: 'Dynamic Routing (BGP & OSPF)', sub: 'FRRouting BGP peering sessions, advertised networks, and OSPFv2 link-state routing' },
+    bgp: { title: 'BGP Routing (/routing bgp)', sub: 'FRRouting BGP peering sessions, advertised networks, and BGP routing table (RIB)' },
+    ospf: { title: 'OSPF Routing (/routing ospf)', sub: 'FRRouting OSPFv2 link-state routing, dynamic neighbor adjacencies, and multi-area topology' },
+    'dynamic-routing': { title: 'BGP Routing (/routing bgp)', sub: 'FRRouting dynamic routing' },
     ppp: { title: 'PPP Servers & Secrets', sub: 'MikroTik RouterOS user accounts, IP pools and VPN server concentrators' },
     eoip: { title: 'EoIP Tunnels', sub: 'Ethernet over IP Layer 2 tunneling (MikroTik RouterOS style)' },
     pppoe: { title: 'PPPoE Client WAN', sub: 'Point-to-Point Protocol over Ethernet WAN access' },
@@ -110,6 +117,14 @@ function navigate(tabName) {
   if (tabName === 'bridge') loadBridge();
   if (tabName === 'firewall') loadFirewall();
   if (tabName === 'routes') loadRoutes();
+  if (tabName === 'bgp') {
+    loadDynamicRouting();
+    switchBgpSubTab(state.activeBgpSubTab || 'bgp-peers');
+  }
+  if (tabName === 'ospf') {
+    loadDynamicRouting();
+    switchOspfSubTab(state.activeOspfSubTab || 'ospf-ifaces');
+  }
   if (tabName === 'dynamic-routing') loadDynamicRouting();
   if (tabName === 'ppp') loadPPP();
   if (tabName === 'eoip') loadEoIP();
@@ -175,7 +190,7 @@ async function fetchData(isManual = false) {
     if (state.activeTab === 'vlans') renderVlansList();
     if (state.activeTab === 'firewall') loadFirewall(false);
     if (state.activeTab === 'routes') loadRoutes(false);
-    if (state.activeTab === 'dynamic-routing') loadDynamicRouting(false);
+    if (state.activeTab === 'dynamic-routing' || state.activeTab === 'bgp' || state.activeTab === 'ospf') loadDynamicRouting(false);
     if (state.activeTab === 'ppp') loadPPP(false);
     if (state.activeTab === 'eoip') loadEoIP(false);
     if (state.activeTab === 'pppoe') loadPPPoE(false);
@@ -301,6 +316,10 @@ function updateBadges() {
     const d = state.dynSummary;
     setDotBadge('badge-bgp-dot', d.bgp_running);
     setDotBadge('badge-ospf-dot', d.ospf_running);
+    const bBgp = document.getElementById('badge-bgp-count');
+    if (bBgp) bBgp.innerText = (state.bgpPeers || []).length;
+    const bOspf = document.getElementById('badge-ospf-count');
+    if (bOspf) bOspf.innerText = (state.ospfInterfaces || []).length;
   }
 }
 
@@ -5037,6 +5056,8 @@ function downloadWGClientConf() {
 // =========================================================================
 
 state.activeDynSubTab = 'bgp-peers';
+state.activeBgpSubTab = 'bgp-peers';
+state.activeOspfSubTab = 'ospf-ifaces';
 state.bgpInstance = null;
 state.bgpPeers = [];
 state.bgpNets = [];
@@ -5047,21 +5068,48 @@ state.ospfAreas = [];
 state.ospfNeighbors = [];
 state.ospfRoutes = [];
 
-function switchDynSubTab(subTab) {
-  state.activeDynSubTab = subTab;
-  const tabs = ['bgp-peers', 'bgp-nets', 'bgp-routes', 'ospf-ifaces', 'ospf-areas', 'ospf-nbrs', 'ospf-routes'];
+function switchBgpSubTab(subTab) {
+  state.activeBgpSubTab = subTab;
+  const tabs = ['bgp-peers', 'bgp-nets', 'bgp-routes'];
   tabs.forEach(t => {
     const el = document.getElementById(`dyn-subtab-${t}`);
-    const btn = document.getElementById(`dyn-subtab-btn-${t}`);
+    const btn = document.getElementById(`bgp-subtab-btn-${t}`);
     if (el) el.classList.toggle('hidden', t !== subTab);
     if (btn) {
       if (t === subTab) {
-        btn.className = `px-4 py-2.5 text-xs font-bold border-b-2 ${t.startsWith('bgp') ? 'border-purple-500' : 'border-indigo-500'} text-white transition flex items-center gap-2 whitespace-nowrap`;
+        btn.className = 'px-4 py-2.5 text-xs font-bold border-b-2 border-purple-500 text-white transition flex items-center gap-2 whitespace-nowrap';
       } else {
         btn.className = 'px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2 whitespace-nowrap';
       }
     }
   });
+}
+
+function switchOspfSubTab(subTab) {
+  state.activeOspfSubTab = subTab;
+  const tabs = ['ospf-ifaces', 'ospf-areas', 'ospf-nbrs', 'ospf-routes'];
+  tabs.forEach(t => {
+    const el = document.getElementById(`dyn-subtab-${t}`);
+    const btn = document.getElementById(`ospf-subtab-btn-${t}`);
+    if (el) el.classList.toggle('hidden', t !== subTab);
+    if (btn) {
+      if (t === subTab) {
+        btn.className = 'px-4 py-2.5 text-xs font-bold border-b-2 border-indigo-500 text-white transition flex items-center gap-2 whitespace-nowrap';
+      } else {
+        btn.className = 'px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2 whitespace-nowrap';
+      }
+    }
+  });
+}
+
+function switchDynSubTab(subTab) {
+  if (subTab.startsWith('bgp')) {
+    if (state.activeTab !== 'bgp') navigate('bgp');
+    switchBgpSubTab(subTab);
+  } else if (subTab.startsWith('ospf')) {
+    if (state.activeTab !== 'ospf') navigate('ospf');
+    switchOspfSubTab(subTab);
+  }
 }
 
 async function loadDynamicRouting(showToastMsg = true) {
