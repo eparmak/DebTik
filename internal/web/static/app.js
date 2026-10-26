@@ -76,6 +76,10 @@ function navigate(tabName) {
     navigate('bgp');
     return;
   }
+  if (tabName === 'vlans') {
+    navigate('interfaces');
+    return;
+  }
 
   state.activeTab = tabName;
   window.location.hash = tabName;
@@ -667,13 +671,14 @@ function renderInterfacesList() {
 // Render VLANs Dedicated View
 function renderVlansList() {
   const tbody = document.getElementById('vlans-table-body');
+  if (!tbody) return;
   const emptyState = document.getElementById('vlans-empty-state');
   const countBadge = document.getElementById('vlans-table-count');
   const query = (document.getElementById('vlan-search')?.value || '').toLowerCase();
 
   tbody.innerHTML = '';
   const allVlans = state.vlans || [];
-  countBadge.innerText = allVlans.length;
+  if (countBadge) countBadge.innerText = allVlans.length;
 
   const filtered = allVlans.filter(v => {
     if (!query) return true;
