@@ -449,36 +449,29 @@
             <div id="port-matrix" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3"></div>
           </div>
 
-          <!-- Quick Overview Tables -->
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-5">
-              <div class="flex items-center justify-between mb-4">
-                <h3 class="text-sm font-bold text-white">Interfaces Overview</h3>
-                <button onclick="navigate('interfaces')" class="text-xs text-brand-400 hover:text-brand-300 font-medium">View All →</button>
-              </div>
-              <div class="overflow-x-auto">
-                <table class="w-full text-left text-xs">
-                  <thead class="text-slate-400 border-b border-slate-800">
-                    <tr><th class="pb-2">Interface</th><th class="pb-2">Role</th><th class="pb-2">IP</th><th class="pb-2 text-right">Status</th></tr>
-                  </thead>
-                  <tbody id="quick-interfaces-table" class="divide-y divide-slate-800/60 font-mono"></tbody>
-                </table>
-              </div>
+          <!-- Quick Overview: Interfaces -->
+          <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-5">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                <span>Interfaces Overview</span>
+                <span class="text-[10px] bg-slate-800 text-slate-400 font-normal px-2 py-0.5 rounded-full">Active Ports & Addresses</span>
+              </h3>
+              <button onclick="navigate('interfaces')" class="text-xs text-brand-400 hover:text-brand-300 font-medium">View All Interfaces →</button>
             </div>
-
-            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-5">
-              <div class="flex items-center justify-between mb-4">
-                <h3 class="text-sm font-bold text-white">Active VLANs</h3>
-                <button onclick="navigate('vlans')" class="text-xs text-cyan-400 hover:text-cyan-300 font-medium">Manage →</button>
-              </div>
-              <div class="overflow-x-auto">
-                <table class="w-full text-left text-xs">
-                  <thead class="text-slate-400 border-b border-slate-800">
-                    <tr><th class="pb-2">VLAN</th><th class="pb-2">Device</th><th class="pb-2">Subnet</th><th class="pb-2 text-right">Parent</th></tr>
-                  </thead>
-                  <tbody id="quick-vlans-table" class="divide-y divide-slate-800/60 font-mono"></tbody>
-                </table>
-              </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="text-slate-400 border-b border-slate-800 text-[11px] uppercase tracking-wider">
+                  <tr>
+                    <th class="pb-2.5">Interface</th>
+                    <th class="pb-2.5">Role / Type</th>
+                    <th class="pb-2.5">MAC Address</th>
+                    <th class="pb-2.5">IP Address</th>
+                    <th class="pb-2.5">Live Traffic</th>
+                    <th class="pb-2.5 text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="quick-interfaces-table" class="divide-y divide-slate-800/60 font-mono"></tbody>
+              </table>
             </div>
           </div>
         </section>
@@ -5202,6 +5195,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=4.2"></script>
+  <script src="app.js?v=4.3"></script>
 </body>
 </html>
