@@ -263,7 +263,11 @@ func (s *Server) registerRoutes() {
 
 	// Troubleshooting Tools (/tool ping, traceroute, mtr, dns, port-probe)
 	s.mux.HandleFunc("POST /api/tools/ping", s.handleToolsPing)
+	s.mux.HandleFunc("POST /api/tools/ping/stream", s.handleToolsPingStream)
+	s.mux.HandleFunc("GET /api/tools/ping/stream", s.handleToolsPingStream)
 	s.mux.HandleFunc("POST /api/tools/traceroute", s.handleToolsTraceroute)
+	s.mux.HandleFunc("POST /api/tools/traceroute/stream", s.handleToolsTracerouteStream)
+	s.mux.HandleFunc("GET /api/tools/traceroute/stream", s.handleToolsTracerouteStream)
 	s.mux.HandleFunc("POST /api/tools/dns", s.handleToolsDNS)
 	s.mux.HandleFunc("POST /api/tools/port-probe", s.handleToolsPortProbe)
 	s.mux.HandleFunc("POST /api/tools/mtr", s.handleToolsMTR)

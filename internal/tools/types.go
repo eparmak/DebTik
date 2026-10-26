@@ -32,6 +32,24 @@ type PingResponse struct {
 	Error         string      `json:"error,omitempty"`
 }
 
+type PingStreamEvent struct {
+	Type          string   `json:"type"` // "header", "reply", "timeout", "unreach", "stats", "done", "error"
+	Seq           int      `json:"seq,omitempty"`
+	Bytes         int      `json:"bytes,omitempty"`
+	From          string   `json:"from,omitempty"`
+	TTL           int      `json:"ttl,omitempty"`
+	TimeMs        float64  `json:"time_ms,omitempty"`
+	PacketsSent   int      `json:"packets_sent,omitempty"`
+	PacketsRecv   int      `json:"packets_recv,omitempty"`
+	PacketLossPct float64  `json:"packet_loss_pct,omitempty"`
+	MinRTT        float64  `json:"min_rtt_ms,omitempty"`
+	AvgRTT        float64  `json:"avg_rtt_ms,omitempty"`
+	MaxRTT        float64  `json:"max_rtt_ms,omitempty"`
+	MdevRTT       float64  `json:"mdev_rtt_ms,omitempty"`
+	Message       string   `json:"message,omitempty"`
+	Raw           string   `json:"raw"`
+}
+
 type TracerouteRequest struct {
 	Target    string `json:"target"`
 	MaxHops   int    `json:"max_hops"`   // default 15, max 30
@@ -53,6 +71,14 @@ type TracerouteResponse struct {
 	Hops      []TracerouteHop `json:"hops"`
 	RawOutput string          `json:"raw_output"`
 	Error     string          `json:"error,omitempty"`
+}
+
+type TracerouteStreamEvent struct {
+	Type      string         `json:"type"` // "header", "hop", "done", "error"
+	Hop       *TracerouteHop `json:"hop,omitempty"`
+	HopsCount int            `json:"hops_count,omitempty"`
+	Message   string         `json:"message,omitempty"`
+	Raw       string         `json:"raw"`
 }
 
 type DNSRequest struct {

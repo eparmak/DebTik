@@ -2398,10 +2398,13 @@
                   <div>
                     <label class="block text-xs font-semibold text-slate-300 mb-1.5">Count</label>
                     <select id="tools-ping-count" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+                      <option value="0">Continuous (Until Stopped)</option>
                       <option value="4" selected>4 packets</option>
                       <option value="5">5 packets</option>
                       <option value="10">10 packets</option>
                       <option value="20">20 packets</option>
+                      <option value="50">50 packets</option>
+                      <option value="100">100 packets</option>
                     </select>
                   </div>
                   <div>
@@ -2425,8 +2428,8 @@
                   </div>
 
                   <button type="submit" id="tools-ping-btn" class="px-5 py-2 rounded-lg font-semibold text-xs bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/20 transition flex items-center gap-2">
-                    <span id="tools-ping-spinner" class="hidden">↻</span>
-                    <span>Start Ping</span>
+                    <span id="tools-ping-spinner" class="hidden animate-spin">↻</span>
+                    <span id="tools-ping-btn-text">Start Ping</span>
                   </button>
                 </div>
               </form>
@@ -2461,8 +2464,11 @@
               <!-- Replies Table -->
               <div class="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
                 <div class="p-3 border-b border-slate-800 flex items-center justify-between">
-                  <span class="text-xs font-bold text-white">ICMP Echo Replies</span>
-                  <span id="tools-ping-status-badge" class="px-2 py-0.5 rounded text-[10px] font-mono font-semibold"></span>
+                  <div class="flex items-center gap-2.5">
+                    <span class="text-xs font-bold text-white">ICMP Echo Replies</span>
+                    <span id="tools-ping-status-badge" class="px-2 py-0.5 rounded text-[10px] font-mono font-semibold"></span>
+                  </div>
+                  <button type="button" onclick="clearPingTable()" class="text-[11px] text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 transition">Clear</button>
                 </div>
                 <div class="overflow-x-auto">
                   <table class="w-full text-left text-xs font-mono">
@@ -2524,8 +2530,8 @@
                   </label>
 
                   <button type="submit" id="tools-tr-btn" class="px-5 py-2 rounded-lg font-semibold text-xs bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg shadow-amber-500/20 transition flex items-center gap-2">
-                    <span id="tools-tr-spinner" class="hidden">↻</span>
-                    <span>Start Traceroute</span>
+                    <span id="tools-tr-spinner" class="hidden animate-spin">↻</span>
+                    <span id="tools-tr-btn-text">Start Traceroute</span>
                   </button>
                 </div>
               </form>
@@ -2534,8 +2540,11 @@
             <div id="tools-tr-results" class="hidden space-y-4">
               <div class="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
                 <div class="p-3 border-b border-slate-800 flex items-center justify-between">
-                  <span class="text-xs font-bold text-white">Route Hops</span>
-                  <span id="tools-tr-hops-count" class="text-xs font-mono text-slate-400">0 Hops</span>
+                  <div class="flex items-center gap-2.5">
+                    <span class="text-xs font-bold text-white">Route Hops</span>
+                    <span id="tools-tr-hops-count" class="text-xs font-mono text-slate-400">0 Hops</span>
+                  </div>
+                  <button type="button" onclick="clearTracerouteTable()" class="text-[11px] text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 transition">Clear</button>
                 </div>
                 <div class="overflow-x-auto">
                   <table class="w-full text-left text-xs font-mono">
@@ -4966,6 +4975,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=3.8"></script>
+  <script src="app.js?v=3.9"></script>
 </body>
 </html>

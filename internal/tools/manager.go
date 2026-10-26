@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"net"
@@ -12,11 +13,13 @@ import (
 )
 
 var (
-	validHostRegex = regexp.MustCompile(`^[a-zA-Z0-9.:_-]+$`)
-	pingReplyRegex = regexp.MustCompile(`(\d+)\s+bytes from\s+([^:]+):\s+icmp_seq=(\d+)\s+ttl=(\d+)\s+time=([\d.]+)\s+ms`)
-	pingStatRegex  = regexp.MustCompile(`(\d+)\s+packets transmitted,\s+(\d+)\s+(?:packets\s+)?received,\s+([\d.]+)%\s+packet loss`)
-	pingRttRegex   = regexp.MustCompile(`rtt min/avg/max/mdev = ([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+)\s+ms`)
-	mtrHopRegex    = regexp.MustCompile(`^\s*(\d+)\.\|--\s+(\S+)\s+([\d.]+)%?\s+(\d+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)`)
+	validHostRegex   = regexp.MustCompile(`^[a-zA-Z0-9.:_-]+$`)
+	pingReplyRegex   = regexp.MustCompile(`(\d+)\s+bytes from\s+([^:]+):\s+icmp_seq=(\d+)\s+ttl=(\d+)\s+time=([\d.]+)\s+ms`)
+	pingTimeoutRegex = regexp.MustCompile(`(?:no answer yet for icmp_seq=|Request timeout for icmp_seq\s+)(\d+)`)
+	pingUnreachRegex = regexp.MustCompile(`From\s+([^\s:]+)\s+icmp_seq=(\d+)\s+(.*)`)
+	pingStatRegex    = regexp.MustCompile(`(\d+)\s+packets transmitted,\s+(\d+)\s+(?:packets\s+)?received,\s+([\d.]+)%\s+packet loss`)
+	pingRttRegex     = regexp.MustCompile(`rtt min/avg/max/mdev = ([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+)\s+ms`)
+	mtrHopRegex      = regexp.MustCompile(`^\s*(\d+)\.\|--\s+(\S+)\s+([\d.]+)%?\s+(\d+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)`)
 )
 
 type Manager struct{}
@@ -141,6 +144,255 @@ func (m *Manager) RunPing(ctx context.Context, req PingRequest) (*PingResponse, 
 	return resp, nil
 }
 
+// StreamPing executes ICMP ping and streams real-time events line-by-line
+func (m *Manager) StreamPing(ctx context.Context, req PingRequest, onEvent func(PingStreamEvent)) error {
+	target, err := sanitizeTarget(req.Target)
+	if err != nil {
+		return err
+	}
+
+	size := req.Size
+	if size <= 0 {
+		size = 56
+	}
+	if size > 65500 {
+		size = 65500
+	}
+
+	timeout := req.Timeout
+	if timeout <= 0 {
+		timeout = 3
+	}
+	if timeout > 30 {
+		timeout = 30
+	}
+
+	args := []string{
+		"-O", // report outstanding replies/timeouts in real time
+		"-s", strconv.Itoa(size),
+		"-W", strconv.Itoa(timeout),
+	}
+
+	if req.Count > 0 {
+		args = append(args, "-c", strconv.Itoa(req.Count))
+	}
+
+	if req.Interface != "" && validHostRegex.MatchString(req.Interface) {
+		args = append(args, "-I", req.Interface)
+	}
+
+	if req.DoNotFrag {
+		args = append(args, "-M", "do")
+	}
+
+	args = append(args, target)
+
+	cmd := exec.CommandContext(ctx, "ping", args...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	cmd.Stderr = cmd.Stdout
+
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+
+	packetsSent := 0
+	packetsRecv := 0
+	var minRTT, maxRTT, sumRTT float64
+
+	scanner := bufio.NewScanner(stdout)
+	for scanner.Scan() {
+		line := scanner.Text()
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+
+		if strings.HasPrefix(trimmed, "PING ") {
+			onEvent(PingStreamEvent{
+				Type: "header",
+				Raw:  line,
+			})
+			continue
+		}
+
+		// Match reply
+		if match := pingReplyRegex.FindStringSubmatch(trimmed); len(match) >= 6 {
+			bytes, _ := strconv.Atoi(match[1])
+			from := match[2]
+			seq, _ := strconv.Atoi(match[3])
+			ttl, _ := strconv.Atoi(match[4])
+			timeMs, _ := strconv.ParseFloat(match[5], 64)
+
+			packetsSent++
+			packetsRecv++
+			sumRTT += timeMs
+			if packetsRecv == 1 || timeMs < minRTT {
+				minRTT = timeMs
+			}
+			if timeMs > maxRTT {
+				maxRTT = timeMs
+			}
+			avgRTT := sumRTT / float64(packetsRecv)
+			lossPct := float64(packetsSent-packetsRecv) * 100.0 / float64(packetsSent)
+
+			onEvent(PingStreamEvent{
+				Type:          "reply",
+				Seq:           seq,
+				Bytes:         bytes,
+				From:          from,
+				TTL:           ttl,
+				TimeMs:        timeMs,
+				PacketsSent:   packetsSent,
+				PacketsRecv:   packetsRecv,
+				PacketLossPct: lossPct,
+				MinRTT:        minRTT,
+				AvgRTT:        avgRTT,
+				MaxRTT:        maxRTT,
+				Raw:           line,
+			})
+			continue
+		}
+
+		// Match timeout (no answer yet for icmp_seq=X)
+		if match := pingTimeoutRegex.FindStringSubmatch(trimmed); len(match) >= 2 {
+			seq, _ := strconv.Atoi(match[1])
+			packetsSent++
+			lossPct := float64(packetsSent-packetsRecv) * 100.0 / float64(packetsSent)
+			avgRTT := 0.0
+			if packetsRecv > 0 {
+				avgRTT = sumRTT / float64(packetsRecv)
+			}
+
+			onEvent(PingStreamEvent{
+				Type:          "timeout",
+				Seq:           seq,
+				PacketsSent:   packetsSent,
+				PacketsRecv:   packetsRecv,
+				PacketLossPct: lossPct,
+				MinRTT:        minRTT,
+				AvgRTT:        avgRTT,
+				MaxRTT:        maxRTT,
+				Message:       "Request timed out",
+				Raw:           line,
+			})
+			continue
+		}
+
+		// Match ICMP unreach error
+		if match := pingUnreachRegex.FindStringSubmatch(trimmed); len(match) >= 4 {
+			from := match[1]
+			seq, _ := strconv.Atoi(match[2])
+			msg := match[3]
+			packetsSent++
+			lossPct := float64(packetsSent-packetsRecv) * 100.0 / float64(packetsSent)
+			avgRTT := 0.0
+			if packetsRecv > 0 {
+				avgRTT = sumRTT / float64(packetsRecv)
+			}
+
+			onEvent(PingStreamEvent{
+				Type:          "unreach",
+				Seq:           seq,
+				From:          from,
+				PacketsSent:   packetsSent,
+				PacketsRecv:   packetsRecv,
+				PacketLossPct: lossPct,
+				MinRTT:        minRTT,
+				AvgRTT:        avgRTT,
+				MaxRTT:        maxRTT,
+				Message:       msg,
+				Raw:           line,
+			})
+			continue
+		}
+
+		// Match overall stats summary
+		if match := pingStatRegex.FindStringSubmatch(trimmed); len(match) >= 4 {
+			sSent, _ := strconv.Atoi(match[1])
+			sRecv, _ := strconv.Atoi(match[2])
+			sLoss, _ := strconv.ParseFloat(match[3], 64)
+			packetsSent = sSent
+			packetsRecv = sRecv
+
+			avgRTT := 0.0
+			if packetsRecv > 0 {
+				avgRTT = sumRTT / float64(packetsRecv)
+			}
+
+			onEvent(PingStreamEvent{
+				Type:          "stats",
+				PacketsSent:   packetsSent,
+				PacketsRecv:   packetsRecv,
+				PacketLossPct: sLoss,
+				MinRTT:        minRTT,
+				AvgRTT:        avgRTT,
+				MaxRTT:        maxRTT,
+				Raw:           line,
+			})
+			continue
+		}
+
+		// Match RTT min/avg/max/mdev
+		if match := pingRttRegex.FindStringSubmatch(trimmed); len(match) >= 5 {
+			sMin, _ := strconv.ParseFloat(match[1], 64)
+			sAvg, _ := strconv.ParseFloat(match[2], 64)
+			sMax, _ := strconv.ParseFloat(match[3], 64)
+			sMdev, _ := strconv.ParseFloat(match[4], 64)
+
+			lossPct := 0.0
+			if packetsSent > 0 {
+				lossPct = float64(packetsSent-packetsRecv) * 100.0 / float64(packetsSent)
+			}
+
+			onEvent(PingStreamEvent{
+				Type:          "stats",
+				PacketsSent:   packetsSent,
+				PacketsRecv:   packetsRecv,
+				PacketLossPct: lossPct,
+				MinRTT:        sMin,
+				AvgRTT:        sAvg,
+				MaxRTT:        sMax,
+				MdevRTT:       sMdev,
+				Raw:           line,
+			})
+			continue
+		}
+
+		// Generic line
+		onEvent(PingStreamEvent{
+			Type: "raw",
+			Raw:  line,
+		})
+	}
+
+	_ = cmd.Wait()
+
+	lossPct := 0.0
+	if packetsSent > 0 {
+		lossPct = float64(packetsSent-packetsRecv) * 100.0 / float64(packetsSent)
+	}
+	avgRTT := 0.0
+	if packetsRecv > 0 {
+		avgRTT = sumRTT / float64(packetsRecv)
+	}
+
+	onEvent(PingStreamEvent{
+		Type:          "done",
+		PacketsSent:   packetsSent,
+		PacketsRecv:   packetsRecv,
+		PacketLossPct: lossPct,
+		MinRTT:        minRTT,
+		AvgRTT:        avgRTT,
+		MaxRTT:        maxRTT,
+		Raw:           "Ping finished",
+	})
+
+	return nil
+}
+
 // RunTraceroute traces the route to a target
 func (m *Manager) RunTraceroute(ctx context.Context, req TracerouteRequest) (*TracerouteResponse, error) {
 	target, err := sanitizeTarget(req.Target)
@@ -238,6 +490,132 @@ func (m *Manager) RunTraceroute(ctx context.Context, req TracerouteRequest) (*Tr
 	}
 
 	return resp, nil
+}
+
+// StreamTraceroute executes traceroute and streams hop events line-by-line
+func (m *Manager) StreamTraceroute(ctx context.Context, req TracerouteRequest, onEvent func(TracerouteStreamEvent)) error {
+	target, err := sanitizeTarget(req.Target)
+	if err != nil {
+		return err
+	}
+
+	maxHops := req.MaxHops
+	if maxHops <= 0 {
+		maxHops = 15
+	}
+	if maxHops > 30 {
+		maxHops = 30
+	}
+
+	args := []string{
+		"-m", strconv.Itoa(maxHops),
+		"-q", "2",
+		"-w", "1",
+	}
+
+	if !req.Resolve {
+		args = append(args, "-n")
+	}
+
+	if req.Protocol == "icmp" {
+		args = append(args, "-I")
+	}
+
+	if req.Interface != "" && validHostRegex.MatchString(req.Interface) {
+		args = append(args, "-i", req.Interface)
+	}
+
+	args = append(args, target)
+
+	cmd := exec.CommandContext(ctx, "traceroute", args...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	cmd.Stderr = cmd.Stdout
+
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+
+	hopsCount := 0
+	scanner := bufio.NewScanner(stdout)
+	isHeader := true
+
+	for scanner.Scan() {
+		line := scanner.Text()
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+
+		if isHeader {
+			isHeader = false
+			onEvent(TracerouteStreamEvent{
+				Type: "header",
+				Raw:  line,
+			})
+			continue
+		}
+
+		fields := strings.Fields(trimmed)
+		if len(fields) < 2 {
+			continue
+		}
+
+		hopNum, err := strconv.Atoi(fields[0])
+		if err != nil {
+			continue
+		}
+
+		hopsCount++
+		var hop TracerouteHop
+		if fields[1] == "*" {
+			hop = TracerouteHop{
+				Hop:     hopNum,
+				Host:    "*",
+				IP:      "*",
+				TimesMs: []string{"*"},
+				Status:  "timeout",
+			}
+		} else {
+			hostOrIP := fields[1]
+			ip := hostOrIP
+			if len(fields) >= 3 && strings.HasPrefix(fields[2], "(") && strings.HasSuffix(fields[2], ")") {
+				ip = strings.Trim(fields[2], "()")
+			}
+			times := make([]string, 0)
+			for _, f := range fields[2:] {
+				if f != "ms" && !strings.HasPrefix(f, "(") {
+					times = append(times, f)
+				}
+			}
+			hop = TracerouteHop{
+				Hop:     hopNum,
+				Host:    hostOrIP,
+				IP:      ip,
+				TimesMs: times,
+				Status:  "ok",
+			}
+		}
+
+		onEvent(TracerouteStreamEvent{
+			Type:      "hop",
+			Hop:       &hop,
+			HopsCount: hopsCount,
+			Raw:       line,
+		})
+	}
+
+	_ = cmd.Wait()
+
+	onEvent(TracerouteStreamEvent{
+		Type:      "done",
+		HopsCount: hopsCount,
+		Raw:       "Traceroute finished",
+	})
+
+	return nil
 }
 
 // RunDNSLookup performs DNS resolution via dig
