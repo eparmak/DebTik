@@ -47,21 +47,39 @@ type BGPPeer struct {
 	RedistStatic     bool     `json:"redist_static"`
 	RedistOSPF       bool     `json:"redist_ospf"`
 	RedistBGP        bool     `json:"redist_bgp"`
-	RedistRIP        bool     `json:"redist_rip,omitempty"`
-	RedistVPN        bool     `json:"redist_vpn,omitempty"`
-	RedistDHCP       bool     `json:"redist_dhcp,omitempty"`
-	DefaultOriginate bool     `json:"default_originate"`
-	NexthopChoice    string   `json:"nexthop_choice,omitempty"` // default, force-self
-	NexthopSelf      bool     `json:"nexthop_self"`
-	DefaultPrepend   int      `json:"default_prepend,omitempty"`
-	AllowASIn        int      `json:"allow_as_in,omitempty"`
-	RemovePrivateAS  bool     `json:"remove_private_as"`
-	ASOverride       bool     `json:"as_override,omitempty"`
-	IgnoreASPathLen  bool     `json:"ignore_as_path_len,omitempty"`
-	InFilter         string   `json:"in_filter,omitempty"`        // Routing Filter chain for incoming routes
-	OutFilter        string   `json:"out_filter,omitempty"`       // Routing Filter chain for outgoing routes
-	OutputNetwork    string   `json:"output_network,omitempty"`
-	OutputNetworks   []string `json:"output_networks,omitempty"` // Dynamic [+] / [-] output networks
+	RedistRIP                  bool     `json:"redist_rip,omitempty"`
+	RedistVPN                  bool     `json:"redist_vpn,omitempty"`
+	RedistDHCP                 bool     `json:"redist_dhcp,omitempty"`
+	RedistFantasy              bool     `json:"redist_fantasy,omitempty"`
+	RedistModem                bool     `json:"redist_modem,omitempty"`
+	RedistBgpMplsVpn           bool     `json:"redist_bgp_mpls_vpn,omitempty"`
+	RedistSlaac                bool     `json:"redist_slaac,omitempty"`
+	DefaultOriginate           bool     `json:"default_originate"`
+	NetworkBlackhole           bool     `json:"network_blackhole,omitempty"`
+	NoEarlyCut                 bool     `json:"no_early_cut,omitempty"`
+	KeepSentAttrs              bool     `json:"keep_sent_attrs,omitempty"`
+	InputAffinity              string   `json:"input_affinity,omitempty"`
+	OutputAffinity             string   `json:"output_affinity,omitempty"`
+	NexthopChoice              string   `json:"nexthop_choice,omitempty"` // default, force-self
+	NexthopSelf                bool     `json:"nexthop_self"`
+	DefaultPrepend             int      `json:"default_prepend,omitempty"`
+	AllowASIn                  int      `json:"allow_as_in,omitempty"`
+	RemovePrivateAS            bool     `json:"remove_private_as"`
+	ASOverride                 bool     `json:"as_override,omitempty"`
+	IgnoreASPathLen            bool     `json:"ignore_as_path_len,omitempty"`
+	InFilter                   string   `json:"in_filter,omitempty"`        // Routing Filter chain for incoming routes
+	InAcceptNLRI               string   `json:"in_accept_nlri,omitempty"`
+	InAcceptCommunities        string   `json:"in_accept_communities,omitempty"`
+	InAcceptExtCommunities     string   `json:"in_accept_ext_communities,omitempty"`
+	InAcceptLargeCommunities   string   `json:"in_accept_large_communities,omitempty"`
+	InFilterCommunities        string   `json:"in_filter_communities,omitempty"`
+	InFilterExtCommunities     string   `json:"in_filter_ext_communities,omitempty"`
+	InFilterLargeCommunities   string   `json:"in_filter_large_communities,omitempty"`
+	InFilterUnknown            bool     `json:"in_filter_unknown,omitempty"`
+	OutFilter                  string   `json:"out_filter,omitempty"`       // Routing Filter chain for outgoing routes
+	OutSelectionPolicy         string   `json:"out_selection_policy,omitempty"`
+	OutputNetwork              string   `json:"output_network,omitempty"`
+	OutputNetworks             []string `json:"output_networks,omitempty"` // Dynamic [+] / [-] output networks
 	Disabled         bool     `json:"disabled"`
 	Passive          bool     `json:"passive"`
 	// Runtime telemetry
