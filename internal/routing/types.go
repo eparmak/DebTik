@@ -16,6 +16,17 @@ type RouteItem struct {
 	Disabled     bool   `json:"disabled"`      // MikroTik 'X' flag
 	Comment      string `json:"comment,omitempty"`
 
+	// Gateway Health Check & Behind-NAT Internet Prober
+	CheckGateway    string `json:"check_gateway,omitempty"`     // "none", "ping", "internet"
+	CheckTarget     string `json:"check_target,omitempty"`      // Target to probe (e.g. "1.1.1.1", "8.8.8.8")
+	CheckInterval   int    `json:"check_interval,omitempty"`    // Seconds between probes (default 5)
+	CheckThreshold  int    `json:"check_threshold,omitempty"`   // Consecutive failures before failover (default 3)
+	HealthStatus    string `json:"health_status,omitempty"`     // "online", "offline", "checking", "none"
+	HealthRTT       float64 `json:"health_rtt_ms,omitempty"`    // Round trip latency in ms
+	HealthLossPct   float64 `json:"health_loss_pct,omitempty"`  // Packet loss percentage
+	HealthFailCount int    `json:"health_fail_count,omitempty"` // Consecutive failures count
+	HealthLastCheck string `json:"health_last_check,omitempty"` // Formatted timestamp of last probe
+
 	// Old values for modifying existing routes
 	OldDstAddress   string `json:"old_dst_address,omitempty"`
 	OldGateway      string `json:"old_gateway,omitempty"`

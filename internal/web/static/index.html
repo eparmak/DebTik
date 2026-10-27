@@ -2329,6 +2329,7 @@
                     <th class="py-2.5 px-3">Distance</th>
                     <th class="py-2.5 px-3">Table / Mark</th>
                     <th class="py-2.5 px-3">Interface</th>
+                    <th class="py-2.5 px-3">Internet / Gateway Health</th>
                     <th class="py-2.5 px-3">Comment</th>
                     <th class="py-2.5 px-3 text-right font-sans">Actions</th>
                   </tr>
@@ -7995,6 +7996,53 @@
           </div>
         </div>
 
+        <!-- Gateway Health Check & Behind-NAT Internet Prober -->
+        <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <label class="font-bold text-white flex items-center gap-2">
+              <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+              <span>Gateway Health & Behind-NAT Internet Prober</span>
+            </label>
+            <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-mono">Failover Prober</span>
+          </div>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            When your router is behind a local modem/ONT/NAT (e.g. 192.168.1.1), the local link stays UP even if the ISP line drops. Enable Internet Check to continuously probe public targets through this gateway and automatically failover if Internet dies.
+          </p>
+
+          <div class="grid grid-cols-2 gap-3 pt-1">
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">Check Mode</label>
+              <select id="route-modal-check-gw" onchange="toggleRouteCheckModeUI()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-cyan-500">
+                <option value="none">None (Standard static route)</option>
+                <option value="internet" selected>Internet Check (Detects Behind-NAT Outages)</option>
+                <option value="ping">Direct Gateway Ping (Local next-hop only)</option>
+              </select>
+            </div>
+            <div id="route-row-check-target">
+              <div class="flex justify-between items-center mb-1">
+                <label class="block font-semibold text-slate-300">Probe Target IP</label>
+                <div class="flex gap-1 text-[10px] font-mono">
+                  <button type="button" onclick="setRouteCheckTarget('1.1.1.1')" class="px-1.5 py-0.2 bg-slate-800 hover:bg-slate-700 text-cyan-400 rounded border border-slate-700">1.1.1.1</button>
+                  <button type="button" onclick="setRouteCheckTarget('8.8.8.8')" class="px-1.5 py-0.2 bg-slate-800 hover:bg-slate-700 text-emerald-400 rounded border border-slate-700">8.8.8.8</button>
+                  <button type="button" onclick="setRouteCheckTarget('9.9.9.9')" class="px-1.5 py-0.2 bg-slate-800 hover:bg-slate-700 text-purple-400 rounded border border-slate-700">9.9.9.9</button>
+                </div>
+              </div>
+              <input type="text" id="route-modal-check-target" value="1.1.1.1" placeholder="e.g. 1.1.1.1 or 8.8.8.8" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-cyan-500">
+            </div>
+          </div>
+
+          <div id="route-row-check-params" class="grid grid-cols-2 gap-3 pt-1">
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">Check Interval (Seconds)</label>
+              <input type="number" id="route-modal-check-interval" value="5" min="2" max="60" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-cyan-500">
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">Failure Threshold (Drops)</label>
+              <input type="number" id="route-modal-check-threshold" value="3" min="1" max="10" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-cyan-500" title="Consecutive timeouts before withdrawing route for failover">
+            </div>
+          </div>
+        </div>
+
         <div>
           <label class="block font-semibold text-slate-300 mb-1.5">Comment</label>
           <input type="text" id="route-modal-comment" placeholder="e.g. Primary WAN Default Gateway" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
@@ -10765,6 +10813,6 @@
   </div>
 
   <datalist id="fw-addrlist-datalist"></datalist>
-  <script src="app.js?v=14.0"></script>
+  <script src="app.js?v=15.0"></script>
 </body>
 </html>

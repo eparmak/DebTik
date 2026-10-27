@@ -29,6 +29,7 @@ type RoutingManager struct {
 	staticRoutes []RouteItem
 	policyRules  []PolicyRuleItem
 	customTables []RoutingTableItem
+	stopChan     chan struct{}
 }
 
 func NewRoutingManager() *RoutingManager {
@@ -36,11 +37,13 @@ func NewRoutingManager() *RoutingManager {
 		staticRoutes: make([]RouteItem, 0),
 		policyRules:  make([]PolicyRuleItem, 0),
 		customTables: make([]RoutingTableItem, 0),
+		stopChan:     make(chan struct{}),
 	}
 	m.initRTTableFile()
 	m.load()
 	m.syncCustomTablesToSystem()
 	m.applyAll()
+	m.startHealthCheckWorker()
 	return m
 }
 
@@ -211,6 +214,15 @@ func (m *RoutingManager) ListRoutes() []RouteItem {
 				if sr.Distance > 0 && liveRoutes[i].Distance == 0 {
 					liveRoutes[i].Distance = sr.Distance
 				}
+				liveRoutes[i].CheckGateway = sr.CheckGateway
+				liveRoutes[i].CheckTarget = sr.CheckTarget
+				liveRoutes[i].CheckInterval = sr.CheckInterval
+				liveRoutes[i].CheckThreshold = sr.CheckThreshold
+				liveRoutes[i].HealthStatus = sr.HealthStatus
+				liveRoutes[i].HealthRTT = sr.HealthRTT
+				liveRoutes[i].HealthLossPct = sr.HealthLossPct
+				liveRoutes[i].HealthFailCount = sr.HealthFailCount
+				liveRoutes[i].HealthLastCheck = sr.HealthLastCheck
 				found = true
 				break
 			}
@@ -294,7 +306,31 @@ func (m *RoutingManager) SaveRoute(r RouteItem) error {
 		r.ID = fmt.Sprintf("route-%d", time.Now().UnixNano())
 	}
 
+	if r.CheckInterval <= 0 {
+		r.CheckInterval = 5
+	}
+	if r.CheckThreshold <= 0 {
+		r.CheckThreshold = 3
+	}
+	if r.CheckGateway == "internet" && strings.TrimSpace(r.CheckTarget) == "" {
+		r.CheckTarget = "1.1.1.1"
+	}
+	if r.CheckGateway != "" && r.CheckGateway != "none" {
+		if r.HealthStatus == "" {
+			r.HealthStatus = "checking"
+		}
+	} else {
+		r.CheckGateway = "none"
+		r.HealthStatus = "none"
+	}
+
 	if foundIndex >= 0 {
+		if r.HealthStatus == "checking" && m.staticRoutes[foundIndex].HealthStatus != "" && m.staticRoutes[foundIndex].CheckGateway == r.CheckGateway {
+			r.HealthStatus = m.staticRoutes[foundIndex].HealthStatus
+			r.HealthRTT = m.staticRoutes[foundIndex].HealthRTT
+			r.HealthLossPct = m.staticRoutes[foundIndex].HealthLossPct
+			r.HealthLastCheck = m.staticRoutes[foundIndex].HealthLastCheck
+		}
 		m.staticRoutes[foundIndex] = r
 	} else {
 		m.staticRoutes = append(m.staticRoutes, r)
@@ -712,4 +748,14 @@ func (m *RoutingManager) getTableMap() map[int]string {
 	}
 
 	return tableMap
+}
+
+func (m *RoutingManager) Stop() {
+	if m.stopChan != nil {
+		select {
+		case <-m.stopChan:
+		default:
+			close(m.stopChan)
+		}
+	}
 }
