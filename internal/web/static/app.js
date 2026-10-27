@@ -542,10 +542,57 @@ function toggleExpand(parentName) {
   renderInterfacesList();
 }
 
+// VLAN Support Checker: 802.1Q sub-interfaces are only supported on physical ethernet, veth, bridge, bond
+function supportsVLAN(iface) {
+  if (!iface) return false;
+  if (iface.is_vlan) return false;
+
+  const name = (iface.name || '').toLowerCase();
+  const type = (iface.type || '').toLowerCase();
+  const role = (iface.role || '').toLowerCase();
+
+  // Exclude loopback
+  if (name === 'lo' || type === 'loopback' || role === 'loopback') return false;
+
+  // Exclude WireGuard (Layer 3 tunnel, no 802.1Q support)
+  if (type === 'wireguard' || name.startsWith('wg')) return false;
+
+  // Exclude PPP / PPPoE
+  if (type === 'ppp' || name.startsWith('ppp')) return false;
+
+  // Exclude other Layer 3 tunnels and dummy devices
+  if (type === 'dummy' || type === 'gre' || type === 'sit' || type === 'tun' || type === 'tap' ||
+      name.startsWith('gre') || name.startsWith('sit') || name.startsWith('ipsec') || name.startsWith('xfrm') || name.startsWith('dummy')) {
+    return false;
+  }
+
+  // If name already contains a dot, it's already a sub-interface
+  if (name.includes('.')) return false;
+
+  return true;
+}
+
+// Expand / Collapse Handlers
+function toggleExpand(parentName) {
+  const childVlans = (state.vlans || []).filter(v => v.parent_name === parentName || v.name.startsWith(parentName + '.'));
+  if (childVlans.length === 0) {
+    // Cannot expand an interface with no VLANs
+    state.expandedParents.delete(parentName);
+    return;
+  }
+  if (state.expandedParents.has(parentName)) {
+    state.expandedParents.delete(parentName);
+  } else {
+    state.expandedParents.add(parentName);
+  }
+  renderInterfacesList();
+}
+
 function expandAllIfaces(expand) {
   if (expand) {
     (state.interfaces || []).forEach(i => {
-      if (!i.is_vlan) state.expandedParents.add(i.name);
+      const hasVlans = (state.vlans || []).some(v => v.parent_name === i.name || v.name.startsWith(i.name + '.'));
+      if (!i.is_vlan && hasVlans) state.expandedParents.add(i.name);
     });
   } else {
     state.expandedParents.clear();
@@ -555,14 +602,7 @@ function expandAllIfaces(expand) {
 
 // Filter and Render Hierarchical Interfaces List
 function filterIfaces(filter) {
-  state.ifaceFilter = filter;
-  document.querySelectorAll('.filter-btn').forEach(btn => {
-    btn.className = 'filter-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:bg-slate-800 hover:text-white';
-  });
-  const activeBtn = document.getElementById(`filter-${filter}`);
-  if (activeBtn) {
-    activeBtn.className = 'filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-white border border-slate-700';
-  }
+  state.ifaceFilter = filter || 'all';
   renderInterfacesList();
 }
 
@@ -570,7 +610,7 @@ function renderInterfacesList() {
   const tbody = document.getElementById('interfaces-tree-tbody');
   const emptyState = document.getElementById('interfaces-empty-state');
   const summary = document.getElementById('ifaces-list-summary');
-  const query = (document.getElementById('iface-search')?.value || '').toLowerCase();
+  const query = (document.getElementById('iface-search')?.value || '').trim().toLowerCase();
 
   tbody.innerHTML = '';
 
@@ -583,9 +623,17 @@ function renderInterfacesList() {
     const childVlans = allVlans.filter(v => v.parent_name === parent.name || v.name.startsWith(parent.name + '.'));
 
     if (query) {
-      const matchParent = parent.name.toLowerCase().includes(query) || (parent.role || '').toLowerCase().includes(query);
-      const matchVlan = childVlans.some(v => v.name.toLowerCase().includes(query) || String(v.vlan_id).includes(query) || (v.description || '').toLowerCase().includes(query));
-      if (!matchParent && !matchVlan) return false;
+      const matchName = parent.name.toLowerCase().includes(query);
+      const matchIp = (parent.ipv4 || []).some(ip => ip.toLowerCase().includes(query));
+      const matchRole = (parent.role || '').toLowerCase().includes(query);
+      const matchType = (parent.type || '').toLowerCase().includes(query);
+      const matchVlan = childVlans.some(v => 
+        v.name.toLowerCase().includes(query) || 
+        String(v.vlan_id).includes(query) || 
+        (v.ipv4 || []).some(ip => ip.toLowerCase().includes(query)) ||
+        (v.description || '').toLowerCase().includes(query)
+      );
+      if (!matchName && !matchIp && !matchRole && !matchType && !matchVlan) return false;
     }
 
     if (state.ifaceFilter === 'has_vlans') return childVlans.length > 0;
@@ -595,7 +643,7 @@ function renderInterfacesList() {
   });
 
   if (summary) {
-    summary.innerText = `${parentIfaces.length} Physical/Parent Links • ${allVlans.length} Active VLANs`;
+    summary.innerText = `${parentIfaces.length} Interfaces • ${allVlans.length} Active VLANs`;
   }
 
   if (filteredParents.length === 0) {
@@ -607,32 +655,42 @@ function renderInterfacesList() {
   filteredParents.forEach(parent => {
     const isUp = parent.state === 'UP';
     const childVlans = allVlans.filter(v => v.parent_name === parent.name || v.name.startsWith(parent.name + '.'));
-    const isExpanded = state.expandedParents.has(parent.name);
+    const hasVlans = childVlans.length > 0;
+    const isExpanded = hasVlans && state.expandedParents.has(parent.name);
+    const canHaveVlan = supportsVLAN(parent);
 
     const parentRow = document.createElement('tr');
     parentRow.className = `hover:bg-slate-800/50 transition border-b border-slate-800/80 ${isExpanded ? 'bg-slate-900/80' : ''}`;
 
     parentRow.innerHTML = `
       <td class="py-3 px-3 text-center">
-        <button onclick="toggleExpand('${parent.name}')" title="${isExpanded ? 'Collapse VLANs' : 'Expand VLANs'}"
-                class="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-800 text-slate-400 hover:text-white transition">
-          <svg class="w-4 h-4 chevron-icon ${isExpanded ? 'chevron-open text-cyan-400' : 'text-slate-500'}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
-          </svg>
-        </button>
+        ${hasVlans ? `
+          <button onclick="toggleExpand('${parent.name}')" title="${isExpanded ? 'Collapse VLANs' : 'Expand VLANs'}"
+                  class="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-800 text-slate-400 hover:text-white transition">
+            <svg class="w-4 h-4 chevron-icon ${isExpanded ? 'chevron-open text-cyan-400' : 'text-slate-500'}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        ` : `
+          <div class="w-6 h-6 flex items-center justify-center text-slate-700 select-none">
+            <span class="w-1.5 h-1.5 rounded-full bg-slate-800"></span>
+          </div>
+        `}
       </td>
       <td class="py-3 px-4">
         <div class="flex items-center space-x-2.5">
           <div class="w-7 h-7 rounded-lg bg-slate-800 border border-slate-700/80 flex items-center justify-center text-[10px] font-bold text-slate-300">
-            ${parent.type === 'loopback' ? 'LO' : 'NIC'}
+            ${parent.type === 'loopback' ? 'LO' : (parent.type === 'wireguard' ? 'WG' : (parent.type === 'bridge' ? 'BR' : 'NIC'))}
           </div>
           <div>
             <div class="flex items-center gap-2">
-              <span class="font-bold text-white text-sm cursor-pointer hover:text-cyan-400" onclick="toggleExpand('${parent.name}')">${parent.name}</span>
-              ${childVlans.length > 0
-                ? `<span onclick="toggleExpand('${parent.name}')" class="cursor-pointer text-[10px] bg-cyan-950 text-cyan-400 border border-cyan-800/60 px-2 py-0.5 rounded-full font-bold hover:bg-cyan-900 transition">${childVlans.length} VLAN${childVlans.length > 1 ? 's' : ''}</span>`
-                : `<span onclick="toggleExpand('${parent.name}')" class="cursor-pointer text-[10px] bg-slate-800/60 text-slate-500 px-1.5 py-0.5 rounded font-mono hover:text-slate-300">0 VLANs</span>`
-              }
+              ${hasVlans ? `
+                <span class="font-bold text-white text-sm cursor-pointer hover:text-cyan-400" onclick="toggleExpand('${parent.name}')">${parent.name}</span>
+                <span onclick="toggleExpand('${parent.name}')" class="cursor-pointer text-[10px] bg-cyan-950 text-cyan-400 border border-cyan-800/60 px-2 py-0.5 rounded-full font-bold hover:bg-cyan-900 transition">${childVlans.length} VLAN${childVlans.length > 1 ? 's' : ''}</span>
+              ` : `
+                <span class="font-bold text-white text-sm">${parent.name}</span>
+                <span class="text-[10px] bg-slate-800/40 text-slate-500 px-1.5 py-0.5 rounded font-mono select-none">0 VLANs</span>
+              `}
             </div>
             <div class="text-[10px] text-slate-500 font-sans mt-0.5">${parent.type}</div>
           </div>
@@ -683,10 +741,12 @@ function renderInterfacesList() {
           }
           return `<button onclick="openDHCPClientModalForIface('${parent.name}')" title="Add DHCP Client on ${parent.name}" class="text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-amber-400 font-medium px-2 py-1 rounded-lg border border-slate-700 transition">+ DHCP</button>`;
         })()}
-        <button onclick="openVlanModal('${parent.name}')"
-                class="text-xs bg-cyan-950/60 hover:bg-cyan-900 text-cyan-300 font-semibold px-2.5 py-1 rounded-lg border border-cyan-800/70 shadow-sm transition">
-          + Add VLAN
-        </button>
+        ${canHaveVlan ? `
+          <button onclick="openVlanModal('${parent.name}')"
+                  class="text-xs bg-cyan-950/60 hover:bg-cyan-900 text-cyan-300 font-semibold px-2.5 py-1 rounded-lg border border-cyan-800/70 shadow-sm transition">
+            + Add VLAN
+          </button>
+        ` : ''}
         <button onclick="openIfaceModal('${parent.name}')"
                 class="text-xs bg-slate-800 hover:bg-slate-700 text-white font-medium px-2.5 py-1 rounded-lg border border-slate-700 transition">
           Configure
@@ -2253,18 +2313,22 @@ function openVlanModal(defaultParent = '') {
   const select = document.getElementById('vlan-parent');
   select.innerHTML = '';
   const allIfaces = state.interfaces || [];
-  const eligible = allIfaces.filter(i => !i.is_vlan && i.name !== 'lo');
-  if (eligible.length === 0) {
-    allIfaces.forEach(i => eligible.push(i));
-  }
+  const eligible = allIfaces.filter(i => supportsVLAN(i));
 
-  eligible.forEach(i => {
+  if (eligible.length === 0) {
     const opt = document.createElement('option');
-    opt.value = i.name;
-    opt.innerText = `${i.name} (${i.role || 'Interface'} - ${i.state})`;
-    if (i.name === defaultParent) opt.selected = true;
+    opt.value = '';
+    opt.innerText = 'No VLAN-capable interfaces available';
     select.appendChild(opt);
-  });
+  } else {
+    eligible.forEach(i => {
+      const opt = document.createElement('option');
+      opt.value = i.name;
+      opt.innerText = `${i.name} (${i.role || i.type || 'Ethernet'} - ${i.state})`;
+      if (i.name === defaultParent) opt.selected = true;
+      select.appendChild(opt);
+    });
+  }
 
   document.getElementById('vlan-id').value = '';
   document.getElementById('vlan-name').value = '';
@@ -2280,6 +2344,7 @@ function closeVlanModal() {
 
 function autoSuggestVlanName() {
   const parent = document.getElementById('vlan-parent').value;
+  if (!parent) return;
   const id = document.getElementById('vlan-id').value;
   const nameInput = document.getElementById('vlan-name');
   if (parent && id) nameInput.placeholder = `${parent}.${id}`;
@@ -2298,6 +2363,12 @@ async function submitCreateVlan(e) {
   btn.innerText = 'Creating...';
 
   const parent = document.getElementById('vlan-parent').value;
+  if (!parent) {
+    showToast('Error', 'Please select a valid VLAN-capable parent interface', 'error');
+    btn.disabled = false;
+    btn.innerText = 'Create VLAN';
+    return;
+  }
   const id = parseInt(document.getElementById('vlan-id').value, 10);
   const name = document.getElementById('vlan-name').value.trim();
   const ip = document.getElementById('vlan-ip').value.trim();

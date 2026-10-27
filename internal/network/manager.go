@@ -257,6 +257,17 @@ func (m *Manager) CreateVLAN(req CreateVLANRequest) (*InterfaceInfo, error) {
 		return nil, fmt.Errorf("parent interface %q not found: %w", req.ParentName, err)
 	}
 
+	// Validate parent interface supports 802.1Q VLAN sub-interfaces
+	parentType := strings.ToLower(parent.Type())
+	parentName := strings.ToLower(parent.Attrs().Name)
+	if parentType == "wireguard" || strings.HasPrefix(parentName, "wg") ||
+		parentType == "loopback" || parentName == "lo" ||
+		parentType == "ppp" || strings.HasPrefix(parentName, "ppp") ||
+		parentType == "dummy" || parentType == "tun" || parentType == "tap" || parentType == "gre" ||
+		parent.Attrs().Flags&net.FlagLoopback != 0 || parent.Attrs().Flags&net.FlagPointToPoint != 0 {
+		return nil, fmt.Errorf("interface %q does not support 802.1Q VLAN sub-interfaces", req.ParentName)
+	}
+
 	vlanName := req.Name
 	if vlanName == "" {
 		vlanName = fmt.Sprintf("%s.%d", req.ParentName, req.VlanID)
