@@ -20,6 +20,7 @@ type BGPPeer struct {
 	RemoteAddress  string `json:"remote_address"`
 	RemoteAS       uint32 `json:"remote_as"`
 	LocalAddress   string `json:"local_address,omitempty"`
+	LocalAS        uint32 `json:"local_as,omitempty"` // Multi-Instance Local AS (if 0, uses global AS)
 	Multihop       bool   `json:"multihop"`
 	NexthopSelf    bool   `json:"nexthop_self"`
 	Passive        bool   `json:"passive"`

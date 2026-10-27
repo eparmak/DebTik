@@ -7,7 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -15,7 +17,7 @@ import (
 
 const (
 	defaultConfigPath = "/etc/proxmox-router/routing/dynamic.json"
-	frrConfigPath     = "/etc/frr/frr.conf"
+	birdConfigPath    = "/etc/bird/bird.conf"
 )
 
 type Manager struct {
@@ -39,9 +41,9 @@ func NewManager(configPath string) *Manager {
 		_ = m.save()
 	}
 
-	// Apply initial configuration to FRR
-	if err := m.applyFRRConfig(); err != nil {
-		log.Printf("[DynamicRouting] Initial FRR apply warning: %v", err)
+	// Apply initial configuration to BIRD 2
+	if err := m.applyBirdConfig(); err != nil {
+		log.Printf("[DynamicRouting] Initial BIRD apply warning: %v", err)
 	}
 
 	return m
@@ -107,164 +109,72 @@ func (m *Manager) save() error {
 	return os.WriteFile(m.configPath, data, 0644)
 }
 
-// applyFRRConfig generates /etc/frr/frr.conf and reloads FRR daemons
-func (m *Manager) applyFRRConfig() error {
+// sanitizeIdentifier creates a valid BIRD protocol/function identifier: [a-zA-Z][a-zA-Z0-9_]*
+func sanitizeIdentifier(prefix, raw string) string {
+	reg := regexp.MustCompile("[^a-zA-Z0-9_]+")
+	cleaned := reg.ReplaceAllString(raw, "_")
+	cleaned = strings.Trim(cleaned, "_")
+	if cleaned == "" {
+		cleaned = "inst"
+	}
+	res := prefix + "_" + cleaned
+	if len(res) > 32 {
+		res = res[:32]
+	}
+	return res
+}
+
+// applyBirdConfig generates /etc/bird/bird.conf and live reloads BIRD daemon
+func (m *Manager) applyBirdConfig() error {
 	var sb strings.Builder
 
-	sb.WriteString("frr version 10.3\n")
-	sb.WriteString("frr defaults traditional\n")
-	sb.WriteString("hostname WAN-Balancer\n")
-	sb.WriteString("log syslog informational\n")
-	sb.WriteString("service integrated-vtysh-config\n!\n")
-
-	// 1. Interfaces section for OSPF (cost, timers, authentication)
-	interfaceConfigs := make(map[string]bool)
-	if m.config.OSPFInstance.Enabled {
-		for _, iface := range m.config.OSPFInterfaces {
-			if iface.Disabled || iface.Interface == "" || interfaceConfigs[iface.Interface] {
-				continue
-			}
-			interfaceConfigs[iface.Interface] = true
-			sb.WriteString(fmt.Sprintf("interface %s\n", iface.Interface))
-			if iface.Cost > 0 {
-				sb.WriteString(fmt.Sprintf(" ip ospf cost %d\n", iface.Cost))
-			}
-			if iface.Priority > 0 {
-				sb.WriteString(fmt.Sprintf(" ip ospf priority %d\n", iface.Priority))
-			}
-			if iface.HelloInterval > 0 {
-				sb.WriteString(fmt.Sprintf(" ip ospf hello-interval %d\n", iface.HelloInterval))
-			}
-			if iface.DeadInterval > 0 {
-				sb.WriteString(fmt.Sprintf(" ip ospf dead-interval %d\n", iface.DeadInterval))
-			}
-			if iface.AuthType == "md5" && iface.AuthKey != "" {
-				sb.WriteString(" ip ospf authentication message-digest\n")
-				sb.WriteString(fmt.Sprintf(" ip ospf message-digest-key 1 md5 %s\n", iface.AuthKey))
-			} else if iface.AuthType == "simple" && iface.AuthKey != "" {
-				sb.WriteString(" ip ospf authentication\n")
-				sb.WriteString(fmt.Sprintf(" ip ospf authentication-key %s\n", iface.AuthKey))
-			}
-			sb.WriteString("!\n")
-		}
+	routerID := "192.168.131.56"
+	if m.config.BGPInstance.RouterID != "" {
+		routerID = m.config.BGPInstance.RouterID
+	} else if m.config.OSPFInstance.RouterID != "" {
+		routerID = m.config.OSPFInstance.RouterID
 	}
 
-	// 2. BGP Router Section
-	if m.config.BGPInstance.Enabled && m.config.BGPInstance.AS > 0 {
-		inst := m.config.BGPInstance
-		sb.WriteString(fmt.Sprintf("router bgp %d\n", inst.AS))
-		if inst.RouterID != "" {
-			sb.WriteString(fmt.Sprintf(" bgp router-id %s\n", inst.RouterID))
-		}
-		keepalive := 60
-		hold := 180
-		if inst.KeepaliveTime > 0 {
-			keepalive = inst.KeepaliveTime
-		}
-		if inst.HoldTime > 0 {
-			hold = inst.HoldTime
-		}
-		sb.WriteString(fmt.Sprintf(" timers bgp %d %d\n", keepalive, hold))
+	sb.WriteString("# /etc/bird/bird.conf\n")
+	sb.WriteString("# Generated dynamically by Proxmox Router (BIRD 2 Engine)\n\n")
+	sb.WriteString("log syslog all;\n")
+	sb.WriteString(fmt.Sprintf("router id %s;\n\n", routerID))
 
-		// Peers definition
-		for _, peer := range m.config.BGPPeers {
-			if peer.Disabled || peer.RemoteAddress == "" || peer.RemoteAS == 0 {
-				continue
-			}
-			sb.WriteString(fmt.Sprintf(" neighbor %s remote-as %d\n", peer.RemoteAddress, peer.RemoteAS))
-			if peer.Name != "" {
-				sb.WriteString(fmt.Sprintf(" neighbor %s description \"%s\"\n", peer.RemoteAddress, peer.Name))
-			}
-			if peer.Multihop {
-				sb.WriteString(fmt.Sprintf(" neighbor %s ebgp-multihop 255\n", peer.RemoteAddress))
-			}
-			if peer.Passive {
-				sb.WriteString(fmt.Sprintf(" neighbor %s passive\n", peer.RemoteAddress))
-			}
-			if peer.Password != "" {
-				sb.WriteString(fmt.Sprintf(" neighbor %s password %s\n", peer.RemoteAddress, peer.Password))
-			}
-			if peer.LocalAddress != "" {
-				sb.WriteString(fmt.Sprintf(" neighbor %s update-source %s\n", peer.RemoteAddress, peer.LocalAddress))
-			}
-		}
+	// Base system protocols
+	sb.WriteString("protocol device {\n")
+	sb.WriteString("    scan time 10;\n")
+	sb.WriteString("}\n\n")
 
-		// Address Family IPv4 Unicast
-		sb.WriteString(" address-family ipv4 unicast\n")
-		// Advertised Networks
+	sb.WriteString("protocol direct {\n")
+	sb.WriteString("    ipv4;\n")
+	sb.WriteString("}\n\n")
+
+	sb.WriteString("protocol kernel {\n")
+	sb.WriteString("    ipv4 {\n")
+	sb.WriteString("        export all;\n")
+	sb.WriteString("    };\n")
+	sb.WriteString("    learn;\n")
+	sb.WriteString("}\n\n")
+
+	// Static BGP Networks announcements
+	var activeNets []string
+	if m.config.BGPInstance.Enabled {
 		for _, net := range m.config.BGPNetworks {
-			if !net.Disabled && net.Network != "" {
-				sb.WriteString(fmt.Sprintf("  network %s\n", net.Network))
+			if !net.Disabled && strings.TrimSpace(net.Network) != "" {
+				activeNets = append(activeNets, strings.TrimSpace(net.Network))
 			}
 		}
-
-		// Activate peers in IPv4 unicast
-		for _, peer := range m.config.BGPPeers {
-			if peer.Disabled || peer.RemoteAddress == "" || peer.RemoteAS == 0 {
-				continue
-			}
-			sb.WriteString(fmt.Sprintf("  neighbor %s activate\n", peer.RemoteAddress))
-			if peer.NexthopSelf {
-				sb.WriteString(fmt.Sprintf("  neighbor %s next-hop-self\n", peer.RemoteAddress))
-			}
-			if peer.InFilter != "" {
-				sb.WriteString(fmt.Sprintf("  neighbor %s route-map %s in\n", peer.RemoteAddress, peer.InFilter))
-			}
-			if peer.OutFilter != "" {
-				sb.WriteString(fmt.Sprintf("  neighbor %s route-map %s out\n", peer.RemoteAddress, peer.OutFilter))
-			}
+	}
+	if len(activeNets) > 0 {
+		sb.WriteString("protocol static bgp_static_nets {\n")
+		sb.WriteString("    ipv4;\n")
+		for _, n := range activeNets {
+			sb.WriteString(fmt.Sprintf("    route %s blackhole;\n", n))
 		}
-
-		// Redistribute
-		if inst.RedistributeConnected {
-			sb.WriteString("  redistribute connected\n")
-		}
-		if inst.RedistributeStatic {
-			sb.WriteString("  redistribute static\n")
-		}
-		if inst.RedistributeOSPF {
-			sb.WriteString("  redistribute ospf\n")
-		}
-		sb.WriteString(" exit-address-family\n!\n")
+		sb.WriteString("}\n\n")
 	}
 
-	// 3. OSPF Router Section
-	if m.config.OSPFInstance.Enabled {
-		inst := m.config.OSPFInstance
-		sb.WriteString("router ospf\n")
-		if inst.RouterID != "" {
-			sb.WriteString(fmt.Sprintf(" ospf router-id %s\n", inst.RouterID))
-		}
-		if inst.DefaultMetric > 0 {
-			sb.WriteString(fmt.Sprintf(" default-metric %d\n", inst.DefaultMetric))
-		}
-		if inst.RedistributeConnected {
-			sb.WriteString(" redistribute connected\n")
-		}
-		if inst.RedistributeStatic {
-			sb.WriteString(" redistribute static\n")
-		}
-		if inst.RedistributeBGP {
-			sb.WriteString(" redistribute bgp\n")
-		}
-
-		for _, iface := range m.config.OSPFInterfaces {
-			if iface.Disabled || iface.Network == "" {
-				continue
-			}
-			area := iface.Area
-			if area == "" {
-				area = "0.0.0.0"
-			}
-			sb.WriteString(fmt.Sprintf(" network %s area %s\n", iface.Network, area))
-			if iface.Passive && iface.Interface != "" {
-				sb.WriteString(fmt.Sprintf(" passive-interface %s\n", iface.Interface))
-			}
-		}
-		sb.WriteString("!\n")
-	}
-
-	// 4. Routing Filters (Prefix lists, AS-Path ACLs, Community lists, Route Maps)
+	// Routing Filters (/routing filter)
 	chainRules := make(map[string][]RoutingFilterRule)
 	for _, rule := range m.config.RoutingFilters {
 		if rule.Disabled || strings.TrimSpace(rule.Chain) == "" {
@@ -275,103 +185,322 @@ func (m *Manager) applyFRRConfig() error {
 	}
 
 	for chain, rules := range chainRules {
-		// Sort rules by RuleOrder
 		sort.Slice(rules, func(i, j int) bool {
 			return rules[i].RuleOrder < rules[j].RuleOrder
 		})
 
-		safeChain := strings.ReplaceAll(chain, "-", "_")
+		filterName := sanitizeIdentifier("filter", chain)
+		sb.WriteString(fmt.Sprintf("filter %s {\n", filterName))
 
-		for _, rule := range rules {
-			order := rule.RuleOrder
-			if order <= 0 {
-				order = 10
-			}
-			act := "permit"
-			if rule.Action == "discard" || rule.Action == "reject" {
-				act = "deny"
-			}
+		for _, r := range rules {
+			var conditions []string
 
-			// Generate Prefix List if prefix specified
-			pfxName := fmt.Sprintf("pfx_%s_%d", safeChain, order)
-			if rule.Prefix != "" {
-				pfxClause := formatPrefixListClause(rule.Action, rule.Prefix, rule.PrefixLen)
-				sb.WriteString(fmt.Sprintf("ip prefix-list %s seq 5 %s\n", pfxName, pfxClause))
-			}
-
-			// Generate AS-Path ACL if specified
-			asPathName := fmt.Sprintf("asp_%s_%d", safeChain, order)
-			if rule.MatchASPath != "" {
-				sb.WriteString(fmt.Sprintf("bgp as-path access-list %s permit %s\n", asPathName, rule.MatchASPath))
-			}
-
-			// Generate Community List if specified
-			commName := fmt.Sprintf("comm_%s_%d", safeChain, order)
-			if rule.MatchCommunity != "" {
-				sb.WriteString(fmt.Sprintf("bgp community-list standard %s permit %s\n", commName, rule.MatchCommunity))
-			}
-
-			// Generate Route-Map
-			sb.WriteString(fmt.Sprintf("route-map %s %s %d\n", chain, act, order))
-			if rule.Prefix != "" {
-				sb.WriteString(fmt.Sprintf(" match ip address prefix-list %s\n", pfxName))
-			}
-			if rule.MatchASPath != "" {
-				sb.WriteString(fmt.Sprintf(" match as-path %s\n", asPathName))
-			}
-			if rule.MatchCommunity != "" {
-				sb.WriteString(fmt.Sprintf(" match community %s\n", commName))
-			}
-
-			// Set modifications if action is permit/accept or passthrough
-			if act == "permit" {
-				if rule.SetLocalPref > 0 {
-					sb.WriteString(fmt.Sprintf(" set local-preference %d\n", rule.SetLocalPref))
-				}
-				if rule.SetMetric > 0 {
-					sb.WriteString(fmt.Sprintf(" set metric %d\n", rule.SetMetric))
-				}
-				if rule.SetASPrepend > 0 {
-					sb.WriteString(fmt.Sprintf(" set as-path prepend last-as %d\n", rule.SetASPrepend))
-				}
-				if rule.SetCommunity != "" {
-					sb.WriteString(fmt.Sprintf(" set community %s\n", rule.SetCommunity))
-				}
-				if rule.SetNextHop != "" {
-					sb.WriteString(fmt.Sprintf(" set ip next-hop %s\n", rule.SetNextHop))
+			if r.Prefix != "" {
+				pfx := strings.TrimSpace(r.Prefix)
+				pfxLen := strings.TrimSpace(r.PrefixLen)
+				if pfxLen != "" {
+					if strings.Contains(pfxLen, "-") {
+						parts := strings.Split(pfxLen, "-")
+						if len(parts) == 2 {
+							conditions = append(conditions, fmt.Sprintf("net ~ [ %s{%s,%s} ]", pfx, strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])))
+						}
+					} else {
+						conditions = append(conditions, fmt.Sprintf("net ~ [ %s{%s,32} ]", pfx, pfxLen))
+					}
+				} else {
+					conditions = append(conditions, fmt.Sprintf("net ~ [ %s+ ]", pfx))
 				}
 			}
-			sb.WriteString("!\n")
+
+			if r.MatchASPath != "" {
+				conditions = append(conditions, fmt.Sprintf("bgp_path ~ [= %s =]", strings.TrimSpace(r.MatchASPath)))
+			}
+
+			if r.MatchCommunity != "" {
+				comm := strings.TrimSpace(r.MatchCommunity)
+				if strings.Contains(comm, ":") {
+					parts := strings.Split(comm, ":")
+					conditions = append(conditions, fmt.Sprintf("(%s, %s) ~ bgp_community", parts[0], parts[1]))
+				}
+			}
+
+			condStr := "true"
+			if len(conditions) > 0 {
+				condStr = strings.Join(conditions, " && ")
+			}
+
+			sb.WriteString(fmt.Sprintf("    if %s then {\n", condStr))
+			if r.SetLocalPref > 0 {
+				sb.WriteString(fmt.Sprintf("        bgp_local_pref = %d;\n", r.SetLocalPref))
+			}
+			if r.SetMetric > 0 {
+				sb.WriteString(fmt.Sprintf("        bgp_med = %d;\n", r.SetMetric))
+			}
+			if r.SetCommunity != "" {
+				comm := strings.TrimSpace(r.SetCommunity)
+				if strings.Contains(comm, ":") {
+					parts := strings.Split(comm, ":")
+					sb.WriteString(fmt.Sprintf("        bgp_community.add((%s, %s));\n", parts[0], parts[1]))
+				}
+			}
+			if r.SetNextHop != "" {
+				sb.WriteString(fmt.Sprintf("        bgp_next_hop = %s;\n", strings.TrimSpace(r.SetNextHop)))
+			}
+
+			if r.Action == "discard" || r.Action == "reject" {
+				sb.WriteString("        reject;\n")
+			} else {
+				sb.WriteString("        accept;\n")
+			}
+			sb.WriteString("    }\n")
+		}
+
+		sb.WriteString("    accept;\n")
+		sb.WriteString("}\n\n")
+	}
+
+	// BGP Protocols (True Multi-Instance / Multi-AS support!)
+	if m.config.BGPInstance.Enabled {
+		for i, peer := range m.config.BGPPeers {
+			if peer.RemoteAddress == "" || peer.RemoteAS == 0 {
+				continue
+			}
+
+			// Local AS determination: peer.LocalAS if set, otherwise global AS
+			localAS := m.config.BGPInstance.AS
+			if peer.LocalAS > 0 {
+				localAS = peer.LocalAS
+			}
+
+			protoName := sanitizeIdentifier("bgp", fmt.Sprintf("%s_%d", peer.ID, i))
+			sb.WriteString(fmt.Sprintf("protocol bgp %s {\n", protoName))
+			if peer.Name != "" {
+				sb.WriteString(fmt.Sprintf("    description \"%s\";\n", peer.Name))
+			}
+			if peer.Disabled {
+				sb.WriteString("    disabled;\n")
+			}
+
+			if peer.LocalAddress != "" {
+				sb.WriteString(fmt.Sprintf("    local %s as %d;\n", peer.LocalAddress, localAS))
+			} else {
+				sb.WriteString(fmt.Sprintf("    local as %d;\n", localAS))
+			}
+			sb.WriteString(fmt.Sprintf("    neighbor %s as %d;\n", peer.RemoteAddress, peer.RemoteAS))
+
+			if peer.Multihop {
+				sb.WriteString("    multihop;\n")
+			}
+			if peer.Passive {
+				sb.WriteString("    passive;\n")
+			}
+			if peer.Password != "" {
+				sb.WriteString(fmt.Sprintf("    password \"%s\";\n", peer.Password))
+			}
+
+			holdTime := 180
+			if m.config.BGPInstance.HoldTime > 0 {
+				holdTime = m.config.BGPInstance.HoldTime
+			}
+			sb.WriteString(fmt.Sprintf("    hold time %d;\n\n", holdTime))
+
+			// IPv4 Channel
+			sb.WriteString("    ipv4 {\n")
+			if peer.NexthopSelf {
+				sb.WriteString("        next hop self;\n")
+			}
+
+			// Import Filter
+			if peer.InFilter != "" && len(chainRules[peer.InFilter]) > 0 {
+				sb.WriteString(fmt.Sprintf("        import filter %s;\n", sanitizeIdentifier("filter", peer.InFilter)))
+			} else {
+				sb.WriteString("        import all;\n")
+			}
+
+			// Export Filter
+			if peer.OutFilter != "" && len(chainRules[peer.OutFilter]) > 0 {
+				sb.WriteString(fmt.Sprintf("        export filter %s;\n", sanitizeIdentifier("filter", peer.OutFilter)))
+			} else {
+				var exportSources []string
+				if len(activeNets) > 0 {
+					exportSources = append(exportSources, `proto = "bgp_static_nets"`)
+				}
+				exportSources = append(exportSources, `source = RTS_BGP`)
+				if m.config.BGPInstance.RedistributeConnected {
+					exportSources = append(exportSources, `source = RTS_DEVICE`)
+				}
+				if m.config.BGPInstance.RedistributeStatic {
+					exportSources = append(exportSources, `source = RTS_STATIC`)
+				}
+				if m.config.BGPInstance.RedistributeOSPF {
+					exportSources = append(exportSources, `source = RTS_OSPF`)
+				}
+
+				if len(exportSources) > 0 {
+					sb.WriteString(fmt.Sprintf("        export where (%s);\n", strings.Join(exportSources, ") || (")))
+				} else {
+					sb.WriteString("        export none;\n")
+				}
+			}
+
+			sb.WriteString("    };\n")
+			sb.WriteString("}\n\n")
 		}
 	}
 
-	sb.WriteString("end\n")
+	// OSPFv2 Protocol
+	if m.config.OSPFInstance.Enabled {
+		ospfRouterID := routerID
+		if m.config.OSPFInstance.RouterID != "" {
+			ospfRouterID = m.config.OSPFInstance.RouterID
+		}
 
-	// Write frr.conf
-	if err := os.WriteFile(frrConfigPath, []byte(sb.String()), 0640); err != nil {
-		return fmt.Errorf("failed to write %s: %w", frrConfigPath, err)
+		sb.WriteString("protocol ospf v2 ospf_main {\n")
+		sb.WriteString(fmt.Sprintf("    router id %s;\n", ospfRouterID))
+		sb.WriteString("    ipv4 {\n")
+		sb.WriteString("        import all;\n")
+
+		var ospfExports []string
+		ospfExports = append(ospfExports, "RTS_STATIC")
+		if m.config.OSPFInstance.RedistributeConnected {
+			ospfExports = append(ospfExports, "RTS_DEVICE")
+		}
+		if m.config.OSPFInstance.RedistributeBGP {
+			ospfExports = append(ospfExports, "RTS_BGP")
+		}
+
+		if len(ospfExports) > 0 {
+			sb.WriteString(fmt.Sprintf("        export where source ~ [ %s ];\n", strings.Join(ospfExports, ", ")))
+		} else {
+			sb.WriteString("        export none;\n")
+		}
+		sb.WriteString("    };\n\n")
+
+		// Group interfaces by area
+		areaIfaces := make(map[string][]OSPFInterface)
+		for _, iface := range m.config.OSPFInterfaces {
+			if iface.Disabled {
+				continue
+			}
+			area := strings.TrimSpace(iface.Area)
+			if area == "" {
+				area = "0.0.0.0"
+			}
+			areaIfaces[area] = append(areaIfaces[area], iface)
+		}
+
+		// Ensure backbone area always exists
+		if _, ok := areaIfaces["0.0.0.0"]; !ok {
+			areaIfaces["0.0.0.0"] = []OSPFInterface{}
+		}
+
+		areas := m.config.OSPFAreas
+		if len(areas) == 0 {
+			areas = []OSPFArea{
+				{
+					Name:     "backbone",
+					AreaID:   "0.0.0.0",
+					AreaType: "default",
+				},
+			}
+		}
+
+		for _, area := range areas {
+			areaID := strings.TrimSpace(area.AreaID)
+			if areaID == "" {
+				areaID = "0.0.0.0"
+			}
+
+			ifaces := areaIfaces[areaID]
+			sb.WriteString(fmt.Sprintf("    area %s {\n", areaID))
+			if area.AreaType == "stub" {
+				sb.WriteString("        stub;\n")
+			} else if area.AreaType == "nssa" {
+				sb.WriteString("        nssa;\n")
+			}
+
+			for _, iface := range ifaces {
+				target := iface.Interface
+				if target == "" {
+					target = iface.Network
+				}
+				if target == "" {
+					continue
+				}
+
+				sb.WriteString(fmt.Sprintf("        interface \"%s\" {\n", target))
+				if iface.Cost > 0 {
+					sb.WriteString(fmt.Sprintf("            cost %d;\n", iface.Cost))
+				}
+				if iface.Priority > 0 {
+					sb.WriteString(fmt.Sprintf("            priority %d;\n", iface.Priority))
+				}
+				if iface.HelloInterval > 0 {
+					sb.WriteString(fmt.Sprintf("            hello %d;\n", iface.HelloInterval))
+				}
+				if iface.DeadInterval > 0 {
+					sb.WriteString(fmt.Sprintf("            dead %d;\n", iface.DeadInterval))
+				}
+
+				if iface.Passive {
+					sb.WriteString("            stub;\n")
+				} else {
+					sb.WriteString("            type broadcast;\n")
+				}
+
+				if iface.AuthType == "md5" && iface.AuthKey != "" {
+					sb.WriteString("            authentication cryptographic;\n")
+					sb.WriteString(fmt.Sprintf("            password \"%s\";\n", iface.AuthKey))
+				} else if iface.AuthType == "simple" && iface.AuthKey != "" {
+					sb.WriteString("            authentication simple;\n")
+					sb.WriteString(fmt.Sprintf("            password \"%s\";\n", iface.AuthKey))
+				}
+
+				sb.WriteString("        };\n")
+			}
+
+			sb.WriteString("    };\n")
+		}
+
+		sb.WriteString("}\n\n")
 	}
 
-	// Change ownership to frr:frr
-	_ = exec.Command("chown", "frr:frr", frrConfigPath).Run()
+	// Write candidate configuration to temporary file
+	tmpPath := birdConfigPath + ".new"
+	if err := os.WriteFile(tmpPath, []byte(sb.String()), 0644); err != nil {
+		return fmt.Errorf("failed to write %s: %w", tmpPath, err)
+	}
 
-	// Reload FRR using vtysh or systemctl
-	out, err := exec.Command("vtysh", "-f", frrConfigPath).CombinedOutput()
+	// Validate syntax with bird -p
+	out, err := exec.Command("bird", "-p", "-c", tmpPath).CombinedOutput()
 	if err != nil {
-		log.Printf("[DynamicRouting] vtysh -f reload warning: %v, output: %s", err, string(out))
-		// fallback to systemctl reload frr
-		_ = exec.Command("systemctl", "reload", "frr").Run()
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("bird syntax check failed: %s: %w", string(out), err)
+	}
+
+	// Replace active config
+	if err := os.Rename(tmpPath, birdConfigPath); err != nil {
+		return fmt.Errorf("failed to replace %s: %w", birdConfigPath, err)
+	}
+
+	// Ensure BIRD systemd service is active
+	_ = exec.Command("systemctl", "start", "bird").Run()
+
+	// Live reload without packet loss
+	reloadOut, reloadErr := birdcExec("configure")
+	if reloadErr != nil {
+		log.Printf("[DynamicRouting] birdc configure notice: %s", string(reloadOut))
 	}
 
 	return nil
 }
 
-func vtyshExec(cmd string) ([]byte, error) {
-	return exec.Command("vtysh", "-c", cmd).Output()
+func birdcExec(cmd string) ([]byte, error) {
+	return exec.Command("birdc", cmd).CombinedOutput()
 }
 
 // -------------------------------------------------------------
-// BGP API & Operations
+// BGP API & Operations (Multi-Instance BGP)
 // -------------------------------------------------------------
 
 func (m *Manager) GetBGPInstance() BGPInstance {
@@ -379,9 +508,8 @@ func (m *Manager) GetBGPInstance() BGPInstance {
 	defer m.mu.RUnlock()
 
 	inst := m.config.BGPInstance
-	// Check if BGP is currently running in FRR
-	out, err := vtyshExec("show ip bgp summary json")
-	if err == nil && len(out) > 5 && !strings.Contains(string(out), "warning") {
+	out, err := birdcExec("show status")
+	if err == nil && strings.Contains(string(out), "Daemon is up and running") && inst.Enabled {
 		inst.Running = true
 	}
 	return inst
@@ -393,43 +521,87 @@ func (m *Manager) UpdateBGPInstance(inst BGPInstance) error {
 	_ = m.save()
 	m.mu.Unlock()
 
-	return m.applyFRRConfig()
+	return m.applyBirdConfig()
 }
 
 func (m *Manager) ListBGPPeers() []BGPPeer {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	// Make a copy of configured peers
 	peers := make([]BGPPeer, len(m.config.BGPPeers))
 	copy(peers, m.config.BGPPeers)
 
-	// Fetch live peer telemetry from vtysh
-	out, err := vtyshExec("show ip bgp summary json")
+	// Fetch live peer telemetry from birdc
+	out, err := birdcExec("show protocols all")
 	if err == nil {
-		var summary struct {
-			IPv4Unicast struct {
-				Peers map[string]struct {
-					RemoteAs   uint32 `json:"remoteAs"`
-					State      string `json:"state"`
-					PeerUptime string `json:"peerUptime"`
-					PfxRcd     int    `json:"pfxRcd"`
-					PfxSnt     int    `json:"pfxSnt"`
-				} `json:"peers"`
-			} `json:"ipv4Unicast"`
+		type livePeerData struct {
+			State      string
+			RemoteAddr string
+			RemoteAS   uint32
+			LocalAS    uint32
+			PfxRcd     int
+			PfxSnt     int
+			Uptime     string
 		}
-		if err := json.Unmarshal(out, &summary); err == nil && summary.IPv4Unicast.Peers != nil {
-			for i := range peers {
-				if live, ok := summary.IPv4Unicast.Peers[peers[i].RemoteAddress]; ok {
-					peers[i].State = live.State
-					peers[i].Uptime = live.PeerUptime
-					peers[i].PrefixReceived = live.PfxRcd
-					peers[i].PrefixSent = live.PfxSnt
-				} else if peers[i].Disabled {
-					peers[i].State = "Disabled"
-				} else {
-					peers[i].State = "Idle"
+		liveMap := make(map[string]*livePeerData)
+		lines := strings.Split(string(out), "\n")
+
+		var cur *livePeerData
+		for _, line := range lines {
+			trimmed := strings.TrimSpace(line)
+			if strings.Contains(line, " BGP ") {
+				cur = &livePeerData{}
+				fields := strings.Fields(line)
+				if len(fields) >= 5 {
+					cur.Uptime = fields[4]
 				}
+			}
+			if cur == nil {
+				continue
+			}
+			if strings.HasPrefix(trimmed, "BGP state:") {
+				cur.State = strings.TrimSpace(strings.TrimPrefix(trimmed, "BGP state:"))
+			} else if strings.HasPrefix(trimmed, "Neighbor address:") {
+				cur.RemoteAddr = strings.TrimSpace(strings.TrimPrefix(trimmed, "Neighbor address:"))
+				liveMap[cur.RemoteAddr] = cur
+			} else if strings.HasPrefix(trimmed, "Neighbor AS:") {
+				v, _ := strconv.ParseUint(strings.TrimSpace(strings.TrimPrefix(trimmed, "Neighbor AS:")), 10, 32)
+				cur.RemoteAS = uint32(v)
+			} else if strings.HasPrefix(trimmed, "Local AS:") {
+				v, _ := strconv.ParseUint(strings.TrimSpace(strings.TrimPrefix(trimmed, "Local AS:")), 10, 32)
+				cur.LocalAS = uint32(v)
+			} else if strings.HasPrefix(trimmed, "Routes:") {
+				parts := strings.Split(trimmed, ",")
+				for _, p := range parts {
+					p = strings.TrimSpace(p)
+					if strings.Contains(p, "imported") {
+						f := strings.Fields(p)
+						if len(f) >= 2 {
+							cur.PfxRcd, _ = strconv.Atoi(f[len(f)-2])
+						}
+					} else if strings.Contains(p, "exported") {
+						f := strings.Fields(p)
+						if len(f) >= 2 {
+							cur.PfxSnt, _ = strconv.Atoi(f[0])
+						}
+					}
+				}
+			}
+		}
+
+		for i := range peers {
+			if live, ok := liveMap[peers[i].RemoteAddress]; ok {
+				peers[i].State = live.State
+				peers[i].Uptime = live.Uptime
+				peers[i].PrefixReceived = live.PfxRcd
+				peers[i].PrefixSent = live.PfxSnt
+				if peers[i].LocalAS == 0 && live.LocalAS > 0 {
+					peers[i].LocalAS = live.LocalAS
+				}
+			} else if peers[i].Disabled {
+				peers[i].State = "Disabled"
+			} else {
+				peers[i].State = "Idle"
 			}
 		}
 	}
@@ -460,7 +632,7 @@ func (m *Manager) SaveBGPPeer(peer BGPPeer) error {
 	if err := m.save(); err != nil {
 		return err
 	}
-	return m.applyFRRConfig()
+	return m.applyBirdConfig()
 }
 
 func (m *Manager) DeleteBGPPeer(id string) error {
@@ -478,7 +650,7 @@ func (m *Manager) DeleteBGPPeer(id string) error {
 	if err := m.save(); err != nil {
 		return err
 	}
-	return m.applyFRRConfig()
+	return m.applyBirdConfig()
 }
 
 func (m *Manager) SetBGPPeerState(id string, disabled bool) error {
@@ -495,7 +667,7 @@ func (m *Manager) SetBGPPeerState(id string, disabled bool) error {
 	if err := m.save(); err != nil {
 		return err
 	}
-	return m.applyFRRConfig()
+	return m.applyBirdConfig()
 }
 
 func (m *Manager) ListBGPNetworks() []BGPNetwork {
@@ -527,7 +699,7 @@ func (m *Manager) SaveBGPNetwork(net BGPNetwork) error {
 	if err := m.save(); err != nil {
 		return err
 	}
-	return m.applyFRRConfig()
+	return m.applyBirdConfig()
 }
 
 func (m *Manager) DeleteBGPNetwork(id string) error {
@@ -545,47 +717,56 @@ func (m *Manager) DeleteBGPNetwork(id string) error {
 	if err := m.save(); err != nil {
 		return err
 	}
-	return m.applyFRRConfig()
+	return m.applyBirdConfig()
 }
 
 func (m *Manager) GetBGPRoutes() []BGPRoute {
 	var routes []BGPRoute
 
-	out, err := vtyshExec("show ip bgp json")
+	out, err := birdcExec("show route where source = RTS_BGP all")
 	if err != nil {
 		return routes
 	}
 
-	var parsed struct {
-		Routes map[string][]struct {
-			Metric   int    `json:"metric"`
-			Weight   int    `json:"weight"`
-			Path     string `json:"path"`
-			Origin   string `json:"origin"`
-			Nexthops []struct {
-				IP   string `json:"ip"`
-				Used bool   `json:"used"`
-			} `json:"nexthops"`
-		} `json:"routes"`
-	}
+	lines := strings.Split(string(out), "\n")
+	var cur *BGPRoute
 
-	if err := json.Unmarshal(out, &parsed); err == nil && parsed.Routes != nil {
-		for prefix, items := range parsed.Routes {
-			for _, item := range items {
-				nh := ""
-				if len(item.Nexthops) > 0 {
-					nh = item.Nexthops[0].IP
-				}
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "BIRD") || strings.HasPrefix(trimmed, "Table") {
+			continue
+		}
+
+		if !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, " ") {
+			fields := strings.Fields(trimmed)
+			if len(fields) >= 2 {
 				routes = append(routes, BGPRoute{
-					Prefix:  prefix,
-					NextHop: nh,
-					Metric:  item.Metric,
-					Weight:  item.Weight,
-					Path:    item.Path,
-					Origin:  item.Origin,
-					Best:    true,
+					Prefix: fields[0],
+					Best:   strings.Contains(line, "*"),
+					Origin: "IGP",
 				})
+				cur = &routes[len(routes)-1]
 			}
+			continue
+		}
+
+		if cur == nil {
+			continue
+		}
+
+		if strings.HasPrefix(trimmed, "via ") {
+			parts := strings.Fields(trimmed)
+			if len(parts) >= 2 {
+				cur.NextHop = parts[1]
+			}
+		} else if strings.HasPrefix(trimmed, "BGP.as_path:") {
+			cur.Path = strings.TrimSpace(strings.TrimPrefix(trimmed, "BGP.as_path:"))
+		} else if strings.HasPrefix(trimmed, "BGP.origin:") {
+			cur.Origin = strings.TrimSpace(strings.TrimPrefix(trimmed, "BGP.origin:"))
+		} else if strings.HasPrefix(trimmed, "BGP.next_hop:") {
+			cur.NextHop = strings.TrimSpace(strings.TrimPrefix(trimmed, "BGP.next_hop:"))
+		} else if strings.HasPrefix(trimmed, "BGP.med:") {
+			cur.Metric, _ = strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(trimmed, "BGP.med:")))
 		}
 	}
 
@@ -601,8 +782,8 @@ func (m *Manager) GetOSPFInstance() OSPFInstance {
 	defer m.mu.RUnlock()
 
 	inst := m.config.OSPFInstance
-	out, err := vtyshExec("show ip ospf json")
-	if err == nil && len(out) > 5 && !strings.Contains(string(out), "warning") {
+	out, err := birdcExec("show protocols")
+	if err == nil && strings.Contains(string(out), "OSPF") && strings.Contains(string(out), "up") && inst.Enabled {
 		inst.Running = true
 	}
 	return inst
@@ -614,7 +795,7 @@ func (m *Manager) UpdateOSPFInstance(inst OSPFInstance) error {
 	_ = m.save()
 	m.mu.Unlock()
 
-	return m.applyFRRConfig()
+	return m.applyBirdConfig()
 }
 
 func (m *Manager) ListOSPFAreas() []OSPFArea {
@@ -646,7 +827,7 @@ func (m *Manager) SaveOSPFArea(area OSPFArea) error {
 	if err := m.save(); err != nil {
 		return err
 	}
-	return m.applyFRRConfig()
+	return m.applyBirdConfig()
 }
 
 func (m *Manager) DeleteOSPFArea(id string) error {
@@ -664,7 +845,7 @@ func (m *Manager) DeleteOSPFArea(id string) error {
 	if err := m.save(); err != nil {
 		return err
 	}
-	return m.applyFRRConfig()
+	return m.applyBirdConfig()
 }
 
 func (m *Manager) ListOSPFInterfaces() []OSPFInterface {
@@ -708,7 +889,7 @@ func (m *Manager) SaveOSPFInterface(iface OSPFInterface) error {
 	if err := m.save(); err != nil {
 		return err
 	}
-	return m.applyFRRConfig()
+	return m.applyBirdConfig()
 }
 
 func (m *Manager) DeleteOSPFInterface(id string) error {
@@ -726,7 +907,7 @@ func (m *Manager) DeleteOSPFInterface(id string) error {
 	if err := m.save(); err != nil {
 		return err
 	}
-	return m.applyFRRConfig()
+	return m.applyBirdConfig()
 }
 
 func (m *Manager) SetOSPFInterfaceState(id string, disabled bool) error {
@@ -743,39 +924,37 @@ func (m *Manager) SetOSPFInterfaceState(id string, disabled bool) error {
 	if err := m.save(); err != nil {
 		return err
 	}
-	return m.applyFRRConfig()
+	return m.applyBirdConfig()
 }
 
 func (m *Manager) GetOSPFNeighbors() []OSPFNeighbor {
 	var neighbors []OSPFNeighbor
 
-	out, err := vtyshExec("show ip ospf neighbor json")
+	out, err := birdcExec("show ospf neighbors")
 	if err != nil {
 		return neighbors
 	}
 
-	var parsed struct {
-		Neighbors map[string][]struct {
-			NbrState  string `json:"nbrState"`
-			Address   string `json:"address"`
-			IfaceName string `json:"ifaceName"`
-			Area      string `json:"area"`
-			DeadTime  string `json:"deadTime"`
-		} `json:"neighbors"`
-	}
-
-	if err := json.Unmarshal(out, &parsed); err == nil && parsed.Neighbors != nil {
-		for nbrID, entries := range parsed.Neighbors {
-			for _, entry := range entries {
-				neighbors = append(neighbors, OSPFNeighbor{
-					NeighborID: nbrID,
-					Address:    entry.Address,
-					Interface:  entry.IfaceName,
-					Area:       entry.Area,
-					State:      entry.NbrState,
-					DeadTimer:  entry.DeadTime,
-				})
+	lines := strings.Split(string(out), "\n")
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "BIRD") || strings.HasPrefix(trimmed, "Router ID") || strings.HasSuffix(trimmed, ":") {
+			continue
+		}
+		fields := strings.Fields(trimmed)
+		if len(fields) >= 5 {
+			nbr := OSPFNeighbor{
+				NeighborID: fields[0],
+				State:      fields[2],
+				DeadTimer:  fields[3],
+				Interface:  fields[4],
 			}
+			if len(fields) >= 6 {
+				nbr.Address = fields[5]
+			} else {
+				nbr.Address = fields[0]
+			}
+			neighbors = append(neighbors, nbr)
 		}
 	}
 
@@ -785,120 +964,58 @@ func (m *Manager) GetOSPFNeighbors() []OSPFNeighbor {
 func (m *Manager) GetOSPFRoutes() []OSPFRoute {
 	var routes []OSPFRoute
 
-	out, err := vtyshExec("show ip ospf route json")
+	out, err := birdcExec("show route where source = RTS_OSPF all")
 	if err != nil {
 		return routes
 	}
 
-	var parsed map[string]struct {
-		RouteType string `json:"routeType"`
-		Cost      int    `json:"cost"`
-		Area      string `json:"area"`
-		Nexthops  []struct {
-			IP                 string `json:"ip"`
-			DirectlyAttachedTo string `json:"directlyAttachedTo"`
-		} `json:"nexthops"`
-	}
+	lines := strings.Split(string(out), "\n")
+	var cur *OSPFRoute
 
-	if err := json.Unmarshal(out, &parsed); err == nil {
-		for prefix, r := range parsed {
-			nh := ""
-			dev := ""
-			if len(r.Nexthops) > 0 {
-				nh = strings.TrimSpace(r.Nexthops[0].IP)
-				dev = r.Nexthops[0].DirectlyAttachedTo
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "BIRD") || strings.HasPrefix(trimmed, "Table") {
+			continue
+		}
+
+		if !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, " ") {
+			fields := strings.Fields(trimmed)
+			if len(fields) >= 2 {
+				cost := 10
+				if idx := strings.Index(line, "/"); idx != -1 {
+					sub := line[idx+1:]
+					if end := strings.Index(sub, ")"); end != -1 {
+						cost, _ = strconv.Atoi(sub[:end])
+					}
+				}
+				routes = append(routes, OSPFRoute{
+					Prefix:    fields[0],
+					Cost:      cost,
+					RouteType: "Intra-Area",
+				})
+				cur = &routes[len(routes)-1]
 			}
-			routes = append(routes, OSPFRoute{
-				Prefix:    prefix,
-				RouteType: r.RouteType,
-				Cost:      r.Cost,
-				Area:      r.Area,
-				NextHop:   nh,
-				Interface: dev,
-			})
+			continue
+		}
+
+		if cur == nil {
+			continue
+		}
+
+		if strings.HasPrefix(trimmed, "via ") {
+			parts := strings.Fields(trimmed)
+			if len(parts) >= 2 {
+				cur.NextHop = parts[1]
+			}
+			if len(parts) >= 4 && parts[2] == "on" {
+				cur.Interface = parts[3]
+			}
+		} else if strings.HasPrefix(trimmed, "Type:") {
+			cur.RouteType = strings.TrimSpace(strings.TrimPrefix(trimmed, "Type:"))
 		}
 	}
 
 	return routes
-}
-
-// -------------------------------------------------------------
-// Summary Telemetry
-// -------------------------------------------------------------
-
-func (m *Manager) GetSummary() DynamicRoutingSummary {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	summary := DynamicRoutingSummary{
-		BGPEnabled:  m.config.BGPInstance.Enabled,
-		OSPFEnabled: m.config.OSPFInstance.Enabled,
-	}
-
-	// Check BGP status
-	if summary.BGPEnabled {
-		out, err := vtyshExec("show ip bgp summary json")
-		if err == nil && len(out) > 5 && !strings.Contains(string(out), "warning") {
-			summary.BGPRunning = true
-			var bgpParsed struct {
-				IPv4Unicast struct {
-					PeerCount int `json:"peerCount"`
-					Peers     map[string]struct {
-						State string `json:"state"`
-					} `json:"peers"`
-				} `json:"ipv4Unicast"`
-			}
-			if err := json.Unmarshal(out, &bgpParsed); err == nil {
-				summary.BGPPeerCount = len(m.config.BGPPeers)
-				for _, p := range bgpParsed.IPv4Unicast.Peers {
-					if p.State == "Established" {
-						summary.BGPEstablishedCount++
-					}
-				}
-			}
-		}
-	}
-
-	// Check OSPF status
-	if summary.OSPFEnabled {
-		out, err := vtyshExec("show ip ospf json")
-		if err == nil && len(out) > 5 && !strings.Contains(string(out), "warning") {
-			summary.OSPFRunning = true
-		}
-		nbrs := m.GetOSPFNeighbors()
-		summary.OSPFNeighborCount = len(nbrs)
-		for _, n := range nbrs {
-			if strings.HasPrefix(n.State, "Full") {
-				summary.OSPFAdjacentCount++
-			}
-		}
-	}
-
-	summary.RoutingFilterCount = len(m.config.RoutingFilters)
-
-	return summary
-}
-
-func formatPrefixListClause(action, prefix, prefixLen string) string {
-	act := "permit"
-	if action == "discard" || action == "reject" {
-		act = "deny"
-	}
-	clause := fmt.Sprintf("%s %s", act, prefix)
-	prefixLen = strings.TrimSpace(prefixLen)
-	if prefixLen != "" {
-		if strings.Contains(prefixLen, "-") {
-			parts := strings.Split(prefixLen, "-")
-			if len(parts) == 2 {
-				clause += fmt.Sprintf(" ge %s le %s", strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]))
-			}
-		} else if strings.HasPrefix(prefixLen, "ge ") || strings.HasPrefix(prefixLen, "le ") {
-			clause += " " + prefixLen
-		} else {
-			clause += fmt.Sprintf(" ge %s le %s", prefixLen, prefixLen)
-		}
-	}
-	return clause
 }
 
 // -------------------------------------------------------------
@@ -937,7 +1054,7 @@ func (m *Manager) SaveRoutingFilter(rule *RoutingFilterRule) error {
 	_ = m.save()
 	m.mu.Unlock()
 
-	return m.applyFRRConfig()
+	return m.applyBirdConfig()
 }
 
 func (m *Manager) DeleteRoutingFilter(id string) error {
@@ -952,7 +1069,7 @@ func (m *Manager) DeleteRoutingFilter(id string) error {
 	_ = m.save()
 	m.mu.Unlock()
 
-	return m.applyFRRConfig()
+	return m.applyBirdConfig()
 }
 
 func (m *Manager) SetRoutingFilterState(id string, disabled bool) error {
@@ -966,5 +1083,51 @@ func (m *Manager) SetRoutingFilterState(id string, disabled bool) error {
 	_ = m.save()
 	m.mu.Unlock()
 
-	return m.applyFRRConfig()
+	return m.applyBirdConfig()
+}
+
+// -------------------------------------------------------------
+// Summary Telemetry
+// -------------------------------------------------------------
+
+func (m *Manager) GetSummary() DynamicRoutingSummary {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	summary := DynamicRoutingSummary{
+		BGPEnabled:         m.config.BGPInstance.Enabled,
+		OSPFEnabled:        m.config.OSPFInstance.Enabled,
+		BGPPeerCount:       len(m.config.BGPPeers),
+		RoutingFilterCount: len(m.config.RoutingFilters),
+	}
+
+	out, err := birdcExec("show status")
+	birdRunning := err == nil && strings.Contains(string(out), "Daemon is up and running")
+
+	if birdRunning && summary.BGPEnabled {
+		summary.BGPRunning = true
+		peers := m.ListBGPPeers()
+		est := 0
+		for _, p := range peers {
+			if strings.EqualFold(p.State, "Established") || strings.EqualFold(p.State, "Up") {
+				est++
+			}
+		}
+		summary.BGPEstablishedCount = est
+	}
+
+	if birdRunning && summary.OSPFEnabled {
+		summary.OSPFRunning = true
+		nbrs := m.GetOSPFNeighbors()
+		summary.OSPFNeighborCount = len(nbrs)
+		adj := 0
+		for _, n := range nbrs {
+			if strings.Contains(strings.ToLower(n.State), "full") {
+				adj++
+			}
+		}
+		summary.OSPFAdjacentCount = adj
+	}
+
+	return summary
 }

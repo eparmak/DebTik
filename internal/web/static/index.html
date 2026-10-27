@@ -1994,7 +1994,7 @@
                 <h2 class="text-base font-bold text-white">BGP Dynamic Routing</h2>
                 <span id="bgp-live-status-pill" class="text-[10px] px-2 py-0.5 rounded font-mono bg-slate-800 text-slate-400 border border-slate-700">Checking...</span>
               </div>
-              <p class="text-xs text-slate-400">Enterprise FRRouting BGP stack: Autonomous System peering sessions, prefix announcements, and BGP routing table (RIB).</p>
+              <p class="text-xs text-slate-400">High-Performance BIRD 2 BGP Engine: Multi-Instance / Multi-AS peering sessions, programmable route filters, prefix announcements, and BGP routing table (RIB).</p>
             </div>
 
             <div class="flex items-center space-x-2 flex-wrap gap-y-2">
@@ -2161,7 +2161,7 @@
                 <h2 class="text-base font-bold text-white">OSPF Dynamic Routing</h2>
                 <span id="ospf-live-status-pill" class="text-[10px] px-2 py-0.5 rounded font-mono bg-slate-800 text-slate-400 border border-slate-700">Checking...</span>
               </div>
-              <p class="text-xs text-slate-400">Enterprise FRRouting OSPFv2 stack: Link-state interior gateway routing, multi-area topologies, and neighbor adjacencies.</p>
+              <p class="text-xs text-slate-400">High-Performance BIRD 2 OSPFv2 Engine: Link-state interior gateway routing, multi-area topologies, and neighbor adjacencies.</p>
             </div>
 
             <div class="flex items-center space-x-2 flex-wrap gap-y-2">
@@ -6948,7 +6948,7 @@
         <div class="flex items-center justify-between p-3 rounded-xl bg-slate-800/60 border border-slate-700/60">
           <div>
             <div class="font-semibold text-white">Enable BGP Routing</div>
-            <div class="text-[11px] text-slate-400">Run FRRouting bgpd service for dynamic exterior gateway routing</div>
+            <div class="text-[11px] text-slate-400">Run BIRD 2 daemon for dynamic exterior gateway routing & multi-instance AS peering</div>
           </div>
           <input type="checkbox" id="modal-bgp-enabled" class="w-4 h-4 rounded text-purple-600 focus:ring-purple-500 bg-slate-800 border-slate-600">
         </div>
@@ -7026,6 +7026,10 @@
           <div>
             <label class="block font-semibold text-slate-300 mb-1.5">Remote AS *</label>
             <input type="number" id="modal-bgp-peer-remote-as" required min="1" max="4294967295" placeholder="65000" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Local AS (Multi-Instance)</label>
+            <input type="number" id="modal-bgp-peer-local-as" min="1" max="4294967295" placeholder="Optional (uses global AS if blank)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
           </div>
         </div>
 
@@ -7128,7 +7132,7 @@
         <div class="flex items-center justify-between p-3 rounded-xl bg-slate-800/60 border border-slate-700/60">
           <div>
             <div class="font-semibold text-white">Enable OSPF Routing</div>
-            <div class="text-[11px] text-slate-400">Run FRRouting ospfd service for dynamic interior gateway routing</div>
+            <div class="text-[11px] text-slate-400">Run BIRD 2 daemon for dynamic interior gateway routing & link-state topology</div>
           </div>
           <input type="checkbox" id="modal-ospf-enabled" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 bg-slate-800 border-slate-600">
         </div>
