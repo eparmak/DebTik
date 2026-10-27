@@ -99,6 +99,52 @@ type NATRule struct {
 	Disabled       bool   `json:"disabled"`
 	Packets        uint64 `json:"packets"`
 	Bytes          uint64 `json:"bytes"`
+
+	// Extended WebFig / WinBox v4 properties
+	AnyPort          string `json:"any_port,omitempty"`
+	InInterfaceList  string `json:"in_interface_list,omitempty"`
+	OutInterfaceList string `json:"out_interface_list,omitempty"`
+	PacketMark       string `json:"packet_mark,omitempty"`
+	ConnectionMark   string `json:"connection_mark,omitempty"`
+	RoutingMark      string `json:"routing_mark,omitempty"`
+	ConnectionType   string `json:"connection_type,omitempty"`
+
+	// Advanced tab
+	Layer7Protocol    string `json:"layer7_protocol,omitempty"`
+	Content           string `json:"content,omitempty"`
+	ConnectionBytes   string `json:"connection_bytes,omitempty"`
+	ConnectionRate    string `json:"connection_rate,omitempty"`
+	PCC               string `json:"pcc,omitempty"`
+	SrcMACAddress     string `json:"src_mac_address,omitempty"`
+	OutBridgePort     string `json:"out_bridge_port,omitempty"`
+	InBridgePort      string `json:"in_bridge_port,omitempty"`
+	InBridgePortList  string `json:"in_bridge_port_list,omitempty"`
+	OutBridgePortList string `json:"out_bridge_port_list,omitempty"`
+	IPsecPolicy       string `json:"ipsec_policy,omitempty"`
+	IngressPriority   string `json:"ingress_priority,omitempty"`
+	Priority          string `json:"priority,omitempty"`
+	DSCP              string `json:"dscp,omitempty"`
+	TCPMSS            string `json:"tcp_mss,omitempty"`
+	TOS               string `json:"tos,omitempty"`
+	PacketSize        string `json:"packet_size,omitempty"`
+	Random            string `json:"random,omitempty"`
+	ICMPOptions       string `json:"icmp_options,omitempty"`
+	IPv4Options       string `json:"ipv4_options,omitempty"`
+	TTL               string `json:"ttl,omitempty"`
+
+	// Extra tab
+	Time     string `json:"time,omitempty"`
+	Days     string `json:"days,omitempty"`
+	Limit    string `json:"limit,omitempty"`
+	DstLimit string `json:"dst_limit,omitempty"`
+	PSD      string `json:"psd,omitempty"`
+
+	// Action tab extended
+	Log                bool   `json:"log"`
+	LogPrefix          string `json:"log_prefix,omitempty"`
+	JumpTarget         string `json:"jump_target,omitempty"`
+	AddressList        string `json:"address_list,omitempty"`
+	AddressListTimeout string `json:"address_list_timeout,omitempty"`
 }
 
 // MangleRule represents a MikroTik-style /ip firewall mangle rule
