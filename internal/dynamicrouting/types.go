@@ -203,11 +203,12 @@ type OSPFRoute struct {
 	Interface string `json:"interface"`
 }
 
-// RoutingFilterRule represents a route filter rule (/routing filter)
+// RoutingFilterRule represents a route filter rule (/routing filter rule)
 type RoutingFilterRule struct {
 	ID             string `json:"id"`
 	Chain          string `json:"chain"`                   // e.g. "bgp-in", "bgp-out", "isp-in"
 	RuleOrder      int    `json:"rule_order"`              // e.g. 10, 20, 30... Sequence number
+	Rule           string `json:"rule"`                    // RouterOS v7 rule script e.g. "if (dst in 10.0.0.0/8) { set bgp-local-pref 150; accept; }"
 	Action         string `json:"action"`                  // "accept" (permit), "discard" (deny), "reject", "passthrough"
 	Prefix         string `json:"prefix,omitempty"`         // CIDR e.g. "10.0.0.0/8" or "0.0.0.0/0"
 	PrefixLen      string `json:"prefix_len,omitempty"`     // e.g. "24-32", "ge 24 le 32", "24"
@@ -222,6 +223,35 @@ type RoutingFilterRule struct {
 	SetDistance    int    `json:"set_distance,omitempty"`   // Administrative Distance
 	Disabled       bool   `json:"disabled"`
 	Comment        string `json:"comment,omitempty"`
+}
+
+// RoutingFilterSelectRule represents a route selection rule (/routing filter select-rule)
+type RoutingFilterSelectRule struct {
+	ID        string `json:"id"`
+	Chain     string `json:"chain"`
+	RuleOrder int    `json:"rule_order"`
+	Rule      string `json:"rule"`
+	Disabled  bool   `json:"disabled"`
+	Comment   string `json:"comment,omitempty"`
+}
+
+// RoutingFilterCommunityList represents a named community set (/routing filter community-list)
+type RoutingFilterCommunityList struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Communities []string `json:"communities"`
+	Regexp      string   `json:"regexp,omitempty"`
+	Disabled    bool     `json:"disabled"`
+	Comment     string   `json:"comment,omitempty"`
+}
+
+// RoutingFilterASList represents a named AS number list (/routing filter num-list)
+type RoutingFilterASList struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Range    string `json:"range"`
+	Disabled bool   `json:"disabled"`
+	Comment  string `json:"comment,omitempty"`
 }
 
 // DynamicRoutingSummary aggregates status for dashboard & badges
@@ -239,14 +269,17 @@ type DynamicRoutingSummary struct {
 
 // DynamicConfig stores all dynamic routing data on disk
 type DynamicConfig struct {
-	BGPInstance    BGPInstance          `json:"bgp_instance"`
-	BGPPeers       []BGPPeer            `json:"bgp_peers"`
-	BGPNetworks    []BGPNetwork         `json:"bgp_networks"`
-	OSPFInstances  []OSPFInstance       `json:"ospf_instances"`
-	OSPFInstance   OSPFInstance         `json:"ospf_instance"` // Backward compatibility
-	OSPFAreas      []OSPFArea           `json:"ospf_areas"`
-	OSPFAreaRanges []OSPFAreaRange      `json:"ospf_area_ranges"`
-	OSPFInterfaces []OSPFInterface      `json:"ospf_interfaces"`
-	OSPFStaticNbrs []OSPFStaticNeighbor `json:"ospf_static_nbrs"`
-	RoutingFilters []RoutingFilterRule  `json:"routing_filters"`
+	BGPInstance           BGPInstance                  `json:"bgp_instance"`
+	BGPPeers              []BGPPeer                    `json:"bgp_peers"`
+	BGPNetworks           []BGPNetwork                 `json:"bgp_networks"`
+	OSPFInstances         []OSPFInstance               `json:"ospf_instances"`
+	OSPFInstance          OSPFInstance                 `json:"ospf_instance"` // Backward compatibility
+	OSPFAreas             []OSPFArea                   `json:"ospf_areas"`
+	OSPFAreaRanges        []OSPFAreaRange              `json:"ospf_area_ranges"`
+	OSPFInterfaces        []OSPFInterface              `json:"ospf_interfaces"`
+	OSPFStaticNbrs        []OSPFStaticNeighbor         `json:"ospf_static_nbrs"`
+	RoutingFilters        []RoutingFilterRule          `json:"routing_filters"`
+	RoutingSelectRules    []RoutingFilterSelectRule    `json:"routing_select_rules"`
+	RoutingCommunityLists []RoutingFilterCommunityList `json:"routing_community_lists"`
+	RoutingASLists        []RoutingFilterASList        `json:"routing_as_lists"`
 }

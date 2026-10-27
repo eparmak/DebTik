@@ -291,6 +291,26 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /api/routing/filters/{id}", s.handleDeleteRoutingFilter)
 	s.mux.HandleFunc("POST /api/routing/filters/{id}/state", s.handleSetRoutingFilterState)
 
+	s.mux.HandleFunc("GET /api/routing/filters/rules", s.handleListRoutingFilters)
+	s.mux.HandleFunc("POST /api/routing/filters/rules", s.handleSaveRoutingFilter)
+	s.mux.HandleFunc("DELETE /api/routing/filters/rules/{id}", s.handleDeleteRoutingFilter)
+	s.mux.HandleFunc("POST /api/routing/filters/rules/{id}/state", s.handleSetRoutingFilterState)
+
+	s.mux.HandleFunc("GET /api/routing/filters/select-rules", s.handleListSelectRules)
+	s.mux.HandleFunc("POST /api/routing/filters/select-rules", s.handleSaveSelectRule)
+	s.mux.HandleFunc("DELETE /api/routing/filters/select-rules/{id}", s.handleDeleteSelectRule)
+	s.mux.HandleFunc("POST /api/routing/filters/select-rules/{id}/state", s.handleSetSelectRuleState)
+
+	s.mux.HandleFunc("GET /api/routing/filters/community-lists", s.handleListCommunityLists)
+	s.mux.HandleFunc("POST /api/routing/filters/community-lists", s.handleSaveCommunityList)
+	s.mux.HandleFunc("DELETE /api/routing/filters/community-lists/{id}", s.handleDeleteCommunityList)
+	s.mux.HandleFunc("POST /api/routing/filters/community-lists/{id}/state", s.handleSetCommunityListState)
+
+	s.mux.HandleFunc("GET /api/routing/filters/as-lists", s.handleListASLists)
+	s.mux.HandleFunc("POST /api/routing/filters/as-lists", s.handleSaveASList)
+	s.mux.HandleFunc("DELETE /api/routing/filters/as-lists/{id}", s.handleDeleteASList)
+	s.mux.HandleFunc("POST /api/routing/filters/as-lists/{id}/state", s.handleSetASListState)
+
 	// Troubleshooting Tools (/tool ping, traceroute, mtr, dns, port-probe)
 	s.mux.HandleFunc("POST /api/tools/ping", s.handleToolsPing)
 	s.mux.HandleFunc("POST /api/tools/ping/stream", s.handleToolsPingStream)

@@ -94,10 +94,13 @@ func (m *Manager) initDefaults() {
 				AreaType: "default",
 			},
 		},
-		OSPFAreaRanges: []OSPFAreaRange{},
-		OSPFInterfaces: []OSPFInterface{},
-		OSPFStaticNbrs: []OSPFStaticNeighbor{},
-		RoutingFilters: []RoutingFilterRule{},
+		OSPFAreaRanges:        []OSPFAreaRange{},
+		OSPFInterfaces:        []OSPFInterface{},
+		OSPFStaticNbrs:        []OSPFStaticNeighbor{},
+		RoutingFilters:        []RoutingFilterRule{},
+		RoutingSelectRules:    []RoutingFilterSelectRule{},
+		RoutingCommunityLists: []RoutingFilterCommunityList{},
+		RoutingASLists:        []RoutingFilterASList{},
 	}
 }
 
@@ -111,6 +114,16 @@ func (m *Manager) load() error {
 	}
 	if err := json.Unmarshal(data, &m.config); err != nil {
 		return err
+	}
+
+	if m.config.RoutingSelectRules == nil {
+		m.config.RoutingSelectRules = []RoutingFilterSelectRule{}
+	}
+	if m.config.RoutingCommunityLists == nil {
+		m.config.RoutingCommunityLists = []RoutingFilterCommunityList{}
+	}
+	if m.config.RoutingASLists == nil {
+		m.config.RoutingASLists = []RoutingFilterASList{}
 	}
 
 	if len(m.config.OSPFInstances) == 0 {
@@ -165,7 +178,10 @@ func sanitizeIdentifier(prefix, raw string) string {
 	if cleaned == "" {
 		cleaned = "inst"
 	}
-	res := prefix + "_" + cleaned
+	res := cleaned
+	if prefix != "" {
+		res = prefix + "_" + cleaned
+	}
 	if len(res) > 32 {
 		res = res[:32]
 	}
@@ -222,6 +238,35 @@ func (m *Manager) applyBirdConfig() error {
 		sb.WriteString("}\n\n")
 	}
 
+	// Community Lists (/routing filter community-list)
+	for _, cl := range m.config.RoutingCommunityLists {
+		if cl.Disabled || strings.TrimSpace(cl.Name) == "" || len(cl.Communities) == 0 {
+			continue
+		}
+		var items []string
+		for _, c := range cl.Communities {
+			c = strings.TrimSpace(c)
+			if strings.Contains(c, ":") {
+				parts := strings.Split(c, ":")
+				items = append(items, fmt.Sprintf("(%s, %s)", strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])))
+			}
+		}
+		if len(items) > 0 {
+			sb.WriteString(fmt.Sprintf("define comm_%s = [ %s ];\n", sanitizeIdentifier("", cl.Name), strings.Join(items, ", ")))
+		}
+	}
+
+	// AS Lists (/routing filter num-list)
+	for _, al := range m.config.RoutingASLists {
+		if al.Disabled || strings.TrimSpace(al.Name) == "" || strings.TrimSpace(al.Range) == "" {
+			continue
+		}
+		rng := strings.TrimSpace(al.Range)
+		rng = regexp.MustCompile(`(\d+)\s*-\s*(\d+)`).ReplaceAllString(rng, "$1..$2")
+		sb.WriteString(fmt.Sprintf("define aslist_%s = [ %s ];\n", sanitizeIdentifier("", al.Name), rng))
+	}
+	sb.WriteString("\n")
+
 	// Routing Filters (/routing filter)
 	chainRules := make(map[string][]RoutingFilterRule)
 	for _, rule := range m.config.RoutingFilters {
@@ -241,69 +286,20 @@ func (m *Manager) applyBirdConfig() error {
 		sb.WriteString(fmt.Sprintf("filter %s {\n", filterName))
 
 		for _, r := range rules {
-			var conditions []string
-
-			if r.Prefix != "" {
-				pfx := strings.TrimSpace(r.Prefix)
-				pfxLen := strings.TrimSpace(r.PrefixLen)
-				if pfxLen != "" {
-					if strings.Contains(pfxLen, "-") {
-						parts := strings.Split(pfxLen, "-")
-						if len(parts) == 2 {
-							conditions = append(conditions, fmt.Sprintf("net ~ [ %s{%s,%s} ]", pfx, strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])))
-						}
-					} else {
-						conditions = append(conditions, fmt.Sprintf("net ~ [ %s{%s,32} ]", pfx, pfxLen))
+			rendered := translateRos7RuleToBird(&r)
+			if rendered != "" {
+				sb.WriteString(fmt.Sprintf("    # rule %d\n", r.RuleOrder))
+				lines := strings.Split(rendered, "\n")
+				for _, l := range lines {
+					if strings.TrimSpace(l) != "" {
+						sb.WriteString("    " + l + "\n")
 					}
-				} else {
-					conditions = append(conditions, fmt.Sprintf("net ~ [ %s+ ]", pfx))
 				}
 			}
-
-			if r.MatchASPath != "" {
-				conditions = append(conditions, fmt.Sprintf("bgp_path ~ [= %s =]", strings.TrimSpace(r.MatchASPath)))
-			}
-
-			if r.MatchCommunity != "" {
-				comm := strings.TrimSpace(r.MatchCommunity)
-				if strings.Contains(comm, ":") {
-					parts := strings.Split(comm, ":")
-					conditions = append(conditions, fmt.Sprintf("(%s, %s) ~ bgp_community", parts[0], parts[1]))
-				}
-			}
-
-			condStr := "true"
-			if len(conditions) > 0 {
-				condStr = strings.Join(conditions, " && ")
-			}
-
-			sb.WriteString(fmt.Sprintf("    if %s then {\n", condStr))
-			if r.SetLocalPref > 0 {
-				sb.WriteString(fmt.Sprintf("        bgp_local_pref = %d;\n", r.SetLocalPref))
-			}
-			if r.SetMetric > 0 {
-				sb.WriteString(fmt.Sprintf("        bgp_med = %d;\n", r.SetMetric))
-			}
-			if r.SetCommunity != "" {
-				comm := strings.TrimSpace(r.SetCommunity)
-				if strings.Contains(comm, ":") {
-					parts := strings.Split(comm, ":")
-					sb.WriteString(fmt.Sprintf("        bgp_community.add((%s, %s));\n", parts[0], parts[1]))
-				}
-			}
-			if r.SetNextHop != "" {
-				sb.WriteString(fmt.Sprintf("        bgp_next_hop = %s;\n", strings.TrimSpace(r.SetNextHop)))
-			}
-
-			if r.Action == "discard" || r.Action == "reject" {
-				sb.WriteString("        reject;\n")
-			} else {
-				sb.WriteString("        accept;\n")
-			}
-			sb.WriteString("    }\n")
 		}
 
-		sb.WriteString("    accept;\n")
+		// RouterOS v7 default chain policy: reject unmatched routes
+		sb.WriteString("    reject;\n")
 		sb.WriteString("}\n\n")
 	}
 
@@ -1623,6 +1619,394 @@ func (m *Manager) SetRoutingFilterState(id string, disabled bool) error {
 	for i := range m.config.RoutingFilters {
 		if m.config.RoutingFilters[i].ID == id {
 			m.config.RoutingFilters[i].Disabled = disabled
+			break
+		}
+	}
+	_ = m.save()
+	m.mu.Unlock()
+
+	return m.applyBirdConfig()
+}
+
+// translateRos7RuleToBird converts a RouterOS v7 rule script (or fallback fields) to valid BIRD 2 syntax
+func translateRos7RuleToBird(r *RoutingFilterRule) string {
+	script := strings.TrimSpace(r.Rule)
+	if script != "" {
+		s := script
+
+		// 1. Convert dst in A.B.C.D/M{L,H} -> net ~ [ A.B.C.D/M{L,H} ]
+		reDstRange := regexp.MustCompile(`dst\s+in\s+([0-9\.\/]+)\{([0-9]+),([0-9]+)\}`)
+		s = reDstRange.ReplaceAllString(s, "net ~ [ $1{$2,$3} ]")
+
+		// 2. Convert dst in A.B.C.D/M -> net ~ [ A.B.C.D/M+ ]
+		reDstIn := regexp.MustCompile(`dst\s+in\s+([0-9\.\/]+)`)
+		s = reDstIn.ReplaceAllString(s, "net ~ [ $1+ ]")
+
+		// 3. Convert dst == A.B.C.D/M -> net = A.B.C.D/M
+		reDstEq := regexp.MustCompile(`dst\s*==\s*([0-9\.\/]+)`)
+		s = reDstEq.ReplaceAllString(s, "net = $1")
+
+		// 4. Convert dst != A.B.C.D/M -> net != A.B.C.D/M
+		reDstNeq := regexp.MustCompile(`dst\s*!=\s*([0-9\.\/]+)`)
+		s = reDstNeq.ReplaceAllString(s, "net != $1")
+
+		// 5. Convert dst-len -> net.len
+		s = strings.ReplaceAll(s, "dst-len", "net.len")
+
+		// 6. Convert protocol matches
+		s = regexp.MustCompile(`protocol\s+bgp\b`).ReplaceAllString(s, "source = RTS_BGP")
+		s = regexp.MustCompile(`protocol\s+ospf\b`).ReplaceAllString(s, "source = RTS_OSPF")
+		s = regexp.MustCompile(`protocol\s+connected\b`).ReplaceAllString(s, "source = RTS_DEVICE")
+		s = regexp.MustCompile(`protocol\s+static\b`).ReplaceAllString(s, "source = RTS_STATIC")
+		s = regexp.MustCompile(`protocol\s+rip\b`).ReplaceAllString(s, "source = RTS_RIP")
+
+		// 7. Convert bgp-communities includes A:B -> (A, B) ~ bgp_community
+		reCommInc := regexp.MustCompile(`bgp-communities\s+includes\s+([0-9]+):([0-9]+)`)
+		s = reCommInc.ReplaceAllString(s, "($1, $2) ~ bgp_community")
+
+		// 8. Convert bgp-communities (in|equal-list) ListName -> bgp_community ~ comm_ListName
+		reCommList := regexp.MustCompile(`bgp-communities\s+(?:in|equal-list)\s+([A-Za-z0-9_]+)`)
+		s = reCommList.ReplaceAllString(s, "bgp_community ~ comm_$1")
+
+		// 9. Convert bgp-as-path in ListName -> bgp_path.last ~ aslist_ListName
+		reASList := regexp.MustCompile(`bgp-as-path\s+in\s+([A-Za-z0-9_]+)`)
+		s = reASList.ReplaceAllString(s, "bgp_path.last ~ aslist_$1")
+
+		// 10. Convert bgp-as-path "pattern" -> bgp_path ~ [= * pattern * =]
+		reASPattern := regexp.MustCompile(`bgp-as-path\s+"([^"]+)"`)
+		s = reASPattern.ReplaceAllStringFunc(s, func(match string) string {
+			sub := reASPattern.FindStringSubmatch(match)
+			if len(sub) == 2 {
+				pat := strings.Trim(sub[1], "^$")
+				return fmt.Sprintf("bgp_path ~ [= * %s * =]", pat)
+			}
+			return match
+		})
+
+		// 11. Convert actions:
+		reSetLP := regexp.MustCompile(`set\s+bgp-local-pref\s*=?\s*([0-9]+);?`)
+		s = reSetLP.ReplaceAllString(s, "bgp_local_pref = $1;")
+
+		reSetMed := regexp.MustCompile(`set\s+bgp-med\s*=?\s*([0-9]+);?`)
+		s = reSetMed.ReplaceAllString(s, "bgp_med = $1;")
+
+		reSetDist := regexp.MustCompile(`set\s+distance\s*=?\s*([0-9]+);?`)
+		s = reSetDist.ReplaceAllString(s, "preference = $1;")
+
+		reSetGW := regexp.MustCompile(`set\s+gw\s*=?\s*([0-9\.]+);?`)
+		s = reSetGW.ReplaceAllString(s, "gw = $1;")
+
+		reSetPrepend := regexp.MustCompile(`set\s+bgp-path-prepend\s*=?\s*([0-9]+);?`)
+		s = reSetPrepend.ReplaceAllStringFunc(s, func(match string) string {
+			sub := reSetPrepend.FindStringSubmatch(match)
+			if len(sub) == 2 {
+				n, _ := strconv.Atoi(sub[1])
+				if n > 0 && n <= 10 {
+					var b strings.Builder
+					for i := 0; i < n; i++ {
+						b.WriteString("bgp_path.prepend(bgp_path.first); ")
+					}
+					return b.String()
+				} else if n > 10 {
+					return fmt.Sprintf("bgp_path.prepend(%d);", n)
+				}
+			}
+			return match
+		})
+
+		reSetCommAdd := regexp.MustCompile(`set\s+bgp-communities\.add\s+([0-9]+):([0-9]+);?`)
+		s = reSetCommAdd.ReplaceAllString(s, "bgp_community.add(($1, $2));")
+
+		reSetCommDel := regexp.MustCompile(`set\s+bgp-communities\.delete\s+([0-9]+):([0-9]+);?`)
+		s = reSetCommDel.ReplaceAllString(s, "bgp_community.delete(($1, $2));")
+
+		// Ensure semicolons on accept and reject
+		s = regexp.MustCompile(`\baccept(?:\s*;)?`).ReplaceAllString(s, "accept;")
+		s = regexp.MustCompile(`\b(reject|discard)(?:\s*;)?`).ReplaceAllString(s, "reject;")
+
+		// Ensure "then" before opening brace of if statement
+		reIfThen := regexp.MustCompile(`\)\s*\{`)
+		s = reIfThen.ReplaceAllString(s, ") then {")
+		s = strings.ReplaceAll(s, ") then then {", ") then {")
+
+		return s
+	}
+
+	// Fallback for rules configured with structured UI form
+	var conditions []string
+
+	if r.Prefix != "" {
+		pfx := strings.TrimSpace(r.Prefix)
+		pfxLen := strings.TrimSpace(r.PrefixLen)
+		if pfxLen != "" {
+			if strings.Contains(pfxLen, "-") {
+				parts := strings.Split(pfxLen, "-")
+				if len(parts) == 2 {
+					conditions = append(conditions, fmt.Sprintf("net ~ [ %s{%s,%s} ]", pfx, strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])))
+				}
+			} else {
+				conditions = append(conditions, fmt.Sprintf("net ~ [ %s{%s,32} ]", pfx, pfxLen))
+			}
+		} else {
+			conditions = append(conditions, fmt.Sprintf("net ~ [ %s+ ]", pfx))
+		}
+	}
+
+	if r.MatchProtocol != "" && r.MatchProtocol != "any" {
+		switch strings.ToLower(r.MatchProtocol) {
+		case "bgp":
+			conditions = append(conditions, "source = RTS_BGP")
+		case "ospf":
+			conditions = append(conditions, "source = RTS_OSPF")
+		case "connected":
+			conditions = append(conditions, "source = RTS_DEVICE")
+		case "static":
+			conditions = append(conditions, "source = RTS_STATIC")
+		}
+	}
+
+	if r.MatchASPath != "" {
+		conditions = append(conditions, fmt.Sprintf("bgp_path ~ [= * %s * =]", strings.Trim(strings.TrimSpace(r.MatchASPath), "^$")))
+	}
+
+	if r.MatchCommunity != "" {
+		comm := strings.TrimSpace(r.MatchCommunity)
+		if strings.Contains(comm, ":") {
+			parts := strings.Split(comm, ":")
+			conditions = append(conditions, fmt.Sprintf("(%s, %s) ~ bgp_community", parts[0], parts[1]))
+		}
+	}
+
+	condStr := "true"
+	if len(conditions) > 0 {
+		condStr = strings.Join(conditions, " && ")
+	}
+
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("if %s then {\n", condStr))
+	if r.SetLocalPref > 0 {
+		sb.WriteString(fmt.Sprintf("    bgp_local_pref = %d;\n", r.SetLocalPref))
+	}
+	if r.SetMetric > 0 {
+		sb.WriteString(fmt.Sprintf("    bgp_med = %d;\n", r.SetMetric))
+	}
+	if r.SetASPrepend > 0 {
+		for i := 0; i < r.SetASPrepend; i++ {
+			sb.WriteString("    bgp_path.prepend(bgp_path.first);\n")
+		}
+	}
+	if r.SetCommunity != "" {
+		comm := strings.TrimSpace(r.SetCommunity)
+		if strings.Contains(comm, ":") {
+			parts := strings.Split(comm, ":")
+			sb.WriteString(fmt.Sprintf("    bgp_community.add((%s, %s));\n", parts[0], parts[1]))
+		}
+	}
+	if r.SetNextHop != "" {
+		sb.WriteString(fmt.Sprintf("    bgp_next_hop = %s;\n", strings.TrimSpace(r.SetNextHop)))
+	}
+	if r.SetDistance > 0 {
+		sb.WriteString(fmt.Sprintf("    preference = %d;\n", r.SetDistance))
+	}
+
+	if r.Action == "discard" || r.Action == "reject" {
+		sb.WriteString("    reject;\n")
+	} else {
+		sb.WriteString("    accept;\n")
+	}
+	sb.WriteString("}")
+	return sb.String()
+}
+
+// -------------------------------------------------------------
+// Select Rules (/routing filter select-rule)
+// -------------------------------------------------------------
+
+func (m *Manager) ListSelectRules() []RoutingFilterSelectRule {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	res := make([]RoutingFilterSelectRule, len(m.config.RoutingSelectRules))
+	copy(res, m.config.RoutingSelectRules)
+	return res
+}
+
+func (m *Manager) SaveSelectRule(rule *RoutingFilterSelectRule) error {
+	m.mu.Lock()
+	if rule.ID == "" {
+		rule.ID = fmt.Sprintf("sr-%d", time.Now().UnixNano()/1e6)
+	}
+	if rule.RuleOrder <= 0 {
+		rule.RuleOrder = (len(m.config.RoutingSelectRules) + 1) * 10
+	}
+
+	found := false
+	for i, r := range m.config.RoutingSelectRules {
+		if r.ID == rule.ID {
+			m.config.RoutingSelectRules[i] = *rule
+			found = true
+			break
+		}
+	}
+	if !found {
+		m.config.RoutingSelectRules = append(m.config.RoutingSelectRules, *rule)
+	}
+	_ = m.save()
+	m.mu.Unlock()
+
+	return m.applyBirdConfig()
+}
+
+func (m *Manager) DeleteSelectRule(id string) error {
+	m.mu.Lock()
+	newRules := make([]RoutingFilterSelectRule, 0, len(m.config.RoutingSelectRules))
+	for _, r := range m.config.RoutingSelectRules {
+		if r.ID != id {
+			newRules = append(newRules, r)
+		}
+	}
+	m.config.RoutingSelectRules = newRules
+	_ = m.save()
+	m.mu.Unlock()
+
+	return m.applyBirdConfig()
+}
+
+func (m *Manager) SetSelectRuleState(id string, disabled bool) error {
+	m.mu.Lock()
+	for i := range m.config.RoutingSelectRules {
+		if m.config.RoutingSelectRules[i].ID == id {
+			m.config.RoutingSelectRules[i].Disabled = disabled
+			break
+		}
+	}
+	_ = m.save()
+	m.mu.Unlock()
+
+	return m.applyBirdConfig()
+}
+
+// -------------------------------------------------------------
+// Community Lists (/routing filter community-list)
+// -------------------------------------------------------------
+
+func (m *Manager) ListCommunityLists() []RoutingFilterCommunityList {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	res := make([]RoutingFilterCommunityList, len(m.config.RoutingCommunityLists))
+	copy(res, m.config.RoutingCommunityLists)
+	return res
+}
+
+func (m *Manager) SaveCommunityList(cl *RoutingFilterCommunityList) error {
+	m.mu.Lock()
+	if cl.ID == "" {
+		cl.ID = fmt.Sprintf("cl-%d", time.Now().UnixNano()/1e6)
+	}
+
+	found := false
+	for i, r := range m.config.RoutingCommunityLists {
+		if r.ID == cl.ID {
+			m.config.RoutingCommunityLists[i] = *cl
+			found = true
+			break
+		}
+	}
+	if !found {
+		m.config.RoutingCommunityLists = append(m.config.RoutingCommunityLists, *cl)
+	}
+	_ = m.save()
+	m.mu.Unlock()
+
+	return m.applyBirdConfig()
+}
+
+func (m *Manager) DeleteCommunityList(id string) error {
+	m.mu.Lock()
+	newLists := make([]RoutingFilterCommunityList, 0, len(m.config.RoutingCommunityLists))
+	for _, r := range m.config.RoutingCommunityLists {
+		if r.ID != id {
+			newLists = append(newLists, r)
+		}
+	}
+	m.config.RoutingCommunityLists = newLists
+	_ = m.save()
+	m.mu.Unlock()
+
+	return m.applyBirdConfig()
+}
+
+func (m *Manager) SetCommunityListState(id string, disabled bool) error {
+	m.mu.Lock()
+	for i := range m.config.RoutingCommunityLists {
+		if m.config.RoutingCommunityLists[i].ID == id {
+			m.config.RoutingCommunityLists[i].Disabled = disabled
+			break
+		}
+	}
+	_ = m.save()
+	m.mu.Unlock()
+
+	return m.applyBirdConfig()
+}
+
+// -------------------------------------------------------------
+// AS Lists (/routing filter num-list)
+// -------------------------------------------------------------
+
+func (m *Manager) ListASLists() []RoutingFilterASList {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	res := make([]RoutingFilterASList, len(m.config.RoutingASLists))
+	copy(res, m.config.RoutingASLists)
+	return res
+}
+
+func (m *Manager) SaveASList(al *RoutingFilterASList) error {
+	m.mu.Lock()
+	if al.ID == "" {
+		al.ID = fmt.Sprintf("al-%d", time.Now().UnixNano()/1e6)
+	}
+
+	found := false
+	for i, r := range m.config.RoutingASLists {
+		if r.ID == al.ID {
+			m.config.RoutingASLists[i] = *al
+			found = true
+			break
+		}
+	}
+	if !found {
+		m.config.RoutingASLists = append(m.config.RoutingASLists, *al)
+	}
+	_ = m.save()
+	m.mu.Unlock()
+
+	return m.applyBirdConfig()
+}
+
+func (m *Manager) DeleteASList(id string) error {
+	m.mu.Lock()
+	newLists := make([]RoutingFilterASList, 0, len(m.config.RoutingASLists))
+	for _, r := range m.config.RoutingASLists {
+		if r.ID != id {
+			newLists = append(newLists, r)
+		}
+	}
+	m.config.RoutingASLists = newLists
+	_ = m.save()
+	m.mu.Unlock()
+
+	return m.applyBirdConfig()
+}
+
+func (m *Manager) SetASListState(id string, disabled bool) error {
+	m.mu.Lock()
+	for i := range m.config.RoutingASLists {
+		if m.config.RoutingASLists[i].ID == id {
+			m.config.RoutingASLists[i].Disabled = disabled
 			break
 		}
 	}

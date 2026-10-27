@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"proxmox-router/internal/dynamicrouting"
 )
@@ -446,7 +447,7 @@ func (s *Server) handleSaveRoutingFilter(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Chain name is required"})
 		return
 	}
-	if rule.Action == "" {
+	if rule.Action == "" && rule.Rule == "" {
 		rule.Action = "accept"
 	}
 	if err := s.dynRoutingMgr.SaveRoutingFilter(&rule); err != nil {
@@ -483,6 +484,192 @@ func (s *Server) handleSetRoutingFilterState(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if err := s.dynRoutingMgr.SetRoutingFilterState(id, req.Disabled); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "disabled": req.Disabled})
+}
+
+// -------------------------------------------------------------
+// Select Rules Handlers (/routing filter select-rule)
+// -------------------------------------------------------------
+
+func (s *Server) handleListSelectRules(w http.ResponseWriter, r *http.Request) {
+	rules := s.dynRoutingMgr.ListSelectRules()
+	if rules == nil {
+		rules = []dynamicrouting.RoutingFilterSelectRule{}
+	}
+	writeJSON(w, http.StatusOK, rules)
+}
+
+func (s *Server) handleSaveSelectRule(w http.ResponseWriter, r *http.Request) {
+	var rule dynamicrouting.RoutingFilterSelectRule
+	if err := json.NewDecoder(r.Body).Decode(&rule); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	if rule.Chain == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Chain name is required"})
+		return
+	}
+	if err := s.dynRoutingMgr.SaveSelectRule(&rule); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "success", "id": rule.ID})
+}
+
+func (s *Server) handleDeleteSelectRule(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing select rule ID"})
+		return
+	}
+	if err := s.dynRoutingMgr.DeleteSelectRule(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleSetSelectRuleState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing select rule ID"})
+		return
+	}
+	var req struct {
+		Disabled bool `json:"disabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	if err := s.dynRoutingMgr.SetSelectRuleState(id, req.Disabled); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "disabled": req.Disabled})
+}
+
+// -------------------------------------------------------------
+// Community Lists Handlers (/routing filter community-list)
+// -------------------------------------------------------------
+
+func (s *Server) handleListCommunityLists(w http.ResponseWriter, r *http.Request) {
+	lists := s.dynRoutingMgr.ListCommunityLists()
+	if lists == nil {
+		lists = []dynamicrouting.RoutingFilterCommunityList{}
+	}
+	writeJSON(w, http.StatusOK, lists)
+}
+
+func (s *Server) handleSaveCommunityList(w http.ResponseWriter, r *http.Request) {
+	var cl dynamicrouting.RoutingFilterCommunityList
+	if err := json.NewDecoder(r.Body).Decode(&cl); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	if strings.TrimSpace(cl.Name) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "List name is required"})
+		return
+	}
+	if err := s.dynRoutingMgr.SaveCommunityList(&cl); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "success", "id": cl.ID})
+}
+
+func (s *Server) handleDeleteCommunityList(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing community list ID"})
+		return
+	}
+	if err := s.dynRoutingMgr.DeleteCommunityList(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleSetCommunityListState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing community list ID"})
+		return
+	}
+	var req struct {
+		Disabled bool `json:"disabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	if err := s.dynRoutingMgr.SetCommunityListState(id, req.Disabled); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "disabled": req.Disabled})
+}
+
+// -------------------------------------------------------------
+// AS Lists Handlers (/routing filter num-list)
+// -------------------------------------------------------------
+
+func (s *Server) handleListASLists(w http.ResponseWriter, r *http.Request) {
+	lists := s.dynRoutingMgr.ListASLists()
+	if lists == nil {
+		lists = []dynamicrouting.RoutingFilterASList{}
+	}
+	writeJSON(w, http.StatusOK, lists)
+}
+
+func (s *Server) handleSaveASList(w http.ResponseWriter, r *http.Request) {
+	var al dynamicrouting.RoutingFilterASList
+	if err := json.NewDecoder(r.Body).Decode(&al); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	if strings.TrimSpace(al.Name) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "List name is required"})
+		return
+	}
+	if err := s.dynRoutingMgr.SaveASList(&al); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "success", "id": al.ID})
+}
+
+func (s *Server) handleDeleteASList(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing AS list ID"})
+		return
+	}
+	if err := s.dynRoutingMgr.DeleteASList(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleSetASListState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing AS list ID"})
+		return
+	}
+	var req struct {
+		Disabled bool `json:"disabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	if err := s.dynRoutingMgr.SetASListState(id, req.Disabled); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
