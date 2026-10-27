@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -143,6 +144,11 @@ func (m *Manager) ListClients() []*DHCPClient {
 		m.updateStatus(c)
 		res = append(res, c)
 	}
+
+	sort.Slice(res, func(i, j int) bool {
+		return res[i].Interface < res[j].Interface
+	})
+
 	return res
 }
 

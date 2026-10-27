@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -92,6 +93,14 @@ func (m *EoIPManager) List() []*EoIPInstance {
 		m.updateStats(t)
 		list = append(list, t)
 	}
+
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].TunnelID != list[j].TunnelID {
+			return list[i].TunnelID < list[j].TunnelID
+		}
+		return list[i].Name < list[j].Name
+	})
+
 	return list
 }
 

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -223,6 +224,16 @@ func (m *RoutingManager) ListRoutes() []RouteItem {
 			liveRoutes = append(liveRoutes, srCopy)
 		}
 	}
+
+	sort.Slice(liveRoutes, func(i, j int) bool {
+		if liveRoutes[i].RoutingTable != liveRoutes[j].RoutingTable {
+			return liveRoutes[i].RoutingTable < liveRoutes[j].RoutingTable
+		}
+		if liveRoutes[i].DstAddress != liveRoutes[j].DstAddress {
+			return liveRoutes[i].DstAddress < liveRoutes[j].DstAddress
+		}
+		return liveRoutes[i].Gateway < liveRoutes[j].Gateway
+	})
 
 	return liveRoutes
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -105,6 +106,11 @@ func (m *BridgeManager) ListBridges() []*BridgeInstance {
 		m.updateBridgeLiveStats(b)
 		list = append(list, b)
 	}
+
+	sort.Slice(list, func(i, j int) bool {
+		return list[i].Name < list[j].Name
+	})
+
 	return list
 }
 
@@ -396,6 +402,14 @@ func (m *BridgeManager) ListPorts() []*BridgePort {
 		m.updatePortLiveStatus(p)
 		list = append(list, p)
 	}
+
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].Bridge != list[j].Bridge {
+			return list[i].Bridge < list[j].Bridge
+		}
+		return list[i].Interface < list[j].Interface
+	})
+
 	return list
 }
 
@@ -559,6 +573,14 @@ func (m *BridgeManager) ListVLANs() []*BridgeVLAN {
 		v.CurrentUntagged = v.Untagged
 		list = append(list, v)
 	}
+
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].Bridge != list[j].Bridge {
+			return list[i].Bridge < list[j].Bridge
+		}
+		return list[i].VlanIDs < list[j].VlanIDs
+	})
+
 	return list
 }
 

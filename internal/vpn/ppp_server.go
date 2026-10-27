@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -244,6 +245,9 @@ func (m *PPPServerManager) ListProfiles() []*PPPProfile {
 	for _, p := range m.profiles {
 		list = append(list, p)
 	}
+	sort.Slice(list, func(i, j int) bool {
+		return list[i].Name < list[j].Name
+	})
 	return list
 }
 
@@ -303,6 +307,9 @@ func (m *PPPServerManager) ListSecrets() []*PPPSecret {
 	for _, s := range m.secrets {
 		list = append(list, s)
 	}
+	sort.Slice(list, func(i, j int) bool {
+		return list[i].Name < list[j].Name
+	})
 	return list
 }
 
@@ -869,6 +876,10 @@ func (m *PPPServerManager) ListActiveSessions() []ActivePPPSession {
 		m.populateIfaceTraffic(iface.Name, &sess)
 		list = append(list, sess)
 	}
+
+	sort.Slice(list, func(i, j int) bool {
+		return list[i].Interface < list[j].Interface
+	})
 
 	return list
 }
