@@ -53,7 +53,7 @@ func (s *Server) handleSaveBGPPeer(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "remote_address and remote_as are required"})
 		return
 	}
-	if err := s.dynRoutingMgr.SaveBGPPeer(peer); err != nil {
+	if err := s.dynRoutingMgr.SaveBGPPeer(&peer); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}

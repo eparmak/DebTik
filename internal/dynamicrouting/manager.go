@@ -273,6 +273,30 @@ func (m *Manager) applyBirdConfig() error {
 			}
 
 			protoName := sanitizeIdentifier("bgp", fmt.Sprintf("%s_%d", peer.ID, i))
+
+			// Per-peer Output Networks (RouterOS v7 output.network)
+			var peerNets []string
+			for _, on := range peer.OutputNetworks {
+				on = strings.TrimSpace(on)
+				if on != "" {
+					peerNets = append(peerNets, on)
+				}
+			}
+			if peer.DefaultOriginate {
+				peerNets = append(peerNets, "0.0.0.0/0")
+			}
+
+			peerNetsProto := ""
+			if len(peerNets) > 0 {
+				peerNetsProto = fmt.Sprintf("bgp_nets_%s", protoName)
+				sb.WriteString(fmt.Sprintf("protocol static %s {\n", peerNetsProto))
+				sb.WriteString("    ipv4;\n")
+				for _, pn := range peerNets {
+					sb.WriteString(fmt.Sprintf("    route %s blackhole;\n", pn))
+				}
+				sb.WriteString("}\n\n")
+			}
+
 			sb.WriteString(fmt.Sprintf("protocol bgp %s {\n", protoName))
 			if peer.Name != "" {
 				sb.WriteString(fmt.Sprintf("    description \"%s\";\n", peer.Name))
@@ -282,16 +306,29 @@ func (m *Manager) applyBirdConfig() error {
 			}
 
 			if peer.LocalAddress != "" {
-				sb.WriteString(fmt.Sprintf("    local %s as %d;\n", peer.LocalAddress, localAS))
+				if peer.LocalPort > 0 {
+					sb.WriteString(fmt.Sprintf("    local %s port %d as %d;\n", peer.LocalAddress, peer.LocalPort, localAS))
+				} else {
+					sb.WriteString(fmt.Sprintf("    local %s as %d;\n", peer.LocalAddress, localAS))
+				}
 			} else {
-				sb.WriteString(fmt.Sprintf("    local as %d;\n", localAS))
+				if peer.LocalPort > 0 {
+					sb.WriteString(fmt.Sprintf("    local port %d as %d;\n", peer.LocalPort, localAS))
+				} else {
+					sb.WriteString(fmt.Sprintf("    local as %d;\n", localAS))
+				}
 			}
-			sb.WriteString(fmt.Sprintf("    neighbor %s as %d;\n", peer.RemoteAddress, peer.RemoteAS))
+
+			if peer.RemotePort > 0 {
+				sb.WriteString(fmt.Sprintf("    neighbor %s port %d as %d;\n", peer.RemoteAddress, peer.RemotePort, peer.RemoteAS))
+			} else {
+				sb.WriteString(fmt.Sprintf("    neighbor %s as %d;\n", peer.RemoteAddress, peer.RemoteAS))
+			}
 
 			if peer.Multihop {
 				sb.WriteString("    multihop;\n")
 			}
-			if peer.Passive {
+			if peer.Passive || (!peer.Connect && peer.Listen) {
 				sb.WriteString("    passive;\n")
 			}
 			if peer.Password != "" {
@@ -299,14 +336,19 @@ func (m *Manager) applyBirdConfig() error {
 			}
 
 			holdTime := 180
-			if m.config.BGPInstance.HoldTime > 0 {
+			if peer.HoldTime > 0 {
+				holdTime = peer.HoldTime
+			} else if m.config.BGPInstance.HoldTime > 0 {
 				holdTime = m.config.BGPInstance.HoldTime
 			}
-			sb.WriteString(fmt.Sprintf("    hold time %d;\n\n", holdTime))
+			sb.WriteString(fmt.Sprintf("    hold time %d;\n", holdTime))
+			if peer.KeepaliveTime > 0 {
+				sb.WriteString(fmt.Sprintf("    keepalive time %d;\n", peer.KeepaliveTime))
+			}
 
 			// IPv4 Channel
 			sb.WriteString("    ipv4 {\n")
-			if peer.NexthopSelf {
+			if peer.NexthopSelf || peer.NexthopChoice == "force-self" {
 				sb.WriteString("        next hop self;\n")
 			}
 
@@ -322,17 +364,20 @@ func (m *Manager) applyBirdConfig() error {
 				sb.WriteString(fmt.Sprintf("        export filter %s;\n", sanitizeIdentifier("filter", peer.OutFilter)))
 			} else {
 				var exportSources []string
+				if peerNetsProto != "" {
+					exportSources = append(exportSources, fmt.Sprintf(`proto = "%s"`, peerNetsProto))
+				}
 				if len(activeNets) > 0 {
 					exportSources = append(exportSources, `proto = "bgp_static_nets"`)
 				}
 				exportSources = append(exportSources, `source = RTS_BGP`)
-				if m.config.BGPInstance.RedistributeConnected {
+				if peer.RedistConnected || m.config.BGPInstance.RedistributeConnected {
 					exportSources = append(exportSources, `source = RTS_DEVICE`)
 				}
-				if m.config.BGPInstance.RedistributeStatic {
+				if peer.RedistStatic || m.config.BGPInstance.RedistributeStatic {
 					exportSources = append(exportSources, `source = RTS_STATIC`)
 				}
-				if m.config.BGPInstance.RedistributeOSPF {
+				if peer.RedistOSPF || m.config.BGPInstance.RedistributeOSPF {
 					exportSources = append(exportSources, `source = RTS_OSPF`)
 				}
 
@@ -609,7 +654,7 @@ func (m *Manager) ListBGPPeers() []BGPPeer {
 	return peers
 }
 
-func (m *Manager) SaveBGPPeer(peer BGPPeer) error {
+func (m *Manager) SaveBGPPeer(peer *BGPPeer) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -620,13 +665,13 @@ func (m *Manager) SaveBGPPeer(peer BGPPeer) error {
 	found := false
 	for i, p := range m.config.BGPPeers {
 		if p.ID == peer.ID {
-			m.config.BGPPeers[i] = peer
+			m.config.BGPPeers[i] = *peer
 			found = true
 			break
 		}
 	}
 	if !found {
-		m.config.BGPPeers = append(m.config.BGPPeers, peer)
+		m.config.BGPPeers = append(m.config.BGPPeers, *peer)
 	}
 
 	if err := m.save(); err != nil {

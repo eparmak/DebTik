@@ -15,20 +15,41 @@ type BGPInstance struct {
 
 // BGPPeer represents a BGP peer connection (/routing bgp connection / peer)
 type BGPPeer struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	RemoteAddress  string `json:"remote_address"`
-	RemoteAS       uint32 `json:"remote_as"`
-	LocalAddress   string `json:"local_address,omitempty"`
-	LocalAS        uint32 `json:"local_as,omitempty"` // Multi-Instance Local AS (if 0, uses global AS)
-	Multihop       bool   `json:"multihop"`
-	NexthopSelf    bool   `json:"nexthop_self"`
-	Passive        bool   `json:"passive"`
-	Password       string `json:"password,omitempty"`
-	Disabled       bool   `json:"disabled"`
-	Comment        string `json:"comment,omitempty"`
-	InFilter       string `json:"in_filter,omitempty"`  // Routing Filter chain for incoming routes
-	OutFilter      string `json:"out_filter,omitempty"` // Routing Filter chain for outgoing routes
+	ID               string   `json:"id"`
+	Name             string   `json:"name"`
+	Enabled          bool     `json:"enabled"`
+	Comment          string   `json:"comment,omitempty"`
+	LocalAS          uint32   `json:"local_as,omitempty"` // Multi-Instance Local AS (if 0, uses global AS)
+	RouterID         string   `json:"router_id,omitempty"`
+	AFI              string   `json:"afi,omitempty"` // "ip", "ipv6"
+	RemoteAddress    string   `json:"remote_address"`
+	RemotePort       int      `json:"remote_port,omitempty"`
+	RemoteAS         uint32   `json:"remote_as"`
+	LocalAddress     string   `json:"local_address,omitempty"`
+	LocalPort        int      `json:"local_port,omitempty"`
+	LocalRole        string   `json:"local_role,omitempty"` // ebgp, ibgp
+	Password         string   `json:"password,omitempty"`   // TCP MD5 Key
+	Multihop         bool     `json:"multihop"`
+	Connect          bool     `json:"connect"`
+	Listen           bool     `json:"listen"`
+	HoldTime         int      `json:"hold_time,omitempty"`
+	KeepaliveTime    int      `json:"keepalive_time,omitempty"`
+	RoutingTable     string   `json:"routing_table,omitempty"`
+	RedistConnected  bool     `json:"redist_connected"`
+	RedistStatic     bool     `json:"redist_static"`
+	RedistOSPF       bool     `json:"redist_ospf"`
+	RedistBGP        bool     `json:"redist_bgp"`
+	DefaultOriginate bool     `json:"default_originate"`
+	NexthopChoice    string   `json:"nexthop_choice,omitempty"` // default, force-self
+	NexthopSelf      bool     `json:"nexthop_self"`
+	DefaultPrepend   int      `json:"default_prepend,omitempty"`
+	AllowASIn        int      `json:"allow_as_in,omitempty"`
+	RemovePrivateAS  bool     `json:"remove_private_as"`
+	InFilter         string   `json:"in_filter,omitempty"`        // Routing Filter chain for incoming routes
+	OutFilter        string   `json:"out_filter,omitempty"`       // Routing Filter chain for outgoing routes
+	OutputNetworks   []string `json:"output_networks,omitempty"` // Dynamic [+] / [-] output networks
+	Disabled         bool     `json:"disabled"`
+	Passive          bool     `json:"passive"`
 	// Runtime telemetry
 	State          string `json:"state,omitempty"` // Established, Active, Connect, Idle
 	Uptime         string `json:"uptime,omitempty"`
