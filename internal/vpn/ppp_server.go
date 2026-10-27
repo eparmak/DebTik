@@ -247,6 +247,12 @@ func (m *PPPServerManager) ListProfiles() []*PPPProfile {
 	return list
 }
 
+func (m *PPPServerManager) GetProfile(name string) *PPPProfile {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.profiles[name]
+}
+
 func (m *PPPServerManager) SaveProfile(p *PPPProfile) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

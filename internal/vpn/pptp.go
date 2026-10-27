@@ -21,6 +21,7 @@ const (
 type PPTPManager struct {
 	mu        sync.Mutex
 	instances []PPTPInstance
+	pppServer *PPPServerManager
 }
 
 func NewPPTPManager() *PPTPManager {
@@ -29,6 +30,10 @@ func NewPPTPManager() *PPTPManager {
 	}
 	m.load()
 	return m
+}
+
+func (m *PPTPManager) SetPPPServer(ps *PPPServerManager) {
+	m.pppServer = ps
 }
 
 func (m *PPTPManager) load() {
@@ -176,16 +181,50 @@ func (m *PPTPManager) generatePeerConfig(inst PPTPInstance) error {
 	if prof == "" {
 		prof = "default-encryption"
 	}
+	var profObj *PPPProfile
+	if m.pppServer != nil {
+		profObj = m.pppServer.GetProfile(prof)
+	}
 
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("# MikroTik-Style PPTP Client: %s (Profile: %s)\n", inst.Name, prof))
 	sb.WriteString(fmt.Sprintf("pty \"pptp %s --nolaunchpppd\"\n", inst.ConnectTo))
 	sb.WriteString(fmt.Sprintf("name %q\n", inst.Username))
 	sb.WriteString("remotename PPTP\n")
-	if strings.EqualFold(prof, "default") && !inst.RequireMPPE {
-		sb.WriteString("nomppe\n")
+
+	if profObj != nil {
+		switch strings.ToLower(profObj.UseEncryption) {
+		case "no":
+			sb.WriteString("nomppe\n")
+		case "yes":
+			sb.WriteString("mppe-128\n")
+		default:
+			sb.WriteString("require-mppe-128\n")
+		}
+		if profObj.DNSServers != "" {
+			for _, dns := range strings.Split(profObj.DNSServers, ",") {
+				dns = strings.TrimSpace(dns)
+				if dns != "" {
+					sb.WriteString(fmt.Sprintf("ms-dns %s\n", dns))
+				}
+			}
+		}
+		if profObj.LocalAddress != "" && profObj.RemoteAddress != "" {
+			local := strings.TrimSpace(profObj.LocalAddress)
+			remote := strings.TrimSpace(profObj.RemoteAddress)
+			if strings.Contains(remote, "-") {
+				remote = strings.TrimSpace(strings.Split(remote, "-")[0])
+			}
+			if local != "" && remote != "" {
+				sb.WriteString(fmt.Sprintf("%s:%s\n", local, remote))
+			}
+		}
 	} else {
-		sb.WriteString("require-mppe-128\n")
+		if strings.EqualFold(prof, "default") && !inst.RequireMPPE {
+			sb.WriteString("nomppe\n")
+		} else {
+			sb.WriteString("require-mppe-128\n")
+		}
 	}
 	if inst.DefaultRoute {
 		sb.WriteString("defaultroute\n")

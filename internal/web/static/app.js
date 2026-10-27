@@ -2326,7 +2326,10 @@ async function loadL2TP(populateInputs = true) {
   }
 }
 
-function openAddL2TPModal() {
+async function openAddL2TPModal() {
+  if (!state.pppProfiles || state.pppProfiles.length === 0) {
+    await fetchPPPProfilesList();
+  }
   document.getElementById('l2tp-modal-title').innerText = 'Add L2TP Client Interface';
   document.getElementById('l2tp-modal-name').value = `l2tp-out${(state.l2tpList || []).length + 1}`;
   document.getElementById('l2tp-modal-name').readOnly = false;
@@ -2342,7 +2345,10 @@ function openAddL2TPModal() {
   document.getElementById('l2tp-modal').classList.remove('hidden');
 }
 
-function openEditL2TPModal(name) {
+async function openEditL2TPModal(name) {
+  if (!state.pppProfiles || state.pppProfiles.length === 0) {
+    await fetchPPPProfilesList();
+  }
   const inst = (state.l2tpList || []).find(i => i.name === name);
   if (!inst) return;
 
@@ -2515,7 +2521,10 @@ async function loadPPTP(populateInputs = true) {
   }
 }
 
-function openAddPPTPModal() {
+async function openAddPPTPModal() {
+  if (!state.pppProfiles || state.pppProfiles.length === 0) {
+    await fetchPPPProfilesList();
+  }
   document.getElementById('pptp-modal-title').innerText = 'Add PPTP Client Interface';
   document.getElementById('pptp-modal-name').value = `pptp-out${(state.pptpList || []).length + 1}`;
   document.getElementById('pptp-modal-name').readOnly = false;
@@ -2531,7 +2540,10 @@ function openAddPPTPModal() {
   document.getElementById('pptp-modal').classList.remove('hidden');
 }
 
-function openEditPPTPModal(name) {
+async function openEditPPTPModal(name) {
+  if (!state.pppProfiles || state.pppProfiles.length === 0) {
+    await fetchPPPProfilesList();
+  }
   const inst = (state.pptpList || []).find(i => i.name === name);
   if (!inst) return;
 

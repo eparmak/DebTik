@@ -11,14 +11,20 @@ type Manager struct {
 }
 
 func NewManager() *Manager {
+	pppServer := NewPPPServerManager()
+	l2tpMgr := NewL2TPManager()
+	l2tpMgr.SetPPPServer(pppServer)
+	pptpMgr := NewPPTPManager()
+	pptpMgr.SetPPPServer(pppServer)
+
 	return &Manager{
 		PPPoE:     NewPPPoEManager(),
 		WireGuard: NewWireGuardManager(),
-		PPTP:      NewPPTPManager(),
-		L2TP:      NewL2TPManager(),
+		PPTP:      pptpMgr,
+		L2TP:      l2tpMgr,
 		IPSec:     NewIPSecManager(),
 		EoIP:      NewEoIPManager(),
-		PPPServer: NewPPPServerManager(),
+		PPPServer: pppServer,
 	}
 }
 
