@@ -87,6 +87,9 @@ func (m *PPPoEManager) Save(inst PPPoEInstance) error {
 	if inst.MTU <= 0 {
 		inst.MTU = 1492
 	}
+	if inst.Profile == "" {
+		inst.Profile = "default"
+	}
 
 	found := false
 	for i, existing := range m.instances {

@@ -73,6 +73,9 @@ func (m *L2TPManager) Save(inst L2TPInstance) error {
 	if inst.ConnectTo == "" {
 		return fmt.Errorf("server address (connect-to) is required")
 	}
+	if inst.Profile == "" {
+		inst.Profile = "default-encryption"
+	}
 
 	found := false
 	for i, existing := range m.instances {
@@ -161,6 +164,10 @@ func (m *L2TPManager) regenerateXl2tpdConf() error {
 	sb.WriteString("port = 1701\n\n")
 
 	for _, inst := range m.instances {
+		prof := inst.Profile
+		if prof == "" {
+			prof = "default-encryption"
+		}
 		optFile := fmt.Sprintf("/etc/ppp/options.l2tpd.%s", inst.Name)
 		sb.WriteString(fmt.Sprintf("[lac %s]\n", inst.Name))
 		sb.WriteString(fmt.Sprintf("lns = %s\n", inst.ConnectTo))
@@ -171,12 +178,18 @@ func (m *L2TPManager) regenerateXl2tpdConf() error {
 
 		// Create individual options file
 		var optSb strings.Builder
+		optSb.WriteString(fmt.Sprintf("# L2TP Client: %s (Profile: %s)\n", inst.Name, prof))
 		optSb.WriteString(fmt.Sprintf("name %q\n", inst.Username))
 		optSb.WriteString(fmt.Sprintf("password %q\n", inst.Password))
 		optSb.WriteString("ipcp-accept-local\n")
 		optSb.WriteString("ipcp-accept-remote\n")
 		optSb.WriteString("refuse-eap\n")
 		optSb.WriteString("require-mschap-v2\n")
+		if strings.EqualFold(prof, "default") {
+			optSb.WriteString("nomppe\n")
+		} else {
+			optSb.WriteString("require-mppe-128\n")
+		}
 		optSb.WriteString("noccp\n")
 		optSb.WriteString("noauth\n")
 		optSb.WriteString("mtu 1410\n")

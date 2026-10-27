@@ -29,6 +29,7 @@ type PPPoEInstance struct {
 	Interface     string    `json:"interface"`      // Physical or VLAN interface, e.g. "eth0", "eth0.100"
 	Username      string    `json:"username"`
 	Password      string    `json:"password"`
+	Profile       string    `json:"profile,omitempty"` // PPP Profile from /ppp profile (default "default")
 	ServiceName   string    `json:"service_name,omitempty"`
 	MTU           int       `json:"mtu"`            // default 1492
 	DefaultRoute  bool      `json:"default_route"`
@@ -92,6 +93,7 @@ type PPTPInstance struct {
 	ConnectTo     string `json:"connect_to"`     // Server IP / hostname
 	Username      string `json:"username"`
 	Password      string `json:"password"`
+	Profile       string `json:"profile,omitempty"` // PPP Profile from /ppp profile (default "default-encryption")
 	RequireMPPE   bool   `json:"require_mppe"`
 	DefaultRoute  bool   `json:"default_route"`
 	AutoReconnect bool   `json:"auto_reconnect"`
@@ -108,6 +110,7 @@ type L2TPInstance struct {
 	ConnectTo     string `json:"connect_to"`     // Server IP / hostname
 	Username      string `json:"username"`
 	Password      string `json:"password"`
+	Profile       string `json:"profile,omitempty"` // PPP Profile from /ppp profile (default "default-encryption")
 	IPsecSecret   string `json:"ipsec_secret,omitempty"` // For L2TP/IPsec
 	DefaultRoute  bool   `json:"default_route"`
 	Disabled      bool   `json:"disabled"`

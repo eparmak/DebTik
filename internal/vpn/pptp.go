@@ -71,6 +71,9 @@ func (m *PPTPManager) Save(inst PPTPInstance) error {
 	if inst.ConnectTo == "" {
 		return fmt.Errorf("server address (connect-to) is required")
 	}
+	if inst.Profile == "" {
+		inst.Profile = "default-encryption"
+	}
 
 	found := false
 	for i, existing := range m.instances {
@@ -169,12 +172,19 @@ func (m *PPTPManager) disconnectInstance(name string) error {
 func (m *PPTPManager) generatePeerConfig(inst PPTPInstance) error {
 	_ = os.MkdirAll("/etc/ppp/peers", 0755)
 
+	prof := inst.Profile
+	if prof == "" {
+		prof = "default-encryption"
+	}
+
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("# MikroTik-Style PPTP Client: %s\n", inst.Name))
+	sb.WriteString(fmt.Sprintf("# MikroTik-Style PPTP Client: %s (Profile: %s)\n", inst.Name, prof))
 	sb.WriteString(fmt.Sprintf("pty \"pptp %s --nolaunchpppd\"\n", inst.ConnectTo))
 	sb.WriteString(fmt.Sprintf("name %q\n", inst.Username))
 	sb.WriteString("remotename PPTP\n")
-	if inst.RequireMPPE {
+	if strings.EqualFold(prof, "default") && !inst.RequireMPPE {
+		sb.WriteString("nomppe\n")
+	} else {
 		sb.WriteString("require-mppe-128\n")
 	}
 	if inst.DefaultRoute {
