@@ -117,7 +117,7 @@ type L2TPInstance struct {
 	LastError     string `json:"last_error,omitempty"`
 }
 
-// ======================== IPSec Connection / Policy (MikroTik style) ========================
+// ======================== IPSec Connection / Policy (FortiGate Phase 1 & 2 Style) ========================
 type IPSecConfig struct {
 	Connections []IPSecConnection `json:"connections"`
 }
@@ -130,16 +130,38 @@ type IPSecStatus struct {
 }
 
 type IPSecConnection struct {
-	Name         string `json:"name"`          // e.g. "ipsec-peer1", "site-to-site"
-	LocalAddrs   string `json:"local_addrs"`   // "%any" or local IP
-	RemoteAddrs  string `json:"remote_addrs"`  // Remote Gateway IP or FQDN
-	LocalSubnet  string `json:"local_subnet"`  // e.g. "192.168.10.0/24"
-	RemoteSubnet string `json:"remote_subnet"` // e.g. "192.168.20.0/24"
-	PresharedKey string `json:"preshared_key"`
-	IKEProposals string `json:"ike_proposals"` // default: aes256-sha256-modp2048
-	ESPProposals string `json:"esp_proposals"` // default: aes256-sha256-modp2048
-	AutoStart    bool   `json:"auto_start"`
-	Disabled     bool   `json:"disabled"`
-	Running      bool   `json:"running"`       // Active SA installed
-	Status       string `json:"status"`        // "ESTABLISHED", "INSTALLED", "DISCONNECTED"
+	Name          string   `json:"name"`           // Tunnel name, e.g. "VPN_HQ", "to_branch"
+	Comments      string   `json:"comments"`       // FortiGate Comments
+	
+	// Network & Phase 1 (IKE Gateway)
+	Interface     string   `json:"interface"`      // Local interface or %any
+	LocalAddrs    string   `json:"local_addrs"`    // "%any" or local IP
+	RemoteAddrs   string   `json:"remote_addrs"`   // Remote Gateway IP or FQDN
+	IKEVersion    string   `json:"ike_version"`    // "ikev2" (default) or "ikev1"
+	AuthMethod    string   `json:"auth_method"`    // "psk"
+	PresharedKey  string   `json:"preshared_key"`
+	LocalID       string   `json:"local_id,omitempty"`
+	RemoteID      string   `json:"remote_id,omitempty"`
+	IKEProposals  string   `json:"ike_proposals"`  // default: aes256-sha256-modp2048,default
+	IKEKeylife    int      `json:"ike_keylife"`    // seconds, default 86400
+	DPD           string   `json:"dpd"`            // "on-demand" (default), "periodic", "disabled"
+	NATTraversal  bool     `json:"nat_traversal"`  // default true
+
+	// Phase 2 (IPsec / Selectors)
+	Phase2Name    string   `json:"phase2_name"`    // e.g. "VPN_HQ_p2"
+	ESPProposals  string   `json:"esp_proposals"`  // default: aes256-sha256-modp2048,default
+	PFS           bool     `json:"pfs"`            // Perfect Forward Secrecy, default true
+	PFSGroup      string   `json:"pfs_group"`      // e.g. "modp2048" (DH 14), "ecp256" (DH 19)
+	ESPKeylife    int      `json:"esp_keylife"`    // seconds, default 28800
+	AutoStart     bool     `json:"auto_start"`     // default true
+
+	// Traffic Selectors: Multiple Subnets support!
+	LocalSubnets  []string `json:"local_subnets"`  // e.g. ["192.168.10.0/24", "10.0.1.0/24", "172.16.0.0/16"]
+	RemoteSubnets []string `json:"remote_subnets"` // e.g. ["192.168.20.0/24", "10.0.2.0/24", "172.17.0.0/16"]
+	LocalSubnet   string   `json:"local_subnet"`   // Backward compatibility
+	RemoteSubnet  string   `json:"remote_subnet"`  // Backward compatibility
+
+	Disabled      bool     `json:"disabled"`
+	Running       bool     `json:"running"`        // Active SA installed
+	Status        string   `json:"status"`         // "ESTABLISHED", "INSTALLED", "DISCONNECTED"
 }

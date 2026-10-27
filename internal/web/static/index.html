@@ -1025,12 +1025,12 @@
               <table class="w-full text-left text-xs font-mono">
                 <thead class="text-slate-400 bg-slate-950/60 border-b border-slate-800 uppercase tracking-wider text-[10px] font-sans">
                   <tr>
-                    <th class="py-2.5 px-3 w-12 text-center" title="Flags: R=Established, X=Disabled">Flag</th>
-                    <th class="py-2.5 px-4">Connection Name</th>
-                    <th class="py-2.5 px-4">Local Subnet</th>
+                    <th class="py-2.5 px-3 w-12 text-center" title="Tunnel Status: Green=Active SA, Red=Down">Status</th>
+                    <th class="py-2.5 px-4">Tunnel Name</th>
                     <th class="py-2.5 px-4">Remote Gateway</th>
-                    <th class="py-2.5 px-4">Remote Subnet</th>
-                    <th class="py-2.5 px-4">Status</th>
+                    <th class="py-2.5 px-4">Phase 1 (IKE)</th>
+                    <th class="py-2.5 px-4">Phase 2 Selectors (Subnets)</th>
+                    <th class="py-2.5 px-4">Phase 2 (ESP)</th>
                     <th class="py-2.5 px-4 text-right font-sans">Actions</th>
                   </tr>
                 </thead>
@@ -3624,59 +3624,243 @@
     </div>
   </div>
 
-  <!-- ================= MODAL: IPSEC TUNNEL ================= -->
+  <!-- ================= MODAL: IPSEC TUNNEL (FORTIGATE PHASE 1 & PHASE 2 STYLE) ================= -->
   <div id="ipsec-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-in">
-      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/40">
-        <h3 id="ipsec-modal-title" class="text-sm font-bold text-white">Configure IPSec IKEv2 Tunnel</h3>
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden animate-in">
+      <!-- Modal Header -->
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+            </svg>
+          </div>
+          <div>
+            <h3 id="ipsec-modal-title" class="text-sm font-bold text-white">IPsec Tunnel (FortiGate Style)</h3>
+            <p class="text-[11px] text-slate-400">Phase 1 (IKE Gateway) &amp; Phase 2 (Traffic Selectors / Multi-Subnet)</p>
+          </div>
+        </div>
         <button onclick="closeAddIPSecModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
       </div>
-      <form onsubmit="submitSaveIPSec(event)" class="p-6 space-y-4">
-        <div>
-          <label class="block text-xs font-semibold text-slate-300 mb-1.5">Connection Name *</label>
-          <input type="text" id="ipsec-modal-name" placeholder="e.g. site-to-site-office" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
-        </div>
-        <div class="grid grid-cols-2 gap-4">
-          <div>
-            <label class="block text-xs font-semibold text-slate-300 mb-1.5">Local Subnet *</label>
-            <input type="text" id="ipsec-modal-localts" placeholder="192.168.10.0/24" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+
+      <!-- FortiGate Phase Navigation Tabs -->
+      <div class="flex border-b border-slate-800 bg-slate-950/40 px-6 pt-2 gap-2 text-xs">
+        <button type="button" id="tab-btn-ipsec-p1" onclick="switchIpsecModalTab('p1')" class="px-4 py-2 font-bold rounded-t-lg transition border-b-2 border-amber-500 text-amber-300 bg-slate-900/80">
+          Phase 1 (Network &amp; IKE)
+        </button>
+        <button type="button" id="tab-btn-ipsec-p2" onclick="switchIpsecModalTab('p2')" class="px-4 py-2 font-medium rounded-t-lg transition text-slate-400 hover:text-white hover:bg-slate-800/60">
+          Phase 2 (Selectors &amp; Subnets)
+        </button>
+      </div>
+
+      <form onsubmit="submitSaveIPSec(event)" class="p-6 space-y-4 max-h-[75vh] overflow-y-auto text-xs">
+        <!-- PHASE 1 TAB CONTENT -->
+        <div id="ipsec-tab-content-p1" class="space-y-4">
+          <!-- General / Network -->
+          <div class="p-4 bg-slate-950/40 border border-slate-800 rounded-xl space-y-3">
+            <div class="text-[11px] font-bold text-amber-400 uppercase tracking-wider">Network &amp; Gateway</div>
+            
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">Tunnel Name *</label>
+                <input type="text" id="ipsec-modal-name" placeholder="e.g. to_branch_office" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono focus:border-amber-500">
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">Remote Gateway IP / FQDN *</label>
+                <input type="text" id="ipsec-modal-remotegw" placeholder="e.g. 198.51.100.2 or vpn.remote.com" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono focus:border-amber-500">
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">Outgoing Interface</label>
+                <select id="ipsec-modal-iface" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                  <option value="%any">Auto (%any)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">Local Gateway IP (Optional)</label>
+                <input type="text" id="ipsec-modal-localaddrs" placeholder="%any (Default)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+              </div>
+            </div>
+
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">Comments</label>
+              <input type="text" id="ipsec-modal-comments" placeholder="P2P Tunnel to Branch Office FortiGate" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white">
+            </div>
           </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-300 mb-1.5">Remote Subnet *</label>
-            <input type="text" id="ipsec-modal-remotets" placeholder="192.168.20.0/24" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+
+          <!-- Authentication -->
+          <div class="p-4 bg-slate-950/40 border border-slate-800 rounded-xl space-y-3">
+            <div class="text-[11px] font-bold text-amber-400 uppercase tracking-wider">Authentication</div>
+
+            <div class="grid grid-cols-3 gap-3">
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">IKE Version</label>
+                <select id="ipsec-modal-ikever" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                  <option value="ikev2" selected>IKEv2 (Recommended)</option>
+                  <option value="ikev1">IKEv1</option>
+                </select>
+              </div>
+              <div class="col-span-2">
+                <label class="block font-semibold text-slate-300 mb-1">Pre-Shared Key (PSK) *</label>
+                <div class="relative">
+                  <input type="password" id="ipsec-modal-psk" placeholder="Enter secure pre-shared key" required class="w-full bg-slate-800 border border-slate-700 rounded-lg pl-3 pr-10 py-1.5 text-white font-mono focus:border-amber-500">
+                  <button type="button" onclick="toggleIpsecPskVisibility()" class="absolute right-2.5 top-2 text-slate-400 hover:text-white" title="Show/Hide Key">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-medium text-slate-400 mb-1">Local ID (Optional)</label>
+                <input type="text" id="ipsec-modal-localid" placeholder="e.g. my-router-id" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+              </div>
+              <div>
+                <label class="block font-medium text-slate-400 mb-1">Remote ID (Optional)</label>
+                <input type="text" id="ipsec-modal-remoteid" placeholder="e.g. remote-router-id" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+              </div>
+            </div>
+          </div>
+
+          <!-- Phase 1 Proposals & Timers -->
+          <div class="p-4 bg-slate-950/40 border border-slate-800 rounded-xl space-y-3">
+            <div class="text-[11px] font-bold text-amber-400 uppercase tracking-wider">Phase 1 Cryptographic Proposals</div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">IKE Proposals</label>
+                <input type="text" id="ipsec-modal-ikeprop" value="aes256-sha256-modp2048,default" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                <p class="text-[10px] text-slate-500 mt-0.5">e.g. aes256-sha256-modp2048,default</p>
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">Diffie-Hellman Group</label>
+                <select id="ipsec-modal-dhgroup" onchange="updateIpsecIkeProposalFromDH(this.value)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                  <option value="modp2048" selected>Group 14 (2048-bit MODP)</option>
+                  <option value="ecp256">Group 19 (256-bit ECP)</option>
+                  <option value="ecp384">Group 20 (384-bit ECP)</option>
+                  <option value="modp1536">Group 5 (1536-bit MODP)</option>
+                  <option value="modp1024">Group 2 (1024-bit MODP)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">IKE Keylife (seconds)</label>
+                <input type="number" id="ipsec-modal-ikekeylife" value="86400" min="60" max="604800" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">Dead Peer Detection (DPD)</label>
+                <select id="ipsec-modal-dpd" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                  <option value="on-demand" selected>On-Demand (Recommended)</option>
+                  <option value="periodic">Periodic</option>
+                  <option value="disabled">Disabled</option>
+                </select>
+              </div>
+            </div>
           </div>
         </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-300 mb-1.5">Remote Gateway IP / FQDN *</label>
-          <input type="text" id="ipsec-modal-remotegw" placeholder="203.0.113.50 or vpn.remote.com" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-300 mb-1.5">Pre-Shared Key (PSK) *</label>
-          <input type="password" id="ipsec-modal-psk" placeholder="Secret Pre-Shared Key" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
-        </div>
-        <div class="grid grid-cols-2 gap-4">
-          <div>
-            <label class="block text-xs font-semibold text-slate-300 mb-1.5">IKE Proposals</label>
-            <input type="text" id="ipsec-modal-ikeprop" value="aes256-sha256-modp2048,default" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-[11px] text-white font-mono">
+
+        <!-- PHASE 2 TAB CONTENT -->
+        <div id="ipsec-tab-content-p2" class="hidden space-y-4">
+          <!-- Phase 2 Parameters -->
+          <div class="p-4 bg-slate-950/40 border border-slate-800 rounded-xl space-y-3">
+            <div class="text-[11px] font-bold text-amber-400 uppercase tracking-wider">Phase 2 Parameters &amp; PFS</div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">Phase 2 Name</label>
+                <input type="text" id="ipsec-modal-p2name" placeholder="Auto: <Name>_p2" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">ESP Keylife (seconds)</label>
+                <input type="number" id="ipsec-modal-espkeylife" value="28800" min="60" max="604800" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">ESP Proposals</label>
+                <input type="text" id="ipsec-modal-espprop" value="aes256-sha256-modp2048,default" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                <p class="text-[10px] text-slate-500 mt-0.5">e.g. aes256-sha256-modp2048,default</p>
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-300 mb-1">PFS Key Group (Perfect Forward Secrecy)</label>
+                <select id="ipsec-modal-pfsgroup" onchange="updateIpsecEspProposalFromPFS(this.value)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                  <option value="modp2048" selected>Group 14 (2048-bit MODP)</option>
+                  <option value="ecp256">Group 19 (256-bit ECP)</option>
+                  <option value="ecp384">Group 20 (384-bit ECP)</option>
+                  <option value="none">None (No PFS)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-6 pt-1">
+              <label class="flex items-center space-x-2 cursor-pointer">
+                <input type="checkbox" id="ipsec-modal-autostart" checked class="rounded bg-slate-800 border-slate-700 text-amber-500">
+                <span class="font-medium text-slate-300">Auto-negotiate / Always-On (Start)</span>
+              </label>
+              <label class="flex items-center space-x-2 cursor-pointer">
+                <input type="checkbox" id="ipsec-modal-disabled" class="rounded bg-slate-800 border-slate-700 text-rose-500">
+                <span class="font-medium text-slate-300">Disabled (X)</span>
+              </label>
+            </div>
           </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-300 mb-1.5">ESP Proposals</label>
-            <input type="text" id="ipsec-modal-espprop" value="aes256-sha256-modp2048,default" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-[11px] text-white font-mono">
+
+          <!-- PHASE 2 SELECTORS: DYNAMIC MULTI-SUBNETS (FortiGate Style) -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- Local Subnets (Local Address / Selectors) -->
+            <div class="p-4 bg-slate-950/60 border border-slate-800 rounded-xl space-y-3">
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="text-[11px] font-bold text-cyan-400 uppercase tracking-wider">Local Subnets (Selectors)</div>
+                  <p class="text-[10px] text-slate-400">Subnets on this router to encrypt</p>
+                </div>
+                <button type="button" onclick="addIpsecLocalSubnet('')" class="px-2 py-1 text-[11px] font-semibold bg-cyan-600 hover:bg-cyan-500 text-white rounded shadow-sm flex items-center gap-1">
+                  <span>+ Subnet</span>
+                </button>
+              </div>
+
+              <!-- Container for dynamic local subnets -->
+              <div id="ipsec-modal-local-subnets-container" class="space-y-2 max-h-48 overflow-y-auto pr-1"></div>
+            </div>
+
+            <!-- Remote Subnets (Remote Address / Selectors) -->
+            <div class="p-4 bg-slate-950/60 border border-slate-800 rounded-xl space-y-3">
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="text-[11px] font-bold text-purple-400 uppercase tracking-wider">Remote Subnets (Selectors)</div>
+                  <p class="text-[10px] text-slate-400">Subnets on remote router to access</p>
+                </div>
+                <button type="button" onclick="addIpsecRemoteSubnet('')" class="px-2 py-1 text-[11px] font-semibold bg-purple-600 hover:bg-purple-500 text-white rounded shadow-sm flex items-center gap-1">
+                  <span>+ Subnet</span>
+                </button>
+              </div>
+
+              <!-- Container for dynamic remote subnets -->
+              <div id="ipsec-modal-remote-subnets-container" class="space-y-2 max-h-48 overflow-y-auto pr-1"></div>
+            </div>
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-4 pt-2">
-          <label class="flex items-center space-x-2 cursor-pointer">
-            <input type="checkbox" id="ipsec-modal-autostart" checked class="rounded bg-slate-800 border-slate-700 text-amber-500">
-            <span class="text-xs text-slate-300 font-medium">Auto-start on boot</span>
-          </label>
-          <label class="flex items-center space-x-2 cursor-pointer">
-            <input type="checkbox" id="ipsec-modal-disabled" class="rounded bg-slate-800 border-slate-700 text-rose-500">
-            <span class="text-xs text-slate-300 font-medium">Disabled (X)</span>
-          </label>
-        </div>
-        <div class="pt-4 border-t border-slate-800 flex justify-end space-x-3">
+
+        <!-- Footer -->
+        <div class="pt-4 border-t border-slate-800 flex items-center justify-between">
           <button type="button" onclick="closeAddIPSecModal()" class="px-4 py-2 rounded-lg text-xs font-medium text-slate-400 hover:bg-slate-800">Cancel</button>
-          <button type="submit" class="px-5 py-2 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white">Save Tunnel</button>
+
+          <div class="flex items-center space-x-2">
+            <button type="button" id="btn-ipsec-switch-step" onclick="toggleIpsecPhaseStep()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700">
+              Next: Phase 2 Selectors &rarr;
+            </button>
+            <button type="submit" class="px-5 py-2 rounded-lg text-xs font-bold bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-500/20">
+              Save Tunnel (OK)
+            </button>
+          </div>
         </div>
       </form>
     </div>
@@ -7462,6 +7646,21 @@
               </div>
 
               <div class="grid grid-cols-3 items-center gap-3">
+                <label class="text-slate-400 font-medium">Instance</label>
+                <div class="col-span-2 flex items-center gap-1.5">
+                  <input type="text" id="modal-bgp-peer-instance" placeholder="bgp-instance-1" class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                  <button type="button" onclick="openBgpInstanceModal()" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded text-slate-300 font-mono text-xs">...</button>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 items-center gap-3">
+                <label class="text-slate-400 font-medium">Template</label>
+                <div class="col-span-2">
+                  <input type="text" id="modal-bgp-peer-template" placeholder="AWMN-ebgp (Optional)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 items-center gap-3">
                 <label class="text-slate-400 font-medium">AS (Local AS)</label>
                 <div class="col-span-2">
                   <input type="number" id="modal-bgp-peer-local-as" min="1" max="4294967295" placeholder="e.g. 6610 (Multi-Instance Local AS)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
@@ -7471,14 +7670,26 @@
 
               <div class="grid grid-cols-3 items-center gap-3">
                 <label class="text-slate-400 font-medium">AFI</label>
-                <div class="col-span-2 flex items-center gap-4 text-slate-300">
+                <div class="col-span-2 flex items-center flex-wrap gap-3 text-slate-300">
                   <label class="flex items-center gap-1.5 cursor-pointer">
                     <input type="checkbox" id="modal-bgp-peer-afi-ip" checked class="rounded text-cyan-500 bg-slate-800 border-slate-700">
-                    <span>ip (IPv4)</span>
+                    <span>ip</span>
                   </label>
                   <label class="flex items-center gap-1.5 cursor-pointer">
                     <input type="checkbox" id="modal-bgp-peer-afi-ipv6" class="rounded text-cyan-500 bg-slate-800 border-slate-700">
                     <span>ipv6</span>
+                  </label>
+                  <label class="flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" id="modal-bgp-peer-afi-l2vpn" class="rounded text-cyan-500 bg-slate-800 border-slate-700">
+                    <span>l2vpn</span>
+                  </label>
+                  <label class="flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" id="modal-bgp-peer-afi-vpnv4" class="rounded text-cyan-500 bg-slate-800 border-slate-700">
+                    <span>vpnv4</span>
+                  </label>
+                  <label class="flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" id="modal-bgp-peer-afi-l2vpn-cisco" class="rounded text-cyan-500 bg-slate-800 border-slate-700">
+                    <span>l2vpn cisco</span>
                   </label>
                 </div>
               </div>
@@ -7510,6 +7721,13 @@
                 <label class="text-slate-400 font-medium">Remote AS *</label>
                 <div class="col-span-2">
                   <input type="number" id="modal-bgp-peer-remote-as" required min="1" max="4294967295" placeholder="17244" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 items-center gap-3">
+                <label class="text-slate-400 font-medium">Remote Allow AS</label>
+                <div class="col-span-2">
+                  <input type="text" id="modal-bgp-peer-remote-allow-as" placeholder="e.g. 17244,65000 (Optional)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
                 </div>
               </div>
 
@@ -7559,6 +7777,20 @@
               </div>
 
               <div class="grid grid-cols-3 items-center gap-3">
+                <label class="text-slate-400 font-medium">TTL Limits</label>
+                <div class="col-span-2 grid grid-cols-2 gap-3">
+                  <div>
+                    <span class="text-[10px] text-slate-500 block mb-0.5">Tx TTL</span>
+                    <input type="number" id="modal-bgp-peer-tx-ttl" min="1" max="255" placeholder="64 (default)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1 text-white font-mono">
+                  </div>
+                  <div>
+                    <span class="text-[10px] text-slate-500 block mb-0.5">Rx Min TTL</span>
+                    <input type="number" id="modal-bgp-peer-rx-min-ttl" min="0" max="255" placeholder="0 (any)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1 text-white font-mono">
+                  </div>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 items-center gap-3">
                 <label class="text-slate-400 font-medium">Session Mode</label>
                 <div class="col-span-2 flex items-center gap-6 text-slate-300">
                   <label class="flex items-center gap-2 cursor-pointer">
@@ -7578,14 +7810,24 @@
               <div class="grid grid-cols-3 items-center gap-3">
                 <label class="text-slate-400 font-medium">Hold Time</label>
                 <div class="col-span-2">
-                  <input type="text" id="modal-bgp-peer-holdtime" placeholder="00:03:00 (180s)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                  <input type="text" id="modal-bgp-peer-holdtime" placeholder="00:00:30 (30s) or 00:03:00" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
                 </div>
               </div>
 
               <div class="grid grid-cols-3 items-center gap-3">
                 <label class="text-slate-400 font-medium">Keepalive Time</label>
                 <div class="col-span-2">
-                  <input type="text" id="modal-bgp-peer-keepalive" placeholder="00:01:00 (60s)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                  <input type="text" id="modal-bgp-peer-keepalive" placeholder="00:00:10 (10s) or 00:01:00" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 items-center gap-3">
+                <label class="text-slate-400 font-medium">Use BFD</label>
+                <div class="col-span-2">
+                  <label class="flex items-center gap-2 cursor-pointer text-slate-300">
+                    <input type="checkbox" id="modal-bgp-peer-use-bfd" class="rounded text-cyan-500 bg-slate-800 border-slate-700">
+                    <span>Enable Bidirectional Forwarding Detection (BFD)</span>
+                  </label>
                 </div>
               </div>
 
@@ -7598,11 +7840,28 @@
                 </div>
               </div>
 
+              <div class="grid grid-cols-3 items-center gap-3">
+                <label class="text-slate-400 font-medium">VRF</label>
+                <div class="col-span-2">
+                  <input type="text" id="modal-bgp-peer-vrf" placeholder="main (default)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 items-center gap-3">
+                <label class="text-slate-400 font-medium">Client Reflection</label>
+                <div class="col-span-2">
+                  <label class="flex items-center gap-2 cursor-pointer text-slate-300">
+                    <input type="checkbox" id="modal-bgp-peer-no-client-reflect" checked class="rounded text-cyan-500 bg-slate-800 border-slate-700">
+                    <span>No Client To Client Reflection</span>
+                  </label>
+                </div>
+              </div>
+
               <hr class="border-slate-800/80 my-2">
 
               <div class="grid grid-cols-3 items-start gap-3">
                 <label class="text-slate-400 font-medium pt-1">Output Redistribute</label>
-                <div class="col-span-2 grid grid-cols-2 gap-2 text-slate-300">
+                <div class="col-span-2 grid grid-cols-3 gap-2 text-slate-300">
                   <label class="flex items-center gap-2 cursor-pointer">
                     <input type="checkbox" id="modal-bgp-peer-redist-conn" class="rounded text-cyan-500 bg-slate-800 border-slate-700">
                     <span>connected</span>
@@ -7612,12 +7871,32 @@
                     <span>static</span>
                   </label>
                   <label class="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" id="modal-bgp-peer-redist-rip" class="rounded text-cyan-500 bg-slate-800 border-slate-700">
+                    <span>rip</span>
+                  </label>
+                  <label class="flex items-center gap-2 cursor-pointer">
                     <input type="checkbox" id="modal-bgp-peer-redist-ospf" class="rounded text-cyan-500 bg-slate-800 border-slate-700">
                     <span>ospf</span>
                   </label>
                   <label class="flex items-center gap-2 cursor-pointer">
                     <input type="checkbox" id="modal-bgp-peer-redist-bgp" class="rounded text-cyan-500 bg-slate-800 border-slate-700">
                     <span>bgp</span>
+                  </label>
+                  <label class="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" id="modal-bgp-peer-redist-vpn" class="rounded text-cyan-500 bg-slate-800 border-slate-700">
+                    <span>vpn</span>
+                  </label>
+                  <label class="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" id="modal-bgp-peer-redist-dhcp" class="rounded text-cyan-500 bg-slate-800 border-slate-700">
+                    <span>dhcp</span>
+                  </label>
+                  <label class="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" id="modal-bgp-peer-redist-fantasy" class="rounded text-cyan-500 bg-slate-800 border-slate-700">
+                    <span>fantasy</span>
+                  </label>
+                  <label class="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" id="modal-bgp-peer-redist-modem" class="rounded text-cyan-500 bg-slate-800 border-slate-700">
+                    <span>modem</span>
                   </label>
                 </div>
               </div>
@@ -7663,6 +7942,16 @@
               </div>
 
               <div class="grid grid-cols-3 items-center gap-3">
+                <label class="text-slate-400 font-medium">Ignore AS Path Length</label>
+                <div class="col-span-2">
+                  <label class="flex items-center gap-2 cursor-pointer text-slate-300">
+                    <input type="checkbox" id="modal-bgp-peer-ignore-as-path-len" class="rounded text-cyan-500 bg-slate-800 border-slate-700">
+                    <span>Ignore AS Path Length in route selection</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 items-center gap-3">
                 <label class="text-slate-400 font-medium">Remove Private AS</label>
                 <div class="col-span-2">
                   <label class="flex items-center gap-2 cursor-pointer text-slate-300">
@@ -7678,6 +7967,16 @@
                   <label class="flex items-center gap-2 cursor-pointer text-slate-300">
                     <input type="checkbox" id="modal-bgp-peer-as-override" class="rounded text-cyan-500 bg-slate-800 border-slate-700">
                     <span>Replace peer AS in AS-PATH</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 items-center gap-3">
+                <label class="text-slate-400 font-medium">Cisco VPLS NLRI</label>
+                <div class="col-span-2">
+                  <label class="flex items-center gap-2 cursor-pointer text-slate-300">
+                    <input type="checkbox" id="modal-bgp-peer-vpls-nlri" class="rounded text-cyan-500 bg-slate-800 border-slate-700">
+                    <span>Cisco VPLS NLRI Length Format</span>
                   </label>
                 </div>
               </div>
@@ -7698,6 +7997,13 @@
                 <div class="col-span-2">
                   <input type="text" id="modal-bgp-peer-out-filter" placeholder="e.g. awmn or bgp-out" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
                   <p class="text-[10px] text-slate-500 mt-0.5">Routing Filter chain applied to outgoing routes</p>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 items-center gap-3">
+                <label class="text-slate-400 font-medium">Output Network</label>
+                <div class="col-span-2">
+                  <input type="text" id="modal-bgp-peer-out-network-name" placeholder="e.g. BGP-AWMN" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
                 </div>
               </div>
 

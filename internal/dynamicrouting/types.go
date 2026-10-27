@@ -19,34 +19,48 @@ type BGPPeer struct {
 	Name             string   `json:"name"`
 	Enabled          bool     `json:"enabled"`
 	Comment          string   `json:"comment,omitempty"`
+	Instance         string   `json:"instance,omitempty"`
+	Template         string   `json:"template,omitempty"`
 	LocalAS          uint32   `json:"local_as,omitempty"` // Multi-Instance Local AS (if 0, uses global AS)
 	RouterID         string   `json:"router_id,omitempty"`
 	AFI              string   `json:"afi,omitempty"` // "ip", "ipv6"
 	RemoteAddress    string   `json:"remote_address"`
 	RemotePort       int      `json:"remote_port,omitempty"`
 	RemoteAS         uint32   `json:"remote_as"`
+	RemoteAllowAS    string   `json:"remote_allow_as,omitempty"`
 	LocalAddress     string   `json:"local_address,omitempty"`
 	LocalPort        int      `json:"local_port,omitempty"`
 	LocalRole        string   `json:"local_role,omitempty"` // ebgp, ibgp
 	Password         string   `json:"password,omitempty"`   // TCP MD5 Key
 	Multihop         bool     `json:"multihop"`
+	TxTTL            int      `json:"tx_ttl,omitempty"`
+	RxMinTTL         int      `json:"rx_min_ttl,omitempty"`
 	Connect          bool     `json:"connect"`
 	Listen           bool     `json:"listen"`
 	HoldTime         int      `json:"hold_time,omitempty"`
 	KeepaliveTime    int      `json:"keepalive_time,omitempty"`
+	UseBFD           bool     `json:"use_bfd,omitempty"`
 	RoutingTable     string   `json:"routing_table,omitempty"`
+	VRF              string   `json:"vrf,omitempty"`
+	NoClientReflect  bool     `json:"no_client_reflect,omitempty"`
 	RedistConnected  bool     `json:"redist_connected"`
 	RedistStatic     bool     `json:"redist_static"`
 	RedistOSPF       bool     `json:"redist_ospf"`
 	RedistBGP        bool     `json:"redist_bgp"`
+	RedistRIP        bool     `json:"redist_rip,omitempty"`
+	RedistVPN        bool     `json:"redist_vpn,omitempty"`
+	RedistDHCP       bool     `json:"redist_dhcp,omitempty"`
 	DefaultOriginate bool     `json:"default_originate"`
 	NexthopChoice    string   `json:"nexthop_choice,omitempty"` // default, force-self
 	NexthopSelf      bool     `json:"nexthop_self"`
 	DefaultPrepend   int      `json:"default_prepend,omitempty"`
 	AllowASIn        int      `json:"allow_as_in,omitempty"`
 	RemovePrivateAS  bool     `json:"remove_private_as"`
+	ASOverride       bool     `json:"as_override,omitempty"`
+	IgnoreASPathLen  bool     `json:"ignore_as_path_len,omitempty"`
 	InFilter         string   `json:"in_filter,omitempty"`        // Routing Filter chain for incoming routes
 	OutFilter        string   `json:"out_filter,omitempty"`       // Routing Filter chain for outgoing routes
+	OutputNetwork    string   `json:"output_network,omitempty"`
 	OutputNetworks   []string `json:"output_networks,omitempty"` // Dynamic [+] / [-] output networks
 	Disabled         bool     `json:"disabled"`
 	Passive          bool     `json:"passive"`
