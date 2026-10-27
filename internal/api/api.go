@@ -27,11 +27,12 @@ type Server struct {
 	bridgeMgr     *bridge.BridgeManager
 	toolsMgr      *tools.Manager
 	dhcpMgr       *dhcp.Manager
+	dhcpServerMgr *dhcp.ServerManager
 	mux           *http.ServeMux
 	fsHandler     http.Handler
 }
 
-func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, fsHandler http.Handler) *Server {
+func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, dhcpServerMgr *dhcp.ServerManager, fsHandler http.Handler) *Server {
 	s := &Server{
 		netMgr:        netMgr,
 		persistMgr:    persistMgr,
@@ -43,6 +44,7 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 		bridgeMgr:     bridgeMgr,
 		toolsMgr:      toolsMgr,
 		dhcpMgr:       dhcpMgr,
+		dhcpServerMgr: dhcpServerMgr,
 		mux:           http.NewServeMux(),
 		fsHandler:     fsHandler,
 	}
@@ -341,6 +343,24 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/dhcp/clients/{id}/state", s.handleToggleDHCPClientState)
 	s.mux.HandleFunc("POST /api/dhcp/clients/{id}/renew", s.handleRenewDHCPClient)
 	s.mux.HandleFunc("POST /api/dhcp/clients/{id}/release", s.handleReleaseDHCPClient)
+
+	// DHCP Server (/ip dhcp-server)
+	s.mux.HandleFunc("GET /api/dhcp-server/summary", s.handleGetDHCPServerSummary)
+	s.mux.HandleFunc("GET /api/dhcp-server/servers", s.handleListDHCPServers)
+	s.mux.HandleFunc("POST /api/dhcp-server/servers", s.handleSaveDHCPServer)
+	s.mux.HandleFunc("DELETE /api/dhcp-server/servers/{id}", s.handleDeleteDHCPServer)
+	s.mux.HandleFunc("POST /api/dhcp-server/servers/{id}/state", s.handleSetDHCPServerState)
+	s.mux.HandleFunc("GET /api/dhcp-server/networks", s.handleListDHCPNetworks)
+	s.mux.HandleFunc("POST /api/dhcp-server/networks", s.handleSaveDHCPNetwork)
+	s.mux.HandleFunc("DELETE /api/dhcp-server/networks/{id}", s.handleDeleteDHCPNetwork)
+	s.mux.HandleFunc("GET /api/dhcp-server/leases", s.handleListDHCPLeases)
+	s.mux.HandleFunc("POST /api/dhcp-server/leases/static", s.handleSaveDHCPStaticLease)
+	s.mux.HandleFunc("DELETE /api/dhcp-server/leases/{id}", s.handleDeleteDHCPStaticLease)
+	s.mux.HandleFunc("POST /api/dhcp-server/leases/make-static", s.handleMakeDHCPStaticLease)
+	s.mux.HandleFunc("GET /api/dhcp-server/options", s.handleListDHCPOptions)
+	s.mux.HandleFunc("POST /api/dhcp-server/options", s.handleSaveDHCPOption)
+	s.mux.HandleFunc("DELETE /api/dhcp-server/options/{id}", s.handleDeleteDHCPOption)
+	s.mux.HandleFunc("POST /api/dhcp-server/setup", s.handleRunDHCPSetup)
 
 	// Web UI Static Files
 	if s.fsHandler != nil {

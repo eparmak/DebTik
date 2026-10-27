@@ -39,9 +39,10 @@ func main() {
 	bridgeMgr := bridge.NewBridgeManager()
 	toolsMgr := tools.NewManager()
 	dhcpMgr := dhcp.NewManager()
+	dhcpServerMgr := dhcp.NewServerManager()
 	webHandler := web.Handler()
 
-	srv := api.NewServer(netMgr, persistMgr, metaMgr, vpnMgr, fwMgr, routingMgr, dynRoutingMgr, bridgeMgr, toolsMgr, dhcpMgr, webHandler)
+	srv := api.NewServer(netMgr, persistMgr, metaMgr, vpnMgr, fwMgr, routingMgr, dynRoutingMgr, bridgeMgr, toolsMgr, dhcpMgr, dhcpServerMgr, webHandler)
 
 	httpServer := &http.Server{
 		Addr:         *addr,
