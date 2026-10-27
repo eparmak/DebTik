@@ -136,8 +136,58 @@ func (s *Server) handleGetBGPRoutes(w http.ResponseWriter, r *http.Request) {
 }
 
 // -------------------------------------------------------------
-// OSPF Handlers
+// OSPF Handlers (RouterOS v7 Style OSPF)
 // -------------------------------------------------------------
+
+func (s *Server) handleListOSPFInstances(w http.ResponseWriter, r *http.Request) {
+	insts := s.dynRoutingMgr.ListOSPFInstances()
+	if insts == nil {
+		insts = []dynamicrouting.OSPFInstance{}
+	}
+	writeJSON(w, http.StatusOK, insts)
+}
+
+func (s *Server) handleSaveOSPFInstance(w http.ResponseWriter, r *http.Request) {
+	var inst dynamicrouting.OSPFInstance
+	if err := json.NewDecoder(r.Body).Decode(&inst); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	if err := s.dynRoutingMgr.SaveOSPFInstance(&inst); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "instance": inst})
+}
+
+func (s *Server) handleDeleteOSPFInstance(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing instance id"})
+		return
+	}
+	if err := s.dynRoutingMgr.DeleteOSPFInstance(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleSetOSPFInstanceState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Disabled bool `json:"disabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	if err := s.dynRoutingMgr.SetOSPFInstanceState(id, req.Disabled); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "disabled": req.Disabled})
+}
 
 func (s *Server) handleGetOSPFInstance(w http.ResponseWriter, r *http.Request) {
 	inst := s.dynRoutingMgr.GetOSPFInstance()
@@ -172,8 +222,7 @@ func (s *Server) handleSaveOSPFArea(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if area.AreaID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "area_id is required"})
-		return
+		area.AreaID = "0.0.0.0"
 	}
 	if err := s.dynRoutingMgr.SaveOSPFArea(area); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -195,6 +244,62 @@ func (s *Server) handleDeleteOSPFArea(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
+func (s *Server) handleSetOSPFAreaState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Disabled bool `json:"disabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	if err := s.dynRoutingMgr.SetOSPFAreaState(id, req.Disabled); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "disabled": req.Disabled})
+}
+
+// Area Ranges
+func (s *Server) handleListOSPFAreaRanges(w http.ResponseWriter, r *http.Request) {
+	ranges := s.dynRoutingMgr.ListOSPFAreaRanges()
+	if ranges == nil {
+		ranges = []dynamicrouting.OSPFAreaRange{}
+	}
+	writeJSON(w, http.StatusOK, ranges)
+}
+
+func (s *Server) handleSaveOSPFAreaRange(w http.ResponseWriter, r *http.Request) {
+	var ar dynamicrouting.OSPFAreaRange
+	if err := json.NewDecoder(r.Body).Decode(&ar); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	if ar.Prefix == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Prefix is required"})
+		return
+	}
+	if err := s.dynRoutingMgr.SaveOSPFAreaRange(ar); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "area_range": ar})
+}
+
+func (s *Server) handleDeleteOSPFAreaRange(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing range id"})
+		return
+	}
+	if err := s.dynRoutingMgr.DeleteOSPFAreaRange(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// Interface Templates
 func (s *Server) handleListOSPFInterfaces(w http.ResponseWriter, r *http.Request) {
 	ifaces := s.dynRoutingMgr.ListOSPFInterfaces()
 	if ifaces == nil {
@@ -207,10 +312,6 @@ func (s *Server) handleSaveOSPFInterface(w http.ResponseWriter, r *http.Request)
 	var iface dynamicrouting.OSPFInterface
 	if err := json.NewDecoder(r.Body).Decode(&iface); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
-		return
-	}
-	if iface.Network == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "network is required"})
 		return
 	}
 	if err := s.dynRoutingMgr.SaveOSPFInterface(iface); err != nil {
@@ -249,12 +350,70 @@ func (s *Server) handleSetOSPFInterfaceState(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "disabled": req.Disabled})
 }
 
+// Live Dynamic Interfaces
+func (s *Server) handleGetOSPFInterfacesLive(w http.ResponseWriter, r *http.Request) {
+	live := s.dynRoutingMgr.GetOSPFInterfacesLive()
+	if live == nil {
+		live = []dynamicrouting.OSPFInterfaceLive{}
+	}
+	writeJSON(w, http.StatusOK, live)
+}
+
+// Static Neighbors
+func (s *Server) handleListOSPFStaticNeighbors(w http.ResponseWriter, r *http.Request) {
+	nbrs := s.dynRoutingMgr.ListOSPFStaticNeighbors()
+	if nbrs == nil {
+		nbrs = []dynamicrouting.OSPFStaticNeighbor{}
+	}
+	writeJSON(w, http.StatusOK, nbrs)
+}
+
+func (s *Server) handleSaveOSPFStaticNeighbor(w http.ResponseWriter, r *http.Request) {
+	var nbr dynamicrouting.OSPFStaticNeighbor
+	if err := json.NewDecoder(r.Body).Decode(&nbr); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	if nbr.Address == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Address is required"})
+		return
+	}
+	if err := s.dynRoutingMgr.SaveOSPFStaticNeighbor(nbr); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "neighbor": nbr})
+}
+
+func (s *Server) handleDeleteOSPFStaticNeighbor(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing static neighbor id"})
+		return
+	}
+	if err := s.dynRoutingMgr.DeleteOSPFStaticNeighbor(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// Live Neighbors
 func (s *Server) handleGetOSPFNeighbors(w http.ResponseWriter, r *http.Request) {
 	nbrs := s.dynRoutingMgr.GetOSPFNeighbors()
 	if nbrs == nil {
 		nbrs = []dynamicrouting.OSPFNeighbor{}
 	}
 	writeJSON(w, http.StatusOK, nbrs)
+}
+
+// Live LSA Database
+func (s *Server) handleGetOSPFLSA(w http.ResponseWriter, r *http.Request) {
+	lsa := s.dynRoutingMgr.GetOSPFLSA()
+	if lsa == nil {
+		lsa = []dynamicrouting.OSPFLSA{}
+	}
+	writeJSON(w, http.StatusOK, lsa)
 }
 
 func (s *Server) handleGetOSPFRoutes(w http.ResponseWriter, r *http.Request) {

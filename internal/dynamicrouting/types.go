@@ -76,10 +76,17 @@ type BGPRoute struct {
 	Best    bool   `json:"best"`
 }
 
-// OSPFInstance represents global OSPF settings (/routing ospf instance)
+// OSPFInstance represents an OSPF instance (/routing ospf instance)
 type OSPFInstance struct {
+	ID                    string `json:"id"`
+	Name                  string `json:"name"`                   // Default "Default"
+	Version               int    `json:"version"`                // 2 or 3 (default 2)
+	VRF                   string `json:"vrf"`                    // Default "main"
+	RouterID              string `json:"router_id"`              // e.g. "10.42.62.254"
+	RoutingTable          string `json:"routing_table,omitempty"`// Default "main"
 	Enabled               bool   `json:"enabled"`
-	RouterID              string `json:"router_id"`
+	Disabled              bool   `json:"disabled"`
+	Comment               string `json:"comment,omitempty"`
 	RedistributeConnected bool   `json:"redistribute_connected"`
 	RedistributeStatic    bool   `json:"redistribute_static"`
 	RedistributeBGP       bool   `json:"redistribute_bgp"`
@@ -89,38 +96,101 @@ type OSPFInstance struct {
 
 // OSPFArea represents an OSPF area (/routing ospf area)
 type OSPFArea struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	AreaID   string `json:"area_id"`   // e.g. "0.0.0.0" or "0"
-	AreaType string `json:"area_type"` // default, stub, nssa
-	Comment  string `json:"comment,omitempty"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`                  // Default "Default"
+	Instance    string `json:"instance,omitempty"`    // Default "Default"
+	AreaID      string `json:"area_id"`               // e.g. "0.0.0.0"
+	AreaType    string `json:"area_type"`             // default, stub, nssa
+	DefaultCost int    `json:"default_cost,omitempty"`
+	NoSummaries bool   `json:"no_summaries,omitempty"`
+	Disabled    bool   `json:"disabled"`
+	Comment     string `json:"comment,omitempty"`
 }
 
-// OSPFInterface represents an OSPF network/interface template (/routing ospf interface-template)
+// OSPFAreaRange represents an area range (/routing ospf area range)
+type OSPFAreaRange struct {
+	ID        string `json:"id"`
+	Area      string `json:"area"`      // Area name or ID
+	Prefix    string `json:"prefix"`    // CIDR e.g. "10.42.0.0/16"
+	Cost      int    `json:"cost"`
+	Advertise bool   `json:"advertise"` // default true
+	Disabled  bool   `json:"disabled"`
+	Comment   string `json:"comment,omitempty"`
+}
+
+// OSPFInterface represents an OSPF interface template (/routing ospf interface-template)
 type OSPFInterface struct {
 	ID            string `json:"id"`
-	Network       string `json:"network"`             // CIDR, e.g. "192.168.131.0/24"
-	Area          string `json:"area"`                // Area ID e.g. "0.0.0.0"
-	Interface     string `json:"interface,omitempty"` // eth0, vlan10, wg0...
-	Cost          int    `json:"cost"`                // Metric, default 10
-	Priority      int    `json:"priority"`            // Default 1
-	HelloInterval int    `json:"hello_interval"`      // Default 10
-	DeadInterval  int    `json:"dead_interval"`       // Default 40
+	Interfaces    string `json:"interfaces,omitempty"` // ether1, wlan1, all...
+	Area          string `json:"area"`                 // Area ID or name e.g. "Default" / "0.0.0.0"
+	Networks      string `json:"networks,omitempty"`   // CIDR e.g. "10.42.36.244/30"
+	NetworkType   string `json:"network_type"`         // broadcast, ptp, nbma, point-to-multipoint
+	Cost          int    `json:"cost"`                 // Metric, default 1
+	Priority      int    `json:"priority"`             // Default 128
+	HelloInterval int    `json:"hello_interval"`       // Default 10
+	DeadInterval  int    `json:"dead_interval"`        // Default 40
 	Passive       bool   `json:"passive"`
-	AuthType      string `json:"auth_type"` // none, simple, md5
+	Auth          string `json:"auth,omitempty"`       // none, simple, md5
 	AuthKey       string `json:"auth_key,omitempty"`
 	Disabled      bool   `json:"disabled"`
 	Comment       string `json:"comment,omitempty"`
+
+	// Backward compatibility aliases
+	Network   string `json:"network,omitempty"`
+	Interface string `json:"interface,omitempty"`
+	AuthType  string `json:"auth_type,omitempty"`
 }
 
-// OSPFNeighbor represents a live OSPF neighbor
+// OSPFInterfaceLive represents dynamic live OSPF interface state (/routing ospf interface)
+type OSPFInterfaceLive struct {
+	Flags      string `json:"flags"`       // "D" (dynamic)
+	Interface  string `json:"interface"`   // e.g. "eth0"
+	Address    string `json:"address"`     // e.g. "192.168.131.0/24"
+	Area       string `json:"area"`        // e.g. "Default" or "0.0.0.0"
+	InstanceID int    `json:"instance_id"` // 0
+	State      string `json:"state"`       // dr, backup, waiting, passive, ptp
+	Cost       int    `json:"cost"`
+	Priority   int    `json:"priority"`
+}
+
+// OSPFStaticNeighbor represents a static OSPF neighbor (/routing ospf static-neighbor)
+type OSPFStaticNeighbor struct {
+	ID           string `json:"id"`
+	Address      string `json:"address"`
+	Area         string `json:"area"`
+	PollInterval int    `json:"poll_interval"`
+	Cost         int    `json:"cost"`
+	Disabled     bool   `json:"disabled"`
+	Comment      string `json:"comment,omitempty"`
+}
+
+// OSPFNeighbor represents a live OSPF neighbor (/routing ospf neighbor)
 type OSPFNeighbor struct {
-	NeighborID string `json:"neighbor_id"`
-	Address    string `json:"address"`
-	Interface  string `json:"interface"`
-	Area       string `json:"area"`
-	State      string `json:"state"` // Full/DR, Full/Backup, 2-Way...
-	DeadTimer  string `json:"dead_timer"`
+	Flags        string `json:"flags"`         // "D" (dynamic)
+	Comment      string `json:"comment,omitempty"`
+	Instance     string `json:"instance"`      // "Default"
+	Area         string `json:"area"`          // "Default"
+	Address      string `json:"address"`       // "10.42.62.249"
+	State        string `json:"state"`         // "Full"
+	StateChanges int    `json:"state_changes"` // e.g. 6
+	NeighborID   string `json:"neighbor_id,omitempty"`
+	Interface    string `json:"interface,omitempty"`
+	DeadTimer    string `json:"dead_timer,omitempty"`
+	Priority     int    `json:"priority,omitempty"`
+}
+
+// OSPFLSA represents an LSA record in the Link-State Database (/routing ospf lsa)
+type OSPFLSA struct {
+	Flags      string `json:"flags"`       // "D", "SD"
+	Instance   string `json:"instance"`    // "Default"
+	Area       string `json:"area"`        // "Default"
+	Type       string `json:"type"`        // "router", "network", "as-external", "summary-net", "summary-asbr"
+	Originator string `json:"originator"`  // Router ID
+	ID         string `json:"id"`          // LS ID
+	Link       string `json:"link"`
+	LinkIndex  int    `json:"link_index"`
+	Sequence   string `json:"sequence"`    // e.g. "8000006e"
+	Age        int    `json:"age"`         // seconds
 }
 
 // OSPFRoute represents an active OSPF route
@@ -169,11 +239,14 @@ type DynamicRoutingSummary struct {
 
 // DynamicConfig stores all dynamic routing data on disk
 type DynamicConfig struct {
-	BGPInstance    BGPInstance         `json:"bgp_instance"`
-	BGPPeers       []BGPPeer           `json:"bgp_peers"`
-	BGPNetworks    []BGPNetwork        `json:"bgp_networks"`
-	OSPFInstance   OSPFInstance        `json:"ospf_instance"`
-	OSPFAreas      []OSPFArea          `json:"ospf_areas"`
-	OSPFInterfaces []OSPFInterface     `json:"ospf_interfaces"`
-	RoutingFilters []RoutingFilterRule `json:"routing_filters"`
+	BGPInstance    BGPInstance          `json:"bgp_instance"`
+	BGPPeers       []BGPPeer            `json:"bgp_peers"`
+	BGPNetworks    []BGPNetwork         `json:"bgp_networks"`
+	OSPFInstances  []OSPFInstance       `json:"ospf_instances"`
+	OSPFInstance   OSPFInstance         `json:"ospf_instance"` // Backward compatibility
+	OSPFAreas      []OSPFArea           `json:"ospf_areas"`
+	OSPFAreaRanges []OSPFAreaRange      `json:"ospf_area_ranges"`
+	OSPFInterfaces []OSPFInterface      `json:"ospf_interfaces"`
+	OSPFStaticNbrs []OSPFStaticNeighbor `json:"ospf_static_nbrs"`
+	RoutingFilters []RoutingFilterRule  `json:"routing_filters"`
 }

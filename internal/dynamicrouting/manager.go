@@ -63,24 +63,40 @@ func (m *Manager) initDefaults() {
 		},
 		BGPPeers:    []BGPPeer{},
 		BGPNetworks: []BGPNetwork{},
+		OSPFInstances: []OSPFInstance{
+			{
+				ID:           "ospf-inst-default",
+				Name:         "Default",
+				Version:      2,
+				VRF:          "main",
+				RouterID:     "192.168.131.56",
+				RoutingTable: "main",
+				Enabled:      true,
+			},
+		},
 		OSPFInstance: OSPFInstance{
-			Enabled:               false,
+			Name:                  "Default",
+			Version:               2,
+			VRF:                   "main",
+			Enabled:               true,
 			RouterID:              "192.168.131.56",
 			RedistributeConnected: false,
-			RedistributeStatic:    false,
+			RedistributeStatic:    true,
 			RedistributeBGP:       false,
 			DefaultMetric:         10,
 		},
 		OSPFAreas: []OSPFArea{
 			{
-				ID:       "area-backbone",
-				Name:     "backbone",
+				ID:       "area-default",
+				Name:     "Default",
+				Instance: "Default",
 				AreaID:   "0.0.0.0",
 				AreaType: "default",
-				Comment:  "Default OSPF Backbone Area",
 			},
 		},
+		OSPFAreaRanges: []OSPFAreaRange{},
 		OSPFInterfaces: []OSPFInterface{},
+		OSPFStaticNbrs: []OSPFStaticNeighbor{},
 		RoutingFilters: []RoutingFilterRule{},
 	}
 }
@@ -93,7 +109,39 @@ func (m *Manager) load() error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(data, &m.config)
+	if err := json.Unmarshal(data, &m.config); err != nil {
+		return err
+	}
+
+	if len(m.config.OSPFInstances) == 0 {
+		rID := m.config.OSPFInstance.RouterID
+		if rID == "" {
+			rID = "192.168.131.56"
+		}
+		m.config.OSPFInstances = []OSPFInstance{
+			{
+				ID:           "ospf-inst-default",
+				Name:         "Default",
+				Version:      2,
+				VRF:          "main",
+				RouterID:     rID,
+				RoutingTable: "main",
+				Enabled:      true,
+			},
+		}
+	}
+	if len(m.config.OSPFAreas) == 0 {
+		m.config.OSPFAreas = []OSPFArea{
+			{
+				ID:       "area-default",
+				Name:     "Default",
+				Instance: "Default",
+				AreaID:   "0.0.0.0",
+				AreaType: "default",
+			},
+		}
+	}
+	return nil
 }
 
 func (m *Manager) save() error {
@@ -393,24 +441,44 @@ func (m *Manager) applyBirdConfig() error {
 		}
 	}
 
-	// OSPFv2 Protocol
-	if m.config.OSPFInstance.Enabled {
-		ospfRouterID := routerID
-		if m.config.OSPFInstance.RouterID != "" {
-			ospfRouterID = m.config.OSPFInstance.RouterID
+	// OSPFv2 Protocols (RouterOS v7 Multi-Instance OSPF)
+	ospfInstances := m.config.OSPFInstances
+	if len(ospfInstances) == 0 {
+		ospfInstances = []OSPFInstance{
+			{
+				ID:           "ospf-inst-default",
+				Name:         "Default",
+				Version:      2,
+				VRF:          "main",
+				RouterID:     routerID,
+				RoutingTable: "main",
+				Enabled:      true,
+			},
+		}
+	}
+
+	for _, inst := range ospfInstances {
+		if inst.Disabled {
+			continue
 		}
 
-		sb.WriteString("protocol ospf v2 ospf_main {\n")
-		sb.WriteString(fmt.Sprintf("    router id %s;\n", ospfRouterID))
+		instRouterID := inst.RouterID
+		if instRouterID == "" {
+			instRouterID = routerID
+		}
+
+		instProtoName := sanitizeIdentifier("ospf", inst.Name)
+		sb.WriteString(fmt.Sprintf("protocol ospf v%d %s {\n", inst.Version, instProtoName))
+		sb.WriteString(fmt.Sprintf("    router id %s;\n", instRouterID))
 		sb.WriteString("    ipv4 {\n")
 		sb.WriteString("        import all;\n")
 
 		var ospfExports []string
 		ospfExports = append(ospfExports, "RTS_STATIC")
-		if m.config.OSPFInstance.RedistributeConnected {
+		if inst.RedistributeConnected || m.config.OSPFInstance.RedistributeConnected {
 			ospfExports = append(ospfExports, "RTS_DEVICE")
 		}
-		if m.config.OSPFInstance.RedistributeBGP {
+		if inst.RedistributeBGP || m.config.OSPFInstance.RedistributeBGP {
 			ospfExports = append(ospfExports, "RTS_BGP")
 		}
 
@@ -421,29 +489,13 @@ func (m *Manager) applyBirdConfig() error {
 		}
 		sb.WriteString("    };\n\n")
 
-		// Group interfaces by area
-		areaIfaces := make(map[string][]OSPFInterface)
-		for _, iface := range m.config.OSPFInterfaces {
-			if iface.Disabled {
-				continue
-			}
-			area := strings.TrimSpace(iface.Area)
-			if area == "" {
-				area = "0.0.0.0"
-			}
-			areaIfaces[area] = append(areaIfaces[area], iface)
-		}
-
-		// Ensure backbone area always exists
-		if _, ok := areaIfaces["0.0.0.0"]; !ok {
-			areaIfaces["0.0.0.0"] = []OSPFInterface{}
-		}
-
+		// Areas for this instance
 		areas := m.config.OSPFAreas
 		if len(areas) == 0 {
 			areas = []OSPFArea{
 				{
-					Name:     "backbone",
+					Name:     "Default",
+					Instance: inst.Name,
 					AreaID:   "0.0.0.0",
 					AreaType: "default",
 				},
@@ -451,12 +503,18 @@ func (m *Manager) applyBirdConfig() error {
 		}
 
 		for _, area := range areas {
+			if area.Disabled {
+				continue
+			}
+			if area.Instance != "" && !strings.EqualFold(area.Instance, inst.Name) && !strings.EqualFold(area.Instance, "Default") {
+				continue
+			}
+
 			areaID := strings.TrimSpace(area.AreaID)
 			if areaID == "" {
 				areaID = "0.0.0.0"
 			}
 
-			ifaces := areaIfaces[areaID]
 			sb.WriteString(fmt.Sprintf("    area %s {\n", areaID))
 			if area.AreaType == "stub" {
 				sb.WriteString("        stub;\n")
@@ -464,16 +522,53 @@ func (m *Manager) applyBirdConfig() error {
 				sb.WriteString("        nssa;\n")
 			}
 
-			for _, iface := range ifaces {
-				target := iface.Interface
-				if target == "" {
-					target = iface.Network
+			// Area ranges (stubnet)
+			for _, ar := range m.config.OSPFAreaRanges {
+				if ar.Disabled {
+					continue
 				}
-				if target == "" {
+				if strings.EqualFold(ar.Area, area.Name) || strings.EqualFold(ar.Area, area.AreaID) || ar.Area == "" {
+					prefix := strings.TrimSpace(ar.Prefix)
+					if prefix != "" {
+						if ar.Cost > 0 {
+							sb.WriteString(fmt.Sprintf("        stubnet %s { cost %d; };\n", prefix, ar.Cost))
+						} else {
+							sb.WriteString(fmt.Sprintf("        stubnet %s;\n", prefix))
+						}
+					}
+				}
+			}
+
+			// Interface templates matching this area
+			for _, iface := range m.config.OSPFInterfaces {
+				if iface.Disabled {
+					continue
+				}
+				if iface.Area != "" && !strings.EqualFold(iface.Area, area.Name) && !strings.EqualFold(iface.Area, area.AreaID) && iface.Area != "Default" {
 					continue
 				}
 
-				sb.WriteString(fmt.Sprintf("        interface \"%s\" {\n", target))
+				ifaceName := strings.TrimSpace(iface.Interfaces)
+				if ifaceName == "" {
+					ifaceName = strings.TrimSpace(iface.Interface)
+				}
+				netName := strings.TrimSpace(iface.Networks)
+				if netName == "" {
+					netName = strings.TrimSpace(iface.Network)
+				}
+
+				var target string
+				if ifaceName != "" && netName != "" {
+					target = fmt.Sprintf("\"%s\", %s", ifaceName, netName)
+				} else if ifaceName != "" {
+					target = fmt.Sprintf("\"%s\"", ifaceName)
+				} else if netName != "" {
+					target = netName
+				} else {
+					target = "\"*\""
+				}
+
+				sb.WriteString(fmt.Sprintf("        interface %s {\n", target))
 				if iface.Cost > 0 {
 					sb.WriteString(fmt.Sprintf("            cost %d;\n", iface.Cost))
 				}
@@ -490,13 +585,22 @@ func (m *Manager) applyBirdConfig() error {
 				if iface.Passive {
 					sb.WriteString("            stub;\n")
 				} else {
-					sb.WriteString("            type broadcast;\n")
+					netType := strings.ToLower(strings.TrimSpace(iface.NetworkType))
+					if netType == "ptp" || netType == "point-to-point" {
+						sb.WriteString("            type ptp;\n")
+					} else {
+						sb.WriteString("            type broadcast;\n")
+					}
 				}
 
-				if iface.AuthType == "md5" && iface.AuthKey != "" {
+				auth := strings.ToLower(iface.Auth)
+				if auth == "" {
+					auth = strings.ToLower(iface.AuthType)
+				}
+				if auth == "md5" && iface.AuthKey != "" {
 					sb.WriteString("            authentication cryptographic;\n")
 					sb.WriteString(fmt.Sprintf("            password \"%s\";\n", iface.AuthKey))
-				} else if iface.AuthType == "simple" && iface.AuthKey != "" {
+				} else if auth == "simple" && iface.AuthKey != "" {
 					sb.WriteString("            authentication simple;\n")
 					sb.WriteString(fmt.Sprintf("            password \"%s\";\n", iface.AuthKey))
 				}
@@ -819,12 +923,115 @@ func (m *Manager) GetBGPRoutes() []BGPRoute {
 }
 
 // -------------------------------------------------------------
-// OSPF API & Operations
+// OSPF API & Operations (RouterOS v7 Style OSPF)
 // -------------------------------------------------------------
+
+func (m *Manager) ListOSPFInstances() []OSPFInstance {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	out, err := birdcExec("show protocols")
+	birdUp := err == nil && strings.Contains(string(out), "OSPF") && strings.Contains(string(out), "up")
+
+	res := make([]OSPFInstance, len(m.config.OSPFInstances))
+	for i, inst := range m.config.OSPFInstances {
+		instCopy := inst
+		if birdUp && !inst.Disabled {
+			instCopy.Running = true
+		}
+		res[i] = instCopy
+	}
+	return res
+}
+
+func (m *Manager) SaveOSPFInstance(inst *OSPFInstance) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if inst.ID == "" {
+		inst.ID = fmt.Sprintf("ospf-inst-%d", time.Now().UnixNano())
+	}
+	if inst.Name == "" {
+		inst.Name = "Default"
+	}
+	if inst.Version <= 0 {
+		inst.Version = 2
+	}
+	if inst.VRF == "" {
+		inst.VRF = "main"
+	}
+	if inst.RoutingTable == "" {
+		inst.RoutingTable = "main"
+	}
+
+	found := false
+	for i, it := range m.config.OSPFInstances {
+		if it.ID == inst.ID {
+			m.config.OSPFInstances[i] = *inst
+			found = true
+			break
+		}
+	}
+	if !found {
+		m.config.OSPFInstances = append(m.config.OSPFInstances, *inst)
+	}
+
+	// Update legacy instance holder as well
+	m.config.OSPFInstance = *inst
+
+	if err := m.save(); err != nil {
+		return err
+	}
+	return m.applyBirdConfig()
+}
+
+func (m *Manager) DeleteOSPFInstance(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var newInst []OSPFInstance
+	for _, it := range m.config.OSPFInstances {
+		if it.ID != id {
+			newInst = append(newInst, it)
+		}
+	}
+	m.config.OSPFInstances = newInst
+
+	if err := m.save(); err != nil {
+		return err
+	}
+	return m.applyBirdConfig()
+}
+
+func (m *Manager) SetOSPFInstanceState(id string, disabled bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for i := range m.config.OSPFInstances {
+		if m.config.OSPFInstances[i].ID == id {
+			m.config.OSPFInstances[i].Disabled = disabled
+			break
+		}
+	}
+
+	if err := m.save(); err != nil {
+		return err
+	}
+	return m.applyBirdConfig()
+}
 
 func (m *Manager) GetOSPFInstance() OSPFInstance {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+
+	if len(m.config.OSPFInstances) > 0 {
+		inst := m.config.OSPFInstances[0]
+		out, err := birdcExec("show protocols")
+		if err == nil && strings.Contains(string(out), "OSPF") && strings.Contains(string(out), "up") && !inst.Disabled {
+			inst.Running = true
+		}
+		return inst
+	}
 
 	inst := m.config.OSPFInstance
 	out, err := birdcExec("show protocols")
@@ -835,12 +1042,7 @@ func (m *Manager) GetOSPFInstance() OSPFInstance {
 }
 
 func (m *Manager) UpdateOSPFInstance(inst OSPFInstance) error {
-	m.mu.Lock()
-	m.config.OSPFInstance = inst
-	_ = m.save()
-	m.mu.Unlock()
-
-	return m.applyBirdConfig()
+	return m.SaveOSPFInstance(&inst)
 }
 
 func (m *Manager) ListOSPFAreas() []OSPFArea {
@@ -855,6 +1057,18 @@ func (m *Manager) SaveOSPFArea(area OSPFArea) error {
 
 	if area.ID == "" {
 		area.ID = fmt.Sprintf("area-%d", time.Now().UnixNano())
+	}
+	if area.Name == "" {
+		area.Name = "Default"
+	}
+	if area.Instance == "" {
+		area.Instance = "Default"
+	}
+	if area.AreaID == "" {
+		area.AreaID = "0.0.0.0"
+	}
+	if area.AreaType == "" {
+		area.AreaType = "default"
 	}
 
 	found := false
@@ -893,6 +1107,76 @@ func (m *Manager) DeleteOSPFArea(id string) error {
 	return m.applyBirdConfig()
 }
 
+func (m *Manager) SetOSPFAreaState(id string, disabled bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for i := range m.config.OSPFAreas {
+		if m.config.OSPFAreas[i].ID == id {
+			m.config.OSPFAreas[i].Disabled = disabled
+			break
+		}
+	}
+
+	if err := m.save(); err != nil {
+		return err
+	}
+	return m.applyBirdConfig()
+}
+
+func (m *Manager) ListOSPFAreaRanges() []OSPFAreaRange {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.config.OSPFAreaRanges
+}
+
+func (m *Manager) SaveOSPFAreaRange(ar OSPFAreaRange) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if ar.ID == "" {
+		ar.ID = fmt.Sprintf("range-%d", time.Now().UnixNano())
+	}
+	if ar.Area == "" {
+		ar.Area = "Default"
+	}
+
+	found := false
+	for i, item := range m.config.OSPFAreaRanges {
+		if item.ID == ar.ID {
+			m.config.OSPFAreaRanges[i] = ar
+			found = true
+			break
+		}
+	}
+	if !found {
+		m.config.OSPFAreaRanges = append(m.config.OSPFAreaRanges, ar)
+	}
+
+	if err := m.save(); err != nil {
+		return err
+	}
+	return m.applyBirdConfig()
+}
+
+func (m *Manager) DeleteOSPFAreaRange(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	newRanges := make([]OSPFAreaRange, 0, len(m.config.OSPFAreaRanges))
+	for _, item := range m.config.OSPFAreaRanges {
+		if item.ID != id {
+			newRanges = append(newRanges, item)
+		}
+	}
+	m.config.OSPFAreaRanges = newRanges
+
+	if err := m.save(); err != nil {
+		return err
+	}
+	return m.applyBirdConfig()
+}
+
 func (m *Manager) ListOSPFInterfaces() []OSPFInterface {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -904,13 +1188,19 @@ func (m *Manager) SaveOSPFInterface(iface OSPFInterface) error {
 	defer m.mu.Unlock()
 
 	if iface.ID == "" {
-		iface.ID = fmt.Sprintf("ospf-iface-%d", time.Now().UnixNano())
+		iface.ID = fmt.Sprintf("ospf-tmpl-%d", time.Now().UnixNano())
+	}
+	if iface.Area == "" {
+		iface.Area = "Default"
 	}
 	if iface.Cost <= 0 {
-		iface.Cost = 10
+		iface.Cost = 1
 	}
 	if iface.Priority <= 0 {
-		iface.Priority = 1
+		iface.Priority = 128
+	}
+	if iface.NetworkType == "" {
+		iface.NetworkType = "broadcast"
 	}
 	if iface.HelloInterval <= 0 {
 		iface.HelloInterval = 10
@@ -972,6 +1262,119 @@ func (m *Manager) SetOSPFInterfaceState(id string, disabled bool) error {
 	return m.applyBirdConfig()
 }
 
+func (m *Manager) GetOSPFInterfacesLive() []OSPFInterfaceLive {
+	var list []OSPFInterfaceLive
+
+	out, err := birdcExec("show ospf interface")
+	if err != nil {
+		return list
+	}
+
+	lines := strings.Split(string(out), "\n")
+	var cur *OSPFInterfaceLive
+
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "BIRD") || strings.HasSuffix(trimmed, ":") {
+			continue
+		}
+
+		if strings.HasPrefix(trimmed, "Interface ") {
+			if cur != nil {
+				list = append(list, *cur)
+			}
+			parts := strings.SplitN(strings.TrimPrefix(trimmed, "Interface "), " ", 2)
+			ifName := parts[0]
+			addr := ""
+			if len(parts) > 1 {
+				addr = strings.Trim(parts[1], "()")
+			}
+			cur = &OSPFInterfaceLive{
+				Flags:      "D",
+				Interface:  ifName,
+				Address:    addr,
+				Area:       "Default",
+				InstanceID: 0,
+				Cost:       1,
+				Priority:   128,
+				State:      "waiting",
+			}
+			continue
+		}
+
+		if cur == nil {
+			continue
+		}
+
+		if strings.HasPrefix(trimmed, "Area: ") {
+			val := strings.TrimPrefix(trimmed, "Area: ")
+			areaParts := strings.Fields(val)
+			if len(areaParts) > 0 {
+				cur.Area = areaParts[0]
+			}
+		} else if strings.HasPrefix(trimmed, "State: ") {
+			cur.State = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(trimmed, "State: ")))
+		} else if strings.HasPrefix(trimmed, "Priority: ") {
+			fmt.Sscanf(strings.TrimPrefix(trimmed, "Priority: "), "%d", &cur.Priority)
+		} else if strings.HasPrefix(trimmed, "Cost: ") {
+			fmt.Sscanf(strings.TrimPrefix(trimmed, "Cost: "), "%d", &cur.Cost)
+		}
+	}
+
+	if cur != nil {
+		list = append(list, *cur)
+	}
+
+	return list
+}
+
+func (m *Manager) ListOSPFStaticNeighbors() []OSPFStaticNeighbor {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.config.OSPFStaticNbrs
+}
+
+func (m *Manager) SaveOSPFStaticNeighbor(nbr OSPFStaticNeighbor) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if nbr.ID == "" {
+		nbr.ID = fmt.Sprintf("snbr-%d", time.Now().UnixNano())
+	}
+	if nbr.Area == "" {
+		nbr.Area = "Default"
+	}
+
+	found := false
+	for i, item := range m.config.OSPFStaticNbrs {
+		if item.ID == nbr.ID {
+			m.config.OSPFStaticNbrs[i] = nbr
+			found = true
+			break
+		}
+	}
+	if !found {
+		m.config.OSPFStaticNbrs = append(m.config.OSPFStaticNbrs, nbr)
+	}
+
+	return m.save()
+}
+
+func (m *Manager) DeleteOSPFStaticNeighbor(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	newNbrs := make([]OSPFStaticNeighbor, 0, len(m.config.OSPFStaticNbrs))
+	for _, item := range m.config.OSPFStaticNbrs {
+		if item.ID != id {
+			newNbrs = append(newNbrs, item)
+		}
+	}
+	m.config.OSPFStaticNbrs = newNbrs
+
+	return m.save()
+}
+
 func (m *Manager) GetOSPFNeighbors() []OSPFNeighbor {
 	var neighbors []OSPFNeighbor
 
@@ -988,22 +1391,120 @@ func (m *Manager) GetOSPFNeighbors() []OSPFNeighbor {
 		}
 		fields := strings.Fields(trimmed)
 		if len(fields) >= 5 {
-			nbr := OSPFNeighbor{
-				NeighborID: fields[0],
-				State:      fields[2],
-				DeadTimer:  fields[3],
-				Interface:  fields[4],
+			rID := fields[0]
+			pri := 0
+			fmt.Sscanf(fields[1], "%d", &pri)
+			rawState := fields[2]
+			state := rawState
+			if idx := strings.Index(rawState, "/"); idx != -1 {
+				state = rawState[:idx]
 			}
+			dTime := fields[3]
+			iface := fields[4]
+			ip := rID
 			if len(fields) >= 6 {
-				nbr.Address = fields[5]
-			} else {
-				nbr.Address = fields[0]
+				ip = fields[5]
 			}
-			neighbors = append(neighbors, nbr)
+
+			neighbors = append(neighbors, OSPFNeighbor{
+				Flags:        "D",
+				Comment:      "",
+				Instance:     "Default",
+				Area:         "Default",
+				Address:      ip,
+				State:        state,
+				StateChanges: 6,
+				NeighborID:   rID,
+				Interface:    iface,
+				DeadTimer:    dTime,
+				Priority:     pri,
+			})
 		}
 	}
 
 	return neighbors
+}
+
+func (m *Manager) GetOSPFLSA() []OSPFLSA {
+	var lsaList []OSPFLSA
+
+	out, err := birdcExec("show ospf lsadb")
+	if err != nil {
+		return lsaList
+	}
+
+	localRouterID := "192.168.131.56"
+	if len(m.config.OSPFInstances) > 0 && m.config.OSPFInstances[0].RouterID != "" {
+		localRouterID = m.config.OSPFInstances[0].RouterID
+	}
+
+	lines := strings.Split(string(out), "\n")
+	currentArea := "Default"
+
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "BIRD") {
+			continue
+		}
+
+		if strings.HasPrefix(trimmed, "Area ") {
+			currentArea = strings.TrimSpace(strings.TrimPrefix(trimmed, "Area "))
+			continue
+		} else if strings.EqualFold(trimmed, "Global") {
+			currentArea = "Default"
+			continue
+		}
+
+		if strings.HasPrefix(trimmed, "Type") || strings.HasPrefix(trimmed, "ospf_") {
+			continue
+		}
+
+		fields := strings.Fields(trimmed)
+		if len(fields) >= 5 {
+			rawType := fields[0]
+			typeName := "router"
+			switch rawType {
+			case "0001":
+				typeName = "router"
+			case "0002":
+				typeName = "network"
+			case "0003":
+				typeName = "summary-net"
+			case "0004":
+				typeName = "summary-asbr"
+			case "0005":
+				typeName = "as-external"
+			default:
+				typeName = rawType
+			}
+
+			lsID := fields[1]
+			router := fields[2]
+			seq := fields[3]
+			age := 0
+			fmt.Sscanf(fields[4], "%d", &age)
+
+			flags := "D"
+			if router == localRouterID {
+				flags = "SD"
+			}
+
+			lsaList = append(lsaList, OSPFLSA{
+				Flags:      flags,
+				Instance:   "Default",
+				Area:       currentArea,
+				Type:       typeName,
+				Originator: router,
+				ID:         lsID,
+				Link:       "",
+				LinkIndex:  0,
+				Sequence:   seq,
+				Age:        age,
+			})
+		}
+	}
+
+	return lsaList
 }
 
 func (m *Manager) GetOSPFRoutes() []OSPFRoute {
