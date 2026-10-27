@@ -2,15 +2,16 @@ package dhcp
 
 import "time"
 
-// DHCPServerInstance represents an interface-bound DHCP server (/ip dhcp-server)
+// DHCPServerInstance represents an interface-bound DHCP server
 type DHCPServerInstance struct {
 	ID            string `json:"id"`
 	Name          string `json:"name"`           // e.g. "dhcp1", "defconf"
 	Interface     string `json:"interface"`      // e.g. "bridge1", "eth0"
+	Network       string `json:"network"`        // Assigned DHCP Network CIDR or ID e.g. "192.168.88.0/24"
 	LeaseTime     string `json:"lease_time"`     // e.g. "12h", "1d", "30m"
 	AddressPool   string `json:"address_pool"`   // e.g. "192.168.88.10-192.168.88.254"
 	Authoritative bool   `json:"authoritative"`  // default true
-	Disabled      bool   `json:"disabled"`       // MikroTik 'X' flag
+	Disabled      bool   `json:"disabled"`       // 'X' flag
 	Comment       string `json:"comment,omitempty"`
 
 	// Runtime telemetry

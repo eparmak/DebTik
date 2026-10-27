@@ -12670,6 +12670,7 @@ function renderDHCPServers() {
       <td class="py-2.5 px-3 text-center">${renderMikroTikFlag(s.running, s.disabled)}</td>
       <td class="py-2.5 px-3 font-bold text-white font-mono">${escapeHtml(s.name)}</td>
       <td class="py-2.5 px-3 font-mono text-cyan-400 font-semibold">${escapeHtml(s.interface)}</td>
+      <td class="py-2.5 px-3 font-mono font-semibold">${s.network ? `<span class="px-2 py-0.5 rounded text-[11px] bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-bold">${escapeHtml(s.network)}</span>` : '<span class="text-slate-500 italic text-[11px]">Unassigned</span>'}</td>
       <td class="py-2.5 px-3 font-mono text-emerald-400">${escapeHtml(s.address_pool)}</td>
       <td class="py-2.5 px-3 font-mono text-slate-300">${escapeHtml(s.lease_time || '12h')}</td>
       <td class="py-2.5 px-3 font-mono text-slate-300">${s.authoritative ? '<span class="text-emerald-400 font-bold">yes</span>' : '<span class="text-slate-500">no</span>'}</td>
@@ -12800,6 +12801,43 @@ function renderDHCPOptions() {
 }
 
 // ==================== MODALS & ACTIONS: SERVER ====================
+function populateDHCPNetworkSelect(elemId, selectedVal) {
+  const sel = document.getElementById(elemId);
+  if (!sel) return;
+  sel.innerHTML = '<option value="">Select network subnet...</option>';
+  const networks = state.dhcpNetworks || [];
+  networks.forEach(n => {
+    const opt = document.createElement('option');
+    opt.value = n.address;
+    opt.innerText = `${n.address} (Gateway: ${n.gateway || 'None'}${n.comment ? ' - ' + n.comment : ''})`;
+    if (selectedVal && (selectedVal === n.address || selectedVal === n.id)) {
+      opt.selected = true;
+    }
+    sel.appendChild(opt);
+  });
+}
+
+function onDHCPServerNetworkChange() {
+  const netSel = document.getElementById('dhcp-server-modal-network');
+  if (!netSel) return;
+  const netVal = netSel.value;
+  if (!netVal) return;
+  const poolInput = document.getElementById('dhcp-server-modal-pool');
+  if (!poolInput) return;
+
+  // Auto-calculate suggested address pool based on subnet CIDR
+  const parts = netVal.split('/');
+  const ip = parts[0];
+  const cidr = parseInt(parts[1] || '24', 10);
+  if (cidr === 24) {
+    const octets = ip.split('.');
+    if (octets.length === 4) {
+      const base = `${octets[0]}.${octets[1]}.${octets[2]}`;
+      poolInput.value = `${base}.10-${base}.254`;
+    }
+  }
+}
+
 function openAddDHCPServerModal() {
   document.getElementById('dhcp-server-modal-title').innerText = 'Add DHCP Server';
   document.getElementById('dhcp-server-modal-id').value = '';
@@ -12811,6 +12849,14 @@ function openAddDHCPServerModal() {
   document.getElementById('dhcp-server-modal-disabled').checked = false;
 
   populateDHCPIfaceSelect('dhcp-server-modal-iface', '');
+  
+  const networks = state.dhcpNetworks || [];
+  const defaultNet = networks.length > 0 ? networks[0].address : '';
+  populateDHCPNetworkSelect('dhcp-server-modal-network', defaultNet);
+  if (defaultNet) {
+    onDHCPServerNetworkChange();
+  }
+
   document.getElementById('dhcp-server-instance-modal').classList.remove('hidden');
 }
 
@@ -12827,6 +12873,7 @@ function openEditDHCPServerModal(id) {
   document.getElementById('dhcp-server-modal-disabled').checked = !!s.disabled;
 
   populateDHCPIfaceSelect('dhcp-server-modal-iface', s.interface);
+  populateDHCPNetworkSelect('dhcp-server-modal-network', s.network || '');
   document.getElementById('dhcp-server-instance-modal').classList.remove('hidden');
 }
 
@@ -12839,6 +12886,7 @@ async function submitSaveDHCPServer(e) {
   const id = document.getElementById('dhcp-server-modal-id').value;
   const name = document.getElementById('dhcp-server-modal-name').value.trim();
   const iface = document.getElementById('dhcp-server-modal-iface').value;
+  const network = document.getElementById('dhcp-server-modal-network').value.trim();
   const pool = document.getElementById('dhcp-server-modal-pool').value.trim();
   const leaseTime = document.getElementById('dhcp-server-modal-leasetime').value.trim() || '12h';
   const comment = document.getElementById('dhcp-server-modal-comment').value.trim();
@@ -12853,6 +12901,7 @@ async function submitSaveDHCPServer(e) {
         id,
         name,
         interface: iface,
+        network,
         address_pool: pool,
         lease_time: leaseTime,
         authoritative,

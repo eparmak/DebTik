@@ -771,6 +771,7 @@
                       <th class="py-2.5 px-3 w-12 text-center">Flag</th>
                       <th class="py-2.5 px-3">Name</th>
                       <th class="py-2.5 px-3">Interface</th>
+                      <th class="py-2.5 px-3">Assigned Network</th>
                       <th class="py-2.5 px-3">Address Pool</th>
                       <th class="py-2.5 px-3">Lease Time</th>
                       <th class="py-2.5 px-3">Authoritative</th>
@@ -9613,20 +9614,29 @@
 
         <div class="grid grid-cols-2 gap-4">
           <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Assigned Network (Subnet) *</label>
+            <select id="dhcp-server-modal-network" onchange="onDHCPServerNetworkChange()" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-emerald-500">
+              <option value="">Select network subnet...</option>
+            </select>
+            <span class="text-[10px] text-slate-400">Distributes Gateway, DNS, NTP & Options</span>
+          </div>
+          <div>
             <label class="block font-semibold text-slate-300 mb-1.5">Address Pool (Range) *</label>
             <input type="text" id="dhcp-server-modal-pool" placeholder="192.168.88.10-192.168.88.254" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-emerald-500">
             <span class="text-[10px] text-slate-400">Format: startIP-endIP</span>
           </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
           <div>
             <label class="block font-semibold text-slate-300 mb-1.5">Lease Time</label>
             <input type="text" id="dhcp-server-modal-leasetime" value="12h" placeholder="12h, 1d, 30m" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-emerald-500">
             <span class="text-[10px] text-slate-400">Default: 12h</span>
           </div>
-        </div>
-
-        <div>
-          <label class="block font-semibold text-slate-300 mb-1.5">Comment</label>
-          <input type="text" id="dhcp-server-modal-comment" placeholder="LAN Office Pool" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-emerald-500">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Comment</label>
+            <input type="text" id="dhcp-server-modal-comment" placeholder="LAN Office Pool" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-emerald-500">
+          </div>
         </div>
 
         <div class="flex items-center justify-between pt-2 border-t border-slate-800/80">
@@ -10159,6 +10169,6 @@
   </div>
 
   <datalist id="fw-addrlist-datalist"></datalist>
-  <script src="app.js?v=10.0"></script>
+  <script src="app.js?v=11.0"></script>
 </body>
 </html>
