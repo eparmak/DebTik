@@ -93,6 +93,13 @@ func BuildIPTablesRestore(filterRules []FilterRule, natRules []NATRule, mangleRu
 				userMangleChains[ch] = true
 			}
 		}
+		if r.Action == "jump" && r.JumpTarget != "" {
+			jt := strings.ToUpper(r.JumpTarget)
+			if jt != "ACCEPT" && jt != "DROP" && jt != "RETURN" && !userMangleChains[jt] {
+				sb.WriteString(fmt.Sprintf(":%s - [0:0]\n", jt))
+				userMangleChains[jt] = true
+			}
+		}
 	}
 
 	for _, r := range mangleRules {
@@ -122,6 +129,13 @@ func BuildIPTablesRestore(filterRules []FilterRule, natRules []NATRule, mangleRu
 				userNATChains[ch] = true
 			}
 		}
+		if r.Action == "jump" && r.JumpTarget != "" {
+			jt := strings.ToUpper(r.JumpTarget)
+			if jt != "ACCEPT" && jt != "RETURN" && !userNATChains[jt] {
+				sb.WriteString(fmt.Sprintf(":%s - [0:0]\n", jt))
+				userNATChains[jt] = true
+			}
+		}
 	}
 
 	for _, r := range natRules {
@@ -148,6 +162,13 @@ func BuildIPTablesRestore(filterRules []FilterRule, natRules []NATRule, mangleRu
 			if !userFilterChains[ch] {
 				sb.WriteString(fmt.Sprintf(":%s - [0:0]\n", ch))
 				userFilterChains[ch] = true
+			}
+		}
+		if r.Action == "jump" && r.JumpTarget != "" {
+			jt := strings.ToUpper(r.JumpTarget)
+			if jt != "ACCEPT" && jt != "DROP" && jt != "REJECT" && jt != "RETURN" && !userFilterChains[jt] {
+				sb.WriteString(fmt.Sprintf(":%s - [0:0]\n", jt))
+				userFilterChains[jt] = true
 			}
 		}
 	}
@@ -204,6 +225,14 @@ func buildFilterRuleLine(r FilterRule) string {
 		if r.LogPrefix != "" {
 			args = append(args, fmt.Sprintf("--log-prefix \"%s: \"", r.LogPrefix))
 		}
+	case "add-src-to-address-list":
+		if r.AddressList != "" {
+			args = append(args, fmt.Sprintf("-j SET --add-set %s src", GetIPSetName(r.AddressList)))
+		}
+	case "add-dst-to-address-list":
+		if r.AddressList != "" {
+			args = append(args, fmt.Sprintf("-j SET --add-set %s dst", GetIPSetName(r.AddressList)))
+		}
 	case "passthrough":
 		// in iptables, passthrough continues evaluation
 		return ""
@@ -256,6 +285,23 @@ func buildNATRuleLine(r NATRule) string {
 		} else {
 			args = append(args, "-j REDIRECT")
 		}
+	case "jump":
+		if r.JumpTarget != "" {
+			args = append(args, fmt.Sprintf("-j %s", strings.ToUpper(r.JumpTarget)))
+		}
+	case "log":
+		args = append(args, "-j LOG")
+		if r.LogPrefix != "" {
+			args = append(args, fmt.Sprintf("--log-prefix \"%s: \"", r.LogPrefix))
+		}
+	case "add-src-to-address-list":
+		if r.AddressList != "" {
+			args = append(args, fmt.Sprintf("-j SET --add-set %s src", GetIPSetName(r.AddressList)))
+		}
+	case "add-dst-to-address-list":
+		if r.AddressList != "" {
+			args = append(args, fmt.Sprintf("-j SET --add-set %s dst", GetIPSetName(r.AddressList)))
+		}
 	case "accept":
 		args = append(args, "-j ACCEPT")
 	case "return":
@@ -303,14 +349,49 @@ func buildMangleRuleLine(r MangleRule) string {
 		} else {
 			args = append(args, fmt.Sprintf("--set-mss %s", r.NewMSS))
 		}
-	case "set-dscp":
+	case "set-dscp", "change-dscp":
 		if r.NewDSCP > 0 {
 			args = append(args, fmt.Sprintf("-j DSCP --set-dscp %d", r.NewDSCP))
+		}
+	case "change-ttl":
+		if r.NewTTL != "" {
+			if strings.HasPrefix(r.NewTTL, "+") {
+				args = append(args, fmt.Sprintf("-j TTL --ttl-inc %s", strings.TrimPrefix(r.NewTTL, "+")))
+			} else if strings.HasPrefix(r.NewTTL, "-") {
+				args = append(args, fmt.Sprintf("-j TTL --ttl-dec %s", strings.TrimPrefix(r.NewTTL, "-")))
+			} else {
+				args = append(args, fmt.Sprintf("-j TTL --ttl-set %s", r.NewTTL))
+			}
+		}
+	case "set-priority":
+		if r.NewPriority != "" && chain == "POSTROUTING" {
+			args = append(args, fmt.Sprintf("-j CLASSIFY --set-class 0:%s", r.NewPriority))
+		}
+	case "drop":
+		args = append(args, "-j DROP")
+	case "jump":
+		if r.JumpTarget != "" {
+			args = append(args, fmt.Sprintf("-j %s", strings.ToUpper(r.JumpTarget)))
+		}
+	case "log":
+		args = append(args, "-j LOG")
+		if r.LogPrefix != "" {
+			args = append(args, fmt.Sprintf("--log-prefix \"%s: \"", r.LogPrefix))
+		}
+	case "add-src-to-address-list":
+		if r.AddressList != "" {
+			args = append(args, fmt.Sprintf("-j SET --add-set %s src", GetIPSetName(r.AddressList)))
+		}
+	case "add-dst-to-address-list":
+		if r.AddressList != "" {
+			args = append(args, fmt.Sprintf("-j SET --add-set %s dst", GetIPSetName(r.AddressList)))
 		}
 	case "accept":
 		args = append(args, "-j ACCEPT")
 	case "return":
 		args = append(args, "-j RETURN")
+	case "clear-df", "strip-ipv4-options", "route", "sniff-pc", "sniff-tzsp", "passthrough":
+		return ""
 	default:
 		return ""
 	}

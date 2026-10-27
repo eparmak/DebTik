@@ -145,18 +145,21 @@ func (m *FirewallManager) Apply() error {
 		if !r.Disabled {
 			if r.SrcAddressList != "" { refLists = append(refLists, r.SrcAddressList) }
 			if r.DstAddressList != "" { refLists = append(refLists, r.DstAddressList) }
+			if r.AddressList != "" { refLists = append(refLists, r.AddressList) }
 		}
 	}
 	for _, r := range m.natRules {
 		if !r.Disabled {
 			if r.SrcAddressList != "" { refLists = append(refLists, r.SrcAddressList) }
 			if r.DstAddressList != "" { refLists = append(refLists, r.DstAddressList) }
+			if r.AddressList != "" { refLists = append(refLists, r.AddressList) }
 		}
 	}
 	for _, r := range m.mangleRules {
 		if !r.Disabled {
 			if r.SrcAddressList != "" { refLists = append(refLists, r.SrcAddressList) }
 			if r.DstAddressList != "" { refLists = append(refLists, r.DstAddressList) }
+			if r.AddressList != "" { refLists = append(refLists, r.AddressList) }
 		}
 	}
 

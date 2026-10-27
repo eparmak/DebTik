@@ -158,6 +158,10 @@ type MangleRule struct {
 	NewPacketMark      string   `json:"new_packet_mark,omitempty"`
 	NewMSS             string   `json:"new_mss,omitempty"` // e.g. "1440" or "clamp-to-pmtu"
 	NewDSCP            int      `json:"new_dscp,omitempty"`
+	NewTTL             string   `json:"new_ttl,omitempty"`
+	NewPriority        string   `json:"new_priority,omitempty"`
+	Route              string   `json:"route,omitempty"`
+	SniffTarget        string   `json:"sniff_target,omitempty"`
 	Passthrough        bool     `json:"passthrough"` // default true in MikroTik
 	SrcAddress         string   `json:"src_address,omitempty"`
 	DstAddress         string   `json:"dst_address,omitempty"`
