@@ -73,3 +73,31 @@
 .glow-cyan {
   box-shadow: 0 0 25px -5px rgba(6, 182, 212, 0.2);
 }
+
+/* Sortable Table Headers (WinBox / WebFig Style) */
+th.table-sortable {
+  cursor: pointer !important;
+  user-select: none !important;
+  transition: background-color 0.15s ease, color 0.15s ease;
+  position: relative;
+}
+
+th.table-sortable:hover {
+  background-color: rgba(30, 41, 59, 0.6) !important;
+  color: #ffffff !important;
+}
+
+th.table-sorted-active {
+  color: #38bdf8 !important;
+  background-color: rgba(14, 165, 233, 0.08) !important;
+}
+
+.table-sort-icon {
+  display: inline-block;
+  margin-left: 5px;
+  font-size: 10px;
+  line-height: 1;
+  vertical-align: middle;
+  font-family: monospace;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
