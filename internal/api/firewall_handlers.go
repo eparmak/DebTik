@@ -2,7 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"time"
 
 	"proxmox-router/internal/firewall"
 	"proxmox-router/internal/routing"
@@ -32,6 +34,9 @@ func (s *Server) handleSaveFilterRule(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&rule); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
+	}
+	if rule.ID == "" {
+		rule.ID = fmt.Sprintf("filter-%d", time.Now().UnixNano())
 	}
 	if err := s.fwMgr.SaveFilterRule(rule); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
