@@ -811,6 +811,47 @@ func (m *BridgeManager) SyncAll() {
 	}
 }
 
+// RenameInterface updates bridge, port, and VLAN configurations when an interface is renamed.
+func (m *BridgeManager) RenameInterface(oldName, newName string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	changed := false
+	for _, b := range m.bridges {
+		if b.Name == oldName {
+			b.Name = newName
+			changed = true
+		}
+	}
+	for _, p := range m.ports {
+		if p.Interface == oldName {
+			p.Interface = newName
+			changed = true
+		}
+	}
+	for _, v := range m.vlans {
+		if v.Bridge == oldName {
+			v.Bridge = newName
+			changed = true
+		}
+		for i, tagged := range v.Tagged {
+			if tagged == oldName {
+				v.Tagged[i] = newName
+				changed = true
+			}
+		}
+		for i, untagged := range v.Untagged {
+			if untagged == oldName {
+				v.Untagged[i] = newName
+				changed = true
+			}
+		}
+	}
+	if changed {
+		_ = m.save()
+	}
+}
+
 // Helper: parse "10" or "10,20,30" or "10-20" into int slice
 func parseVLANRange(s string) []int {
 	var result []int

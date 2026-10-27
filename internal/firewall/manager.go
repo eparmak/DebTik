@@ -593,3 +593,45 @@ func (m *FirewallManager) GetSummary() FirewallSummary {
 		ActiveConnections: len(conns),
 	}
 }
+
+// RenameInterface updates firewall rule interface names when an interface is renamed.
+func (m *FirewallManager) RenameInterface(oldName, newName string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	changed := false
+	for i := range m.filterRules {
+		if m.filterRules[i].InInterface == oldName {
+			m.filterRules[i].InInterface = newName
+			changed = true
+		}
+		if m.filterRules[i].OutInterface == oldName {
+			m.filterRules[i].OutInterface = newName
+			changed = true
+		}
+	}
+	for i := range m.natRules {
+		if m.natRules[i].InInterface == oldName {
+			m.natRules[i].InInterface = newName
+			changed = true
+		}
+		if m.natRules[i].OutInterface == oldName {
+			m.natRules[i].OutInterface = newName
+			changed = true
+		}
+	}
+	for i := range m.mangleRules {
+		if m.mangleRules[i].InInterface == oldName {
+			m.mangleRules[i].InInterface = newName
+			changed = true
+		}
+		if m.mangleRules[i].OutInterface == oldName {
+			m.mangleRules[i].OutInterface = newName
+			changed = true
+		}
+	}
+	if changed {
+		_ = m.save()
+		_ = m.Apply()
+	}
+}

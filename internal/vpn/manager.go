@@ -120,3 +120,10 @@ func (m *Manager) GetOverallStatus() OverallVPNStatus {
 		TotalActiveTunnels:  totalActive,
 	}
 }
+
+// RenameInterface updates VPN client interface references when an interface is renamed.
+func (m *Manager) RenameInterface(oldName, newName string) {
+	if m.PPPoE != nil {
+		m.PPPoE.RenameInterface(oldName, newName)
+	}
+}

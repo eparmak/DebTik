@@ -725,11 +725,13 @@ function renderInterfacesList() {
           </div>
           <div>
             <div class="flex items-center gap-2">
+              <span class="font-bold text-white text-sm cursor-pointer hover:text-cyan-400 flex items-center gap-1.5" onclick="${hasVlans ? `toggleExpand('${parent.name}')` : `openIfaceModal('${parent.name}')`}" title="${hasVlans ? 'Click to expand VLANs, or click pencil to rename' : 'Click to configure or rename interface'}">
+                <span>${parent.name}</span>
+                <svg onclick="event.stopPropagation(); openIfaceModal('${parent.name}')" class="w-3.5 h-3.5 text-slate-500 hover:text-cyan-400 opacity-60 hover:opacity-100 cursor-pointer" title="Configure / Rename ${parent.name}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+              </span>
               ${hasVlans ? `
-                <span class="font-bold text-white text-sm cursor-pointer hover:text-cyan-400" onclick="toggleExpand('${parent.name}')">${parent.name}</span>
                 <span onclick="toggleExpand('${parent.name}')" class="cursor-pointer text-[10px] bg-cyan-950 text-cyan-400 border border-cyan-800/60 px-2 py-0.5 rounded-full font-bold hover:bg-cyan-900 transition">${childVlans.length} VLAN${childVlans.length > 1 ? 's' : ''}</span>
               ` : `
-                <span class="font-bold text-white text-sm">${parent.name}</span>
                 <span class="text-[10px] bg-slate-800/40 text-slate-500 px-1.5 py-0.5 rounded font-mono select-none">0 VLANs</span>
               `}
             </div>
@@ -855,7 +857,10 @@ function renderInterfacesList() {
                         </td>
                         <td class="py-2.5 px-4 font-bold text-white flex items-center gap-1.5">
                           <span class="text-cyan-500">└─</span>
-                          <span>${v.name}</span>
+                          <span class="cursor-pointer hover:text-cyan-400 flex items-center gap-1" onclick="openIfaceModal('${v.name}')" title="Configure / Rename ${v.name}">
+                            <span>${v.name}</span>
+                            <svg class="w-3 h-3 text-slate-500 hover:text-cyan-400 opacity-60 hover:opacity-100" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+                          </span>
                         </td>
                         <td class="py-2.5 px-4 text-emerald-400 font-medium">
                           ${v.ipv4 && v.ipv4.length > 0 ? v.ipv4[0] : '<span class="text-slate-600 font-sans">Unassigned</span>'}
@@ -947,7 +952,12 @@ function renderVlansList() {
           VLAN ${v.vlan_id}
         </span>
       </td>
-      <td class="py-3 px-4 font-bold text-white">${v.name}</td>
+      <td class="py-3 px-4 font-bold text-white">
+        <span class="cursor-pointer hover:text-cyan-400 flex items-center gap-1.5" onclick="openIfaceModal('${v.name}')" title="Configure / Rename ${v.name}">
+          <span>${v.name}</span>
+          <svg class="w-3.5 h-3.5 text-slate-500 hover:text-cyan-400 opacity-60 hover:opacity-100" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+        </span>
+      </td>
       <td class="py-3 px-4 text-slate-300">
         <span class="bg-slate-800 text-slate-200 px-2 py-0.5 rounded text-[11px]">${v.parent_name || 'eth0'}</span>
       </td>
@@ -2822,6 +2832,22 @@ function openIfaceModal(name) {
   document.getElementById('modal-iface-role').value = iface.role || 'LAN';
   document.getElementById('modal-iface-desc').value = iface.description || '';
 
+  const nameInput = document.getElementById('modal-iface-new-name');
+  const renameBtn = document.getElementById('modal-btn-rename');
+  const renameHelp = document.getElementById('modal-iface-rename-help');
+  if (nameInput) {
+    nameInput.value = iface.name;
+    if (iface.name === 'lo' || iface.type === 'loopback') {
+      nameInput.disabled = true;
+      if (renameBtn) renameBtn.disabled = true;
+      if (renameHelp) renameHelp.innerText = 'Loopback interface cannot be renamed.';
+    } else {
+      nameInput.disabled = false;
+      if (renameBtn) renameBtn.disabled = false;
+      if (renameHelp) renameHelp.innerText = 'Device name in Linux (max 15 characters). Automatically preserves operational link state and metadata.';
+    }
+  }
+
   const delBtn = document.getElementById('modal-delete-vlan-btn');
   if (iface.is_vlan) {
     delBtn.classList.remove('hidden');
@@ -2858,9 +2884,11 @@ function closeIfaceModal() {
 }
 
 async function setIfaceState(name, newState) {
-  await toggleInterfaceState(name, newState);
-  const updated = (state.interfaces || []).find(i => i.name === name);
-  if (updated) openIfaceModal(name);
+  const target = name || state.currentModalIface;
+  if (!target) return;
+  await toggleInterfaceState(target, newState);
+  const updated = (state.interfaces || []).find(i => i.name === target);
+  if (updated) openIfaceModal(target);
 }
 
 async function applyMTU() {
@@ -2923,19 +2951,115 @@ async function removeInterfaceIP(ip) {
   }
 }
 
+async function renameInterface() {
+  const oldName = state.currentModalIface;
+  const newNameInput = document.getElementById('modal-iface-new-name');
+  const newName = (newNameInput?.value || '').trim();
+
+  if (!oldName) return;
+  if (!newName) {
+    showToast('Warning', 'Interface name cannot be empty', 'warning');
+    return;
+  }
+  if (newName === oldName) {
+    showToast('Info', `Interface name is already "${oldName}"`, 'info');
+    return;
+  }
+  if (newName.length > 15) {
+    showToast('Validation Error', 'Interface name cannot exceed 15 characters (Linux IFNAMSIZ)', 'error');
+    return;
+  }
+  if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(newName)) {
+    showToast('Validation Error', 'Name must contain only alphanumeric characters, underscores, hyphens or dots', 'error');
+    return;
+  }
+
+  const renameBtn = document.getElementById('modal-btn-rename');
+  if (renameBtn) {
+    renameBtn.disabled = true;
+    renameBtn.innerHTML = `<span class="animate-spin inline-block mr-1">⟳</span> Renaming...`;
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/interfaces/${encodeURIComponent(oldName)}/rename`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ new_name: newName })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast('Rename Failed', data.error || data.message || 'Failed to rename interface', 'error');
+      return;
+    }
+
+    showToast('Interface Renamed', `Successfully renamed ${oldName} → ${newName}`, 'success');
+    state.currentModalIface = newName;
+    document.getElementById('modal-iface-name').innerText = newName;
+
+    // Refresh application state
+    await fetchData(false);
+    const updated = (state.interfaces || []).find(i => i.name === newName);
+    if (updated) {
+      openIfaceModal(newName);
+    } else {
+      closeIfaceModal();
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  } finally {
+    if (renameBtn) {
+      renameBtn.disabled = false;
+      renameBtn.innerHTML = `
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+        <span>Rename</span>
+      `;
+    }
+  }
+}
+
 async function saveInterfaceMetadata() {
+  const oldName = state.currentModalIface;
+  const newName = (document.getElementById('modal-iface-new-name')?.value || '').trim();
   const role = document.getElementById('modal-iface-role').value;
   const desc = document.getElementById('modal-iface-desc').value.trim();
+
+  let targetName = oldName;
+
+  // If user changed the name before clicking Save Changes, execute rename first
+  if (newName && newName !== oldName && oldName !== 'lo') {
+    try {
+      const renameRes = await fetch(`${API_BASE}/interfaces/${encodeURIComponent(oldName)}/rename`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ new_name: newName })
+      });
+      const data = await renameRes.json();
+      if (!renameRes.ok) {
+        showToast('Rename Failed', data.error || data.message || 'Could not rename interface', 'error');
+        return;
+      }
+      targetName = newName;
+      state.currentModalIface = newName;
+      showToast('Renamed', `Interface renamed from ${oldName} to ${newName}`, 'success');
+    } catch (err) {
+      showToast('Error', err.message, 'error');
+      return;
+    }
+  }
+
   try {
-    const res = await fetch(`${API_BASE}/interfaces/${encodeURIComponent(state.currentModalIface)}/metadata`, {
+    const res = await fetch(`${API_BASE}/interfaces/${encodeURIComponent(targetName)}/metadata`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ role, description: desc })
     });
     if (res.ok) {
-      showToast('Saved', 'Metadata updated', 'success');
+      showToast('Saved', 'Interface configuration updated', 'success');
       closeIfaceModal();
       fetchData(false);
+    } else {
+      const err = await res.json();
+      showToast('Error', err.error || err.message || 'Failed to save metadata', 'error');
     }
   } catch (err) {
     showToast('Error', err.message, 'error');
@@ -5905,6 +6029,7 @@ async function loadRoutes() {
 
 function renderRoutesList() {
   const tableFilter = document.getElementById('routes-filter-table')?.value || '';
+  const typeFilter = document.getElementById('routes-filter-type')?.value || '';
   const tbody = document.getElementById('routes-table-body');
   const empty = document.getElementById('routes-empty');
   if (!tbody) return;
@@ -5924,8 +6049,23 @@ function renderRoutesList() {
     });
   }
 
-  const routes = (state.routes || []).filter(r => !tableFilter || r.routing_table === tableFilter);
-  document.getElementById('routes-count-badge').innerText = `${routes.length} Routes`;
+  const routes = (state.routes || []).filter(r => {
+    if (tableFilter && r.routing_table !== tableFilter) return false;
+    if (typeFilter === 'ecmp' && !r.ecmp) return false;
+    if (typeFilter === 'multicast' && !r.multicast) return false;
+    if (typeFilter === 'static' && !r.static) return false;
+    if (typeFilter === 'dynamic' && !r.dynamic) return false;
+    if (typeFilter === 'connected' && !r.connect) return false;
+    return true;
+  });
+
+  const ecmpCount = (state.routes || []).filter(r => r.ecmp).length;
+  const mcCount = (state.routes || []).filter(r => r.multicast).length;
+  let summaryText = `${routes.length} Routes`;
+  if (ecmpCount > 0) summaryText += ` • ${ecmpCount} ECMP`;
+  if (mcCount > 0) summaryText += ` • ${mcCount} Multicast/IGMP`;
+  const badgeEl = document.getElementById('routes-count-badge');
+  if (badgeEl) badgeEl.innerText = summaryText;
 
   if (routes.length === 0) {
     empty?.classList.remove('hidden');
@@ -5938,12 +6078,14 @@ function renderRoutesList() {
     tr.className = `hover:bg-slate-800/40 transition text-xs cursor-pointer ${r.disabled ? 'opacity-50' : ''}`;
     tr.setAttribute('ondblclick', `openEditRouteModal('${r.id}')`);
 
-    // MikroTik Flags string: D=Dynamic, A=Active, C=Connect, S=Static, X=Disabled
+    // Routing Flags string: D=Dynamic, A=Active, C=Connect, S=Static, E=ECMP, M=Multicast, X=Disabled
     let flags = '';
     if (r.dynamic) flags += 'D';
     if (r.active) flags += 'A';
     if (r.connect) flags += 'C';
     if (r.static) flags += 'S';
+    if (r.ecmp) flags += 'E';
+    if (r.multicast) flags += 'M';
     if (r.disabled) flags += 'X';
 
     const isDefault = r.dst_address === 'default' || r.dst_address === '0.0.0.0/0';
@@ -5991,13 +6133,38 @@ function renderRoutesList() {
       }
     }
 
+    const flagDescriptions = [];
+    if (r.dynamic) flagDescriptions.push('Dynamic (D)');
+    if (r.active) flagDescriptions.push('Active (A)');
+    if (r.connect) flagDescriptions.push('Connected (C)');
+    if (r.static) flagDescriptions.push('Static (S)');
+    if (r.ecmp) flagDescriptions.push('ECMP - Equal-Cost Multi-Path (E)');
+    if (r.multicast) flagDescriptions.push('Multicast / IGMP Group (M)');
+    if (r.disabled) flagDescriptions.push('Disabled (X)');
+
     tr.innerHTML = `
       <td class="py-2.5 px-3 text-center">
-        <span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-800 ${r.active ? 'text-cyan-400 border border-cyan-800/40' : (r.health_status === 'offline' ? 'text-rose-400 border border-rose-800/40' : 'text-slate-500')}">
+        <span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-800 ${
+          r.active ? (r.ecmp ? 'text-purple-300 border border-purple-500/40' : (r.multicast ? 'text-amber-300 border border-amber-500/40' : 'text-cyan-400 border border-cyan-800/40')) : (r.health_status === 'offline' ? 'text-rose-400 border border-rose-800/40' : 'text-slate-500')
+        }" title="Flags: ${flagDescriptions.join(', ')}">
           ${flags || '-'}
         </span>
       </td>
-      <td class="py-2.5 px-3 font-bold ${isDefault ? 'text-cyan-300' : 'text-white'}">${r.dst_address}</td>
+      <td class="py-2.5 px-3">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="font-bold ${isDefault ? 'text-cyan-300' : 'text-white'}">${escapeHtml(r.dst_address)}</span>
+          ${r.ecmp ? `
+            <span class="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30 inline-flex items-center gap-1" title="Equal-Cost Multi-Path (ECMP / Multi-gateway)">
+              <span>⚡ ECMP</span>
+            </span>
+          ` : ''}
+          ${r.multicast ? `
+            <span class="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 inline-flex items-center gap-1" title="Multicast / IGMP Group Route">
+              <span>IGMP</span>
+            </span>
+          ` : ''}
+        </div>
+      </td>
       <td class="py-2.5 px-3 text-slate-300 font-mono">${r.gateway || '<span class="text-slate-600 font-sans">Direct link</span>'}</td>
       <td class="py-2.5 px-3 text-slate-400 font-mono">${(r.distance !== undefined && r.distance !== null) ? r.distance : 0}</td>
       <td class="py-2.5 px-3 font-mono font-semibold text-purple-300">${r.routing_table || 'main'}</td>

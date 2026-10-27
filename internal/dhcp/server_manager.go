@@ -194,10 +194,18 @@ func (sm *ServerManager) applyDnsmasqConfigLocked() error {
 		}
 
 		if startIP != "" && endIP != "" {
-			if netmask != "" {
-				sb.WriteString(fmt.Sprintf("dhcp-range=set:%s,interface:%s,%s,%s,%s,%s\n", tag, srv.Interface, startIP, endIP, netmask, leaseTime))
+			if srv.Interface != "" {
+				if netmask != "" {
+					sb.WriteString(fmt.Sprintf("dhcp-range=tag:%s,set:%s,%s,%s,%s,%s\n", srv.Interface, tag, startIP, endIP, netmask, leaseTime))
+				} else {
+					sb.WriteString(fmt.Sprintf("dhcp-range=tag:%s,set:%s,%s,%s,%s\n", srv.Interface, tag, startIP, endIP, leaseTime))
+				}
 			} else {
-				sb.WriteString(fmt.Sprintf("dhcp-range=set:%s,interface:%s,%s,%s,%s\n", tag, srv.Interface, startIP, endIP, leaseTime))
+				if netmask != "" {
+					sb.WriteString(fmt.Sprintf("dhcp-range=set:%s,%s,%s,%s,%s\n", tag, startIP, endIP, netmask, leaseTime))
+				} else {
+					sb.WriteString(fmt.Sprintf("dhcp-range=set:%s,%s,%s,%s\n", tag, startIP, endIP, leaseTime))
+				}
 			}
 		}
 
@@ -245,11 +253,23 @@ func (sm *ServerManager) applyDnsmasqConfigLocked() error {
 	for _, netw := range sm.networks {
 		sb.WriteString(fmt.Sprintf("# Subnet: %s\n", netw.Address))
 		_, ipNet, err := net.ParseCIDR(netw.Address)
+
+		isCoveredByServer := false
+		if ipNet != nil {
+			for _, srv := range sm.servers {
+				if !srv.Disabled && (srv.Network == netw.ID || srv.Network == netw.Address) {
+					isCoveredByServer = true
+					break
+				}
+			}
+		}
+
 		networkTag := ""
 		if err == nil && ipNet != nil {
 			networkTag = fmt.Sprintf("net_%s", strings.ReplaceAll(ipNet.IP.String(), ".", "_"))
-			// Match server range tag or subnet tag
-			sb.WriteString(fmt.Sprintf("dhcp-range=set:%s,%s,static\n", networkTag, ipNet.IP.String()))
+			if !isCoveredByServer {
+				sb.WriteString(fmt.Sprintf("dhcp-range=set:%s,%s,static\n", networkTag, ipNet.IP.String()))
+			}
 		}
 
 		// Determine target tag (either network tag or global/matched)
@@ -331,12 +351,36 @@ func (sm *ServerManager) applyDnsmasqConfigLocked() error {
 
 	// Restart or reload dnsmasq
 	if activeServerCount > 0 {
-		_ = exec.Command("systemctl", "restart", "dnsmasq").Run()
+		out, err := exec.Command("systemctl", "restart", "dnsmasq").CombinedOutput()
+		if err != nil {
+			log.Printf("[DHCPServer] Failed to restart dnsmasq: %v, output: %s", err, string(out))
+		} else {
+			log.Printf("[DHCPServer] dnsmasq restarted successfully with %d active DHCP server(s)", activeServerCount)
+		}
 	} else {
 		_ = exec.Command("systemctl", "reload", "dnsmasq").Run()
 	}
 
 	return nil
+}
+
+// RenameInterface updates DHCP server interface bindings when an interface is renamed.
+func (sm *ServerManager) RenameInterface(oldName, newName string) {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+
+	changed := false
+	for _, srv := range sm.servers {
+		if srv.Interface == oldName {
+			srv.Interface = newName
+			changed = true
+		}
+	}
+	if changed {
+		_ = sm.saveLocked()
+		_ = sm.applyDnsmasqConfigLocked()
+		log.Printf("[DHCPServer] Updated DHCP server interface binding: %s -> %s", oldName, newName)
+	}
 }
 
 func (sm *ServerManager) ListServers() []DHCPServerInstance {

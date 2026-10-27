@@ -83,3 +83,16 @@ func (mm *MetadataManager) Delete(name string) error {
 	delete(mm.store.Interfaces, name)
 	return mm.save()
 }
+
+// Rename migrates interface metadata when an interface is renamed.
+func (mm *MetadataManager) Rename(oldName, newName string) error {
+	mm.mu.Lock()
+	defer mm.mu.Unlock()
+
+	if meta, exists := mm.store.Interfaces[oldName]; exists {
+		delete(mm.store.Interfaces, oldName)
+		mm.store.Interfaces[newName] = meta
+		return mm.save()
+	}
+	return nil
+}

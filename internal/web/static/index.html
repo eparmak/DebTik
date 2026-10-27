@@ -2315,6 +2315,15 @@
                   <option value="">All Tables</option>
                   <option value="main">main</option>
                 </select>
+                <label class="text-xs text-slate-400 font-sans ml-2">Type Filter:</label>
+                <select id="routes-filter-type" onchange="renderRoutesList()" class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-white font-mono">
+                  <option value="">All Types</option>
+                  <option value="ecmp">⚡ ECMP (Multi-Path)</option>
+                  <option value="multicast">Multicast / IGMP</option>
+                  <option value="static">Static</option>
+                  <option value="dynamic">Dynamic</option>
+                  <option value="connected">Connected</option>
+                </select>
                 <button onclick="loadRoutes()" class="text-xs text-cyan-400 hover:text-cyan-300 font-semibold px-2 py-1 bg-slate-800 rounded border border-slate-700">Refresh</button>
               </div>
             </div>
@@ -4165,12 +4174,28 @@
         <button onclick="closeIfaceModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
       </div>
       <div class="p-6 space-y-5">
+        <!-- Interface Name & Rename -->
+        <div class="bg-slate-950/60 rounded-xl border border-slate-800/80 p-3.5 space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="block text-xs font-semibold text-slate-300">Interface Name</label>
+            <span id="modal-iface-rename-hint" class="text-[10px] text-slate-400 font-mono">Kernel net_device</span>
+          </div>
+          <div class="flex items-center space-x-2">
+            <input type="text" id="modal-iface-new-name" maxlength="15" placeholder="e.g. wan1, eth0, HomeNet" class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+            <button type="button" id="modal-btn-rename" onclick="renameInterface()" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white flex items-center gap-1.5 transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+              <span>Rename</span>
+            </button>
+          </div>
+          <p id="modal-iface-rename-help" class="text-[10px] text-slate-500">Device name in Linux (max 15 characters). Automatically preserves operational link state and metadata.</p>
+        </div>
+
         <div class="grid grid-cols-2 gap-4 p-3 bg-slate-950/60 rounded-xl border border-slate-800/80">
           <div>
             <span class="block text-[11px] text-slate-400 mb-1">Administrative Link</span>
             <div class="flex items-center space-x-2">
-              <button id="modal-btn-up" onclick="setIfaceState(currentModalIface, 'up')" class="px-3 py-1 rounded text-xs font-semibold bg-emerald-600/30 text-emerald-400 border border-emerald-500/40">UP</button>
-              <button id="modal-btn-down" onclick="setIfaceState(currentModalIface, 'down')" class="px-3 py-1 rounded text-xs font-semibold bg-slate-800 text-slate-400 hover:bg-rose-600/30 hover:text-rose-400">DOWN</button>
+              <button id="modal-btn-up" onclick="setIfaceState(state.currentModalIface, 'up')" class="px-3 py-1 rounded text-xs font-semibold bg-emerald-600/30 text-emerald-400 border border-emerald-500/40">UP</button>
+              <button id="modal-btn-down" onclick="setIfaceState(state.currentModalIface, 'down')" class="px-3 py-1 rounded text-xs font-semibold bg-slate-800 text-slate-400 hover:bg-rose-600/30 hover:text-rose-400">DOWN</button>
             </div>
           </div>
           <div>
@@ -4210,7 +4235,7 @@
         </div>
 
         <div class="pt-4 border-t border-slate-800 flex justify-between items-center">
-          <button id="modal-delete-vlan-btn" onclick="confirmDeleteVlan(currentModalIface)" class="hidden text-xs text-rose-400 hover:text-rose-300">Delete VLAN</button>
+          <button id="modal-delete-vlan-btn" onclick="confirmDeleteVlan(state.currentModalIface)" class="hidden text-xs text-rose-400 hover:text-rose-300">Delete VLAN</button>
           <div class="flex space-x-3">
             <button onclick="closeIfaceModal()" class="px-4 py-2 rounded-lg text-xs font-medium text-slate-400 hover:bg-slate-800">Close</button>
             <button onclick="saveInterfaceMetadata()" class="px-5 py-2 rounded-lg text-xs font-semibold bg-brand-600 hover:bg-brand-500 text-white">Save Changes</button>

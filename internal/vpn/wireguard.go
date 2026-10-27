@@ -536,6 +536,7 @@ func (m *WireGuardManager) generateWGConfigFile(ifaceName string) error {
 	if targetIface.MTU > 0 {
 		sb.WriteString(fmt.Sprintf("MTU = %d\n", targetIface.MTU))
 	}
+	sb.WriteString("Table = off\n")
 	sb.WriteString("\n")
 
 	for _, p := range m.peers {

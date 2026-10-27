@@ -380,6 +380,27 @@ func (m *Manager) DeleteClient(id string) error {
 	return m.Save()
 }
 
+// RenameInterface updates DHCP client interface bindings when an interface is renamed.
+func (m *Manager) RenameInterface(oldName, newName string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for _, c := range m.clients {
+		if c.Interface == oldName {
+			wasRunning := c.Enabled
+			if wasRunning {
+				_ = m.stopClient(c)
+			}
+			c.Interface = newName
+			if wasRunning {
+				_ = m.startClient(c)
+			}
+			_ = m.Save()
+			break
+		}
+	}
+}
+
 func (m *Manager) startClient(c *DHCPClient) error {
 	pidFile := fmt.Sprintf("%s/dhclient.%s.pid", DHCPRunDir, c.Interface)
 	leaseFile := fmt.Sprintf("%s/dhclient.%s.leases", DHCPLeaseDir, c.Interface)

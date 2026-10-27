@@ -3,6 +3,7 @@ package network
 import (
 	"fmt"
 	"net"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -214,6 +215,75 @@ func (m *Manager) SetInterfaceMTU(name string, mtu int) error {
 		return fmt.Errorf("link not found: %w", err)
 	}
 	return netlink.LinkSetMTU(link, mtu)
+}
+
+var ifaceNameRegex = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$`)
+
+// RenameInterface safely renames an existing network device using Netlink.
+func (m *Manager) RenameInterface(oldName, newName string) (*InterfaceInfo, error) {
+	oldName = strings.TrimSpace(oldName)
+	newName = strings.TrimSpace(newName)
+
+	if oldName == "" || newName == "" {
+		return nil, fmt.Errorf("interface name cannot be empty")
+	}
+	if oldName == newName {
+		return m.GetInterface(newName)
+	}
+	if oldName == "lo" || newName == "lo" {
+		return nil, fmt.Errorf("cannot rename the loopback interface")
+	}
+	if len(newName) > 15 {
+		return nil, fmt.Errorf("interface name %q exceeds Linux limit of 15 characters", newName)
+	}
+	if !ifaceNameRegex.MatchString(newName) {
+		return nil, fmt.Errorf("invalid interface name %q: must contain only letters, numbers, underscores, dots, or hyphens", newName)
+	}
+
+	link, err := netlink.LinkByName(oldName)
+	if err != nil {
+		return nil, fmt.Errorf("interface %q not found: %w", oldName, err)
+	}
+
+	if _, err := netlink.LinkByName(newName); err == nil {
+		return nil, fmt.Errorf("interface %q already exists", newName)
+	}
+
+	wasUp := (link.Attrs().Flags & net.FlagUp) != 0
+
+	// Linux kernel requires interface to be DOWN to change dev name
+	if wasUp {
+		if err := netlink.LinkSetDown(link); err != nil {
+			return nil, fmt.Errorf("failed to bring interface %q down for renaming: %w", oldName, err)
+		}
+	}
+
+	if err := netlink.LinkSetName(link, newName); err != nil {
+		if wasUp {
+			_ = netlink.LinkSetUp(link)
+		}
+		return nil, fmt.Errorf("failed to rename interface %q to %q: %w", oldName, newName, err)
+	}
+
+	// Restore UP state if it was originally UP
+	if wasUp {
+		if newLink, err := netlink.LinkByName(newName); err == nil {
+			_ = netlink.LinkSetUp(newLink)
+		}
+	}
+
+	// Migrate metadata
+	_ = m.metadata.Rename(oldName, newName)
+
+	// Update traffic rate history
+	m.mu.Lock()
+	if prev, ok := m.prevStats[oldName]; ok {
+		delete(m.prevStats, oldName)
+		m.prevStats[newName] = prev
+	}
+	m.mu.Unlock()
+
+	return m.GetInterface(newName)
 }
 
 // AddInterfaceIP adds an IP address with subnet CIDR to an interface.

@@ -187,8 +187,8 @@ func (m *RoutingManager) checkAllRoutesHealth(now time.Time) {
 
 				// If it was offline, restore route in kernel
 				if wasOffline || !targetRoute.Active {
-					_ = m.applyRouteToKernel(*targetRoute)
 					targetRoute.Active = true
+					_ = m.applyRouteToKernel(*targetRoute)
 					log.Printf("[RouteHealth] Route %s via %s (target %s) Internet RESTORED (RTT: %.1fms) -> Re-installed in kernel",
 						targetRoute.DstAddress, targetRoute.Gateway, probeTarget, rtt)
 					_ = m.save()
@@ -201,8 +201,8 @@ func (m *RoutingManager) checkAllRoutesHealth(now time.Time) {
 
 					// If it was online, withdraw route from kernel to allow failover
 					if wasOnline || targetRoute.Active {
-						_ = m.removeRouteFromKernel(*targetRoute)
 						targetRoute.Active = false
+						_ = m.removeRouteFromKernel(*targetRoute)
 						log.Printf("[RouteHealth] Route %s via %s (target %s) Internet DOWN (threshold %d reached) -> Removed from kernel for failover",
 							targetRoute.DstAddress, targetRoute.Gateway, probeTarget, checkThreshold)
 						_ = m.save()

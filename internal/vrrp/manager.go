@@ -391,6 +391,25 @@ func (m *Manager) applyConfigLocked() error {
 	return nil
 }
 
+// RenameInterface updates VRRP instance interface bindings when an interface is renamed.
+func (m *Manager) RenameInterface(oldName, newName string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	changed := false
+	for id, inst := range m.instances {
+		if inst.Interface == oldName {
+			inst.Interface = newName
+			m.instances[id] = inst
+			changed = true
+		}
+	}
+	if changed {
+		_ = m.saveLocked()
+		_ = m.applyConfigLocked()
+	}
+}
+
 func sanitizeName(n string) string {
 	var res strings.Builder
 	for _, r := range n {

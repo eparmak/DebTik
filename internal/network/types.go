@@ -56,10 +56,17 @@ type CreateVLANRequest struct {
 
 // UpdateInterfaceRequest specifies parameters for updating interface attributes.
 type UpdateInterfaceRequest struct {
+	Name        *string `json:"name,omitempty"`
 	State       *string `json:"state,omitempty"` // "up" or "down"
 	MTU         *int    `json:"mtu,omitempty"`
 	Role        *string `json:"role,omitempty"`
 	Description *string `json:"description,omitempty"`
+}
+
+// RenameInterfaceRequest specifies the new name for an interface.
+type RenameInterfaceRequest struct {
+	Name    string `json:"name,omitempty"`
+	NewName string `json:"new_name,omitempty"`
 }
 
 // AddIPRequest defines the payload to add an IP address to an interface.

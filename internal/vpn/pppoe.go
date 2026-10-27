@@ -263,6 +263,22 @@ func (m *PPPoEManager) refreshRuntimeStatus() {
 	}
 }
 
+func (m *PPPoEManager) RenameInterface(oldName, newName string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	changed := false
+	for i := range m.instances {
+		if m.instances[i].Interface == oldName {
+			m.instances[i].Interface = newName
+			changed = true
+		}
+	}
+	if changed {
+		_ = m.save()
+	}
+}
+
 func updateSecrets(path, user, pass string) {
 	content, _ := os.ReadFile(path)
 	str := string(content)

@@ -127,6 +127,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/interfaces/{name}/ip", s.handleAddInterfaceIP)
 	s.mux.HandleFunc("DELETE /api/interfaces/{name}/ip", s.handleDeleteInterfaceIP)
 	s.mux.HandleFunc("POST /api/interfaces/{name}/metadata", s.handleSetInterfaceMetadata)
+	s.mux.HandleFunc("POST /api/interfaces/{name}/rename", s.handleRenameInterface)
 
 	s.mux.HandleFunc("GET /api/vlans", s.handleListVLANs)
 	s.mux.HandleFunc("POST /api/vlans", s.handleCreateVLAN)
@@ -553,6 +554,67 @@ func (s *Server) handleSetInterfaceMetadata(w http.ResponseWriter, r *http.Reque
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "name": name, "role": req.Role, "description": req.Description})
+}
+
+func (s *Server) handleRenameInterface(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	var req struct {
+		Name    string `json:"name"`
+		NewName string `json:"new_name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	targetName := req.NewName
+	if targetName == "" {
+		targetName = req.Name
+	}
+	targetName = strings.TrimSpace(targetName)
+	if targetName == "" {
+		writeError(w, http.StatusBadRequest, "new interface name is required")
+		return
+	}
+
+	info, err := s.netMgr.RenameInterface(name, targetName)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	// Propagate rename to all referencing subsystems
+	if s.bridgeMgr != nil {
+		s.bridgeMgr.RenameInterface(name, targetName)
+	}
+	if s.dhcpMgr != nil {
+		s.dhcpMgr.RenameInterface(name, targetName)
+	}
+	if s.dhcpServerMgr != nil {
+		s.dhcpServerMgr.RenameInterface(name, targetName)
+	}
+	if s.vrrpMgr != nil {
+		s.vrrpMgr.RenameInterface(name, targetName)
+	}
+	if s.routingMgr != nil {
+		s.routingMgr.RenameInterface(name, targetName)
+	}
+	if s.fwMgr != nil {
+		s.fwMgr.RenameInterface(name, targetName)
+	}
+	if s.vpnMgr != nil {
+		s.vpnMgr.RenameInterface(name, targetName)
+	}
+	if s.persistMgr != nil {
+		_, _ = s.persistMgr.SaveDebianConfig()
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success":   true,
+		"old_name":  name,
+		"new_name":  targetName,
+		"interface": info,
+	})
 }
 
 func (s *Server) handleListVLANs(w http.ResponseWriter, r *http.Request) {
