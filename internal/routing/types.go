@@ -35,6 +35,8 @@ type PolicyRuleItem struct {
 	TableID     int    `json:"table_id"`
 	Action      string `json:"action"`       // lookup, unreachable, blackhole, prohibit
 	Comment     string `json:"comment,omitempty"`
+	IsDefault   bool   `json:"is_default,omitempty"`
+	IsSystem    bool   `json:"is_system,omitempty"`
 }
 
 // RoutingTableItem represents a named routing table in Linux (/etc/iproute2/rt_tables)
