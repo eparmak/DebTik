@@ -1,4 +1,4 @@
-// Proxmox RouterOS Frontend Application Logic
+// DebTik - Debian Linux Router Frontend Application Logic
 let state = {
   interfaces: [],
   vlans: [],
