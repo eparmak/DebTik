@@ -14,6 +14,7 @@ import (
 	"proxmox-router/internal/system"
 	"proxmox-router/internal/tools"
 	"proxmox-router/internal/vpn"
+	"proxmox-router/internal/vrrp"
 )
 
 type Server struct {
@@ -28,11 +29,12 @@ type Server struct {
 	toolsMgr      *tools.Manager
 	dhcpMgr       *dhcp.Manager
 	dhcpServerMgr *dhcp.ServerManager
+	vrrpMgr       *vrrp.Manager
 	mux           *http.ServeMux
 	fsHandler     http.Handler
 }
 
-func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, dhcpServerMgr *dhcp.ServerManager, fsHandler http.Handler) *Server {
+func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, dhcpServerMgr *dhcp.ServerManager, vrrpMgr *vrrp.Manager, fsHandler http.Handler) *Server {
 	s := &Server{
 		netMgr:        netMgr,
 		persistMgr:    persistMgr,
@@ -45,6 +47,7 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 		toolsMgr:      toolsMgr,
 		dhcpMgr:       dhcpMgr,
 		dhcpServerMgr: dhcpServerMgr,
+		vrrpMgr:       vrrpMgr,
 		mux:           http.NewServeMux(),
 		fsHandler:     fsHandler,
 	}
@@ -361,6 +364,13 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/dhcp-server/options", s.handleSaveDHCPOption)
 	s.mux.HandleFunc("DELETE /api/dhcp-server/options/{id}", s.handleDeleteDHCPOption)
 	s.mux.HandleFunc("POST /api/dhcp-server/setup", s.handleRunDHCPSetup)
+
+	// VRRP Redundancy & High Availability
+	s.mux.HandleFunc("GET /api/vrrp/summary", s.handleGetVRRPSummary)
+	s.mux.HandleFunc("GET /api/vrrp/instances", s.handleListVRRPInstances)
+	s.mux.HandleFunc("POST /api/vrrp/instances", s.handleSaveVRRPInstance)
+	s.mux.HandleFunc("DELETE /api/vrrp/instances/{id}", s.handleDeleteVRRPInstance)
+	s.mux.HandleFunc("POST /api/vrrp/instances/{id}/state", s.handleToggleVRRPState)
 
 	// Web UI Static Files
 	if s.fsHandler != nil {

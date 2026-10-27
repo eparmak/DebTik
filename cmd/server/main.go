@@ -20,6 +20,7 @@ import (
 	"proxmox-router/internal/routing"
 	"proxmox-router/internal/tools"
 	"proxmox-router/internal/vpn"
+	"proxmox-router/internal/vrrp"
 	"proxmox-router/internal/web"
 )
 
@@ -40,9 +41,10 @@ func main() {
 	toolsMgr := tools.NewManager()
 	dhcpMgr := dhcp.NewManager()
 	dhcpServerMgr := dhcp.NewServerManager()
+	vrrpMgr := vrrp.NewManager()
 	webHandler := web.Handler()
 
-	srv := api.NewServer(netMgr, persistMgr, metaMgr, vpnMgr, fwMgr, routingMgr, dynRoutingMgr, bridgeMgr, toolsMgr, dhcpMgr, dhcpServerMgr, webHandler)
+	srv := api.NewServer(netMgr, persistMgr, metaMgr, vpnMgr, fwMgr, routingMgr, dynRoutingMgr, bridgeMgr, toolsMgr, dhcpMgr, dhcpServerMgr, vrrpMgr, webHandler)
 
 	httpServer := &http.Server{
 		Addr:         *addr,
