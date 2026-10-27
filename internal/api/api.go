@@ -7,6 +7,7 @@ import (
 
 	"proxmox-router/internal/bridge"
 	"proxmox-router/internal/dhcp"
+	"proxmox-router/internal/bwtest"
 	"proxmox-router/internal/dynamicrouting"
 	"proxmox-router/internal/firewall"
 	"proxmox-router/internal/network"
@@ -30,11 +31,12 @@ type Server struct {
 	dhcpMgr       *dhcp.Manager
 	dhcpServerMgr *dhcp.ServerManager
 	vrrpMgr       *vrrp.Manager
+	bwtestMgr     *bwtest.Manager
 	mux           *http.ServeMux
 	fsHandler     http.Handler
 }
 
-func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, dhcpServerMgr *dhcp.ServerManager, vrrpMgr *vrrp.Manager, fsHandler http.Handler) *Server {
+func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, dhcpServerMgr *dhcp.ServerManager, vrrpMgr *vrrp.Manager, bwtestMgr *bwtest.Manager, fsHandler http.Handler) *Server {
 	s := &Server{
 		netMgr:        netMgr,
 		persistMgr:    persistMgr,
@@ -48,6 +50,7 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 		dhcpMgr:       dhcpMgr,
 		dhcpServerMgr: dhcpServerMgr,
 		vrrpMgr:       vrrpMgr,
+		bwtestMgr:     bwtestMgr,
 		mux:           http.NewServeMux(),
 		fsHandler:     fsHandler,
 	}
@@ -336,6 +339,15 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/tools/dns", s.handleToolsDNS)
 	s.mux.HandleFunc("POST /api/tools/port-probe", s.handleToolsPortProbe)
 	s.mux.HandleFunc("POST /api/tools/mtr", s.handleToolsMTR)
+
+	// Bandwidth Test Tool (/tool bandwidth-test / BwTest)
+	s.mux.HandleFunc("GET /api/tools/bwtest/server", s.handleGetBwTestServer)
+	s.mux.HandleFunc("POST /api/tools/bwtest/server", s.handleUpdateBwTestServer)
+	s.mux.HandleFunc("POST /api/tools/bwtest/start", s.handleStartBwTest)
+	s.mux.HandleFunc("POST /api/tools/bwtest/stop", s.handleStopBwTest)
+	s.mux.HandleFunc("GET /api/tools/bwtest/status", s.handleGetBwTestStatus)
+	s.mux.HandleFunc("GET /api/tools/bwtest/stream", s.handleStreamBwTest)
+	s.mux.HandleFunc("GET /api/tools/bwtest/history", s.handleGetBwTestHistory)
 
 	// DHCP Client (/ip dhcp-client)
 	s.mux.HandleFunc("GET /api/dhcp/clients", s.handleListDHCPClients)

@@ -325,6 +325,20 @@
           <span class="text-[10px] bg-amber-950 text-amber-300 border border-amber-800/40 px-1.5 py-0.2 rounded-full font-mono">Tools</span>
         </a>
 
+        <a href="#bwtest" onclick="navigate('bwtest')" id="nav-bwtest"
+           class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
+          <div class="flex items-center space-x-2.5">
+            <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+            <span class="flex items-center gap-1.5">
+              <span>Bandwidth Test</span>
+              <span class="text-[9px] px-1 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold font-mono">BwTest</span>
+            </span>
+          </div>
+          <span id="badge-bwtest-server" class="text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800/40 px-1.5 py-0.2 rounded-full font-mono">2000</span>
+        </a>
+
         <!-- CATEGORY: SYSTEM -->
         <div class="px-3 pt-3 pb-1 text-[10px] font-bold text-slate-500 uppercase tracking-wider">System</div>
 
@@ -3727,6 +3741,326 @@
                 <summary class="cursor-pointer text-slate-400 font-medium hover:text-white">Handshake Details</summary>
                 <pre id="tools-port-raw" class="mt-2 bg-slate-950 p-3 rounded font-mono text-[11px] text-slate-300 overflow-x-auto border border-slate-800 leading-relaxed"></pre>
               </details>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= SECTION: BANDWIDTH TEST (BwTest) ================= -->
+        <section id="section-bwtest" class="hidden space-y-6">
+          <!-- Top Banner -->
+          <div class="bg-gradient-to-r from-emerald-950/50 via-slate-900 to-slate-900 border border-emerald-800/40 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div class="flex items-center gap-2 mb-1">
+                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 tracking-wide uppercase">Throughput Benchmark</span>
+                <h2 class="text-base font-bold text-white flex items-center gap-2">
+                  <span>Bandwidth Test Engine</span>
+                  <span class="px-2 py-0.5 text-[10px] rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono font-normal">UDP & TCP Line-Rate</span>
+                </h2>
+              </div>
+              <p class="text-xs text-slate-400">High-performance network throughput benchmark with line-rate packet generation, token-bucket pacing, sliding-window RFC 3550 jitter telemetry, and bidirectional stream testing.</p>
+            </div>
+
+            <!-- Server Status & Controls -->
+            <div class="flex items-center gap-3">
+              <div class="flex items-center gap-2 bg-slate-950/80 px-3 py-1.5 rounded-lg border border-slate-800 text-xs font-mono">
+                <span id="bwtest-server-indicator" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span class="text-slate-400">Server:</span>
+                <span id="bwtest-server-badge" class="text-emerald-400 font-bold">Port 2000 (Active)</span>
+              </div>
+              <button onclick="openBwTestServerModal()" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/></svg>
+                <span>Server Settings</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 4 Top KPI Cards (Live Gauges) -->
+          <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <!-- TX Card -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 flex items-center justify-between">
+              <div>
+                <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+                  <span>Upload (TX)</span>
+                </div>
+                <div class="flex items-baseline gap-1 mt-1 font-mono">
+                  <span id="bwtest-stat-tx-mbps" class="text-2xl font-bold text-cyan-400">0.00</span>
+                  <span class="text-xs text-slate-400">Mbps</span>
+                </div>
+                <div class="text-[10px] text-slate-500 mt-0.5 font-mono">
+                  Peak: <span id="bwtest-stat-tx-peak" class="text-cyan-300 font-semibold">0.00 Mbps</span> • <span id="bwtest-stat-tx-pkts">0</span> pkts
+                </div>
+              </div>
+              <div class="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18"/></svg>
+              </div>
+            </div>
+
+            <!-- RX Card -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 flex items-center justify-between">
+              <div>
+                <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-purple-400"></span>
+                  <span>Download (RX)</span>
+                </div>
+                <div class="flex items-baseline gap-1 mt-1 font-mono">
+                  <span id="bwtest-stat-rx-mbps" class="text-2xl font-bold text-purple-400">0.00</span>
+                  <span class="text-xs text-slate-400">Mbps</span>
+                </div>
+                <div class="text-[10px] text-slate-500 mt-0.5 font-mono">
+                  Peak: <span id="bwtest-stat-rx-peak" class="text-purple-300 font-semibold">0.00 Mbps</span> • <span id="bwtest-stat-rx-pkts">0</span> pkts
+                </div>
+              </div>
+              <div class="w-10 h-10 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3"/></svg>
+              </div>
+            </div>
+
+            <!-- Packet Loss & Jitter -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 flex items-center justify-between">
+              <div>
+                <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Loss & Jitter</div>
+                <div class="flex items-baseline gap-2 mt-1 font-mono">
+                  <span id="bwtest-stat-loss" class="text-2xl font-bold text-emerald-400">0.0%</span>
+                  <span class="text-xs text-slate-400">(0 lost)</span>
+                </div>
+                <div class="text-[10px] text-slate-500 mt-0.5 font-mono">
+                  Jitter: <span id="bwtest-stat-jitter" class="text-slate-300 font-semibold">0.00 ms</span>
+                </div>
+              </div>
+              <div class="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+              </div>
+            </div>
+
+            <!-- Time & Transferred Data -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 flex items-center justify-between">
+              <div>
+                <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Elapsed & Volume</div>
+                <div class="flex items-baseline gap-1 mt-1 font-mono">
+                  <span id="bwtest-stat-time" class="text-2xl font-bold text-white">0.0s</span>
+                  <span id="bwtest-stat-target-dur" class="text-xs text-slate-400">/ 10s</span>
+                </div>
+                <div class="text-[10px] text-slate-500 mt-0.5 font-mono">
+                  Data: <span id="bwtest-stat-data" class="text-slate-300 font-semibold">0.0 MB</span>
+                </div>
+              </div>
+              <div class="w-10 h-10 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-300">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+              </div>
+            </div>
+          </div>
+
+          <!-- Main Grid: Benchmark Controls + Live Telemetry Graph -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- Left Panel: Test Setup Form (5 cols) -->
+            <div class="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-xl p-5 space-y-4">
+              <div class="border-b border-slate-800 pb-3 flex items-center justify-between">
+                <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                  <span>Test Parameters</span>
+                </h3>
+                <span id="bwtest-run-status-badge" class="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-400 border border-slate-700 font-semibold">IDLE</span>
+              </div>
+
+              <form id="bwtest-form" onsubmit="startBwTest(event)" class="space-y-4">
+                <!-- Target Host & Port -->
+                <div>
+                  <div class="flex justify-between items-center mb-1">
+                    <label class="block text-xs font-semibold text-slate-300">Target IP or Hostname</label>
+                    <div class="flex gap-1 text-[10px] font-mono">
+                      <button type="button" onclick="setBwTestTarget('127.0.0.1')" class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 text-cyan-400 rounded transition border border-slate-700">127.0.0.1</button>
+                      <button type="button" onclick="setBwTestTarget('192.168.131.56')" class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 text-emerald-400 rounded transition border border-slate-700">eth0</button>
+                    </div>
+                  </div>
+                  <div class="grid grid-cols-3 gap-2">
+                    <div class="col-span-2">
+                      <input type="text" id="bwtest-input-target" required value="127.0.0.1" placeholder="e.g. 192.168.88.1 or router.lan" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
+                    </div>
+                    <div>
+                      <input type="number" id="bwtest-input-port" required value="2000" min="1" max="65535" placeholder="Port" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500" title="Control Port (default 2000)">
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Direction (Both / TX / RX) -->
+                <div>
+                  <label class="block text-xs font-semibold text-slate-300 mb-1.5">Traffic Direction</label>
+                  <div class="grid grid-cols-3 gap-2">
+                    <button type="button" id="bwtest-dir-both" onclick="setBwTestDirection('both')" class="py-2 px-2 rounded-lg text-xs font-bold border transition text-center bg-emerald-600/20 border-emerald-500/50 text-emerald-300 shadow-sm">
+                      Both (Full Duplex)
+                    </button>
+                    <button type="button" id="bwtest-dir-tx" onclick="setBwTestDirection('tx')" class="py-2 px-2 rounded-lg text-xs font-medium border border-slate-800 bg-slate-950 text-slate-400 hover:text-white transition text-center">
+                      Transmit (TX)
+                    </button>
+                    <button type="button" id="bwtest-dir-rx" onclick="setBwTestDirection('rx')" class="py-2 px-2 rounded-lg text-xs font-medium border border-slate-800 bg-slate-950 text-slate-400 hover:text-white transition text-center">
+                      Receive (RX)
+                    </button>
+                  </div>
+                  <input type="hidden" id="bwtest-input-direction" value="both">
+                </div>
+
+                <!-- Protocol & Streams -->
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Protocol</label>
+                    <select id="bwtest-input-protocol" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
+                      <option value="udp" selected>UDP (Loss & Jitter)</option>
+                      <option value="tcp">TCP (Stream)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Parallel Streams</label>
+                    <select id="bwtest-input-streams" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
+                      <option value="1" selected>1 Stream</option>
+                      <option value="2">2 Streams</option>
+                      <option value="4">4 Streams</option>
+                      <option value="8">8 Streams</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- Bandwidth Limit -->
+                <div>
+                  <div class="flex justify-between items-center mb-1">
+                    <label class="block text-xs font-semibold text-slate-300">Bandwidth Target Limit</label>
+                    <div class="flex gap-1 text-[10px] font-mono">
+                      <button type="button" onclick="setBwTestLimit(0)" class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded transition border border-slate-700">Max</button>
+                      <button type="button" onclick="setBwTestLimit(50000000)" class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded transition border border-slate-700">50M</button>
+                      <button type="button" onclick="setBwTestLimit(100000000)" class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded transition border border-slate-700">100M</button>
+                      <button type="button" onclick="setBwTestLimit(1000000000)" class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded transition border border-slate-700">1G</button>
+                    </div>
+                  </div>
+                  <select id="bwtest-input-limit" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
+                    <option value="0" selected>Unlimited (Line Rate / Maximum)</option>
+                    <option value="10000000">10 Mbps</option>
+                    <option value="50000000">50 Mbps</option>
+                    <option value="100000000">100 Mbps</option>
+                    <option value="250000000">250 Mbps</option>
+                    <option value="500000000">500 Mbps</option>
+                    <option value="1000000000">1 Gbps</option>
+                  </select>
+                </div>
+
+                <!-- Packet Size & Duration -->
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Packet Payload Size</label>
+                    <select id="bwtest-input-pktsize" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
+                      <option value="1472" selected>1500 (Standard MTU)</option>
+                      <option value="8972">9000 (Jumbo Frame)</option>
+                      <option value="512">512 (Small Payload)</option>
+                      <option value="64">64 (Min VoIP / Small)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Duration</label>
+                    <select id="bwtest-input-duration" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
+                      <option value="10" selected>10 Seconds</option>
+                      <option value="30">30 Seconds</option>
+                      <option value="60">60 Seconds</option>
+                      <option value="0">Continuous (Until Stop)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="pt-2 flex items-center gap-3">
+                  <button type="submit" id="bwtest-btn-start" class="flex-1 py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg shadow-emerald-500/20 transition flex items-center justify-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    <span>Run Bandwidth Test</span>
+                  </button>
+                  <button type="button" id="bwtest-btn-stop" onclick="stopBwTest()" disabled class="py-2.5 px-4 rounded-lg bg-slate-800 hover:bg-rose-600 text-slate-400 hover:text-white font-bold text-xs transition border border-slate-700 disabled:opacity-40 disabled:hover:bg-slate-800 disabled:hover:text-slate-400 flex items-center justify-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z"/></svg>
+                    <span>Stop</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Right Panel: Real-Time Dynamic Graph & Interval Log (7 cols) -->
+            <div class="lg:col-span-7 space-y-4">
+              <!-- Live Chart Card -->
+              <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-5">
+                <div class="flex items-center justify-between mb-3">
+                  <div class="flex items-center gap-3">
+                    <h3 class="text-sm font-bold text-white">Live Real-Time Throughput</h3>
+                    <div class="flex items-center gap-3 text-xs font-mono">
+                      <span class="flex items-center gap-1.5 text-cyan-400"><span class="w-2.5 h-1 bg-cyan-400 rounded-full"></span> TX (Upload)</span>
+                      <span class="flex items-center gap-1.5 text-purple-400"><span class="w-2.5 h-1 bg-purple-400 rounded-full"></span> RX (Download)</span>
+                    </div>
+                  </div>
+                  <span id="bwtest-graph-rate" class="text-xs font-mono text-slate-400">0.00 Mbps total</span>
+                </div>
+                <div class="relative w-full h-52 bg-slate-950 rounded-lg border border-slate-800/80 overflow-hidden">
+                  <canvas id="bwtest-chart" class="w-full h-full block"></canvas>
+                  <div id="bwtest-chart-placeholder" class="absolute inset-0 flex items-center justify-center text-xs text-slate-500 font-sans pointer-events-none">
+                    Start a test to stream live throughput waveform in real time
+                  </div>
+                </div>
+              </div>
+
+              <!-- Second-by-Second Breakdown Table -->
+              <div class="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+                <div class="p-3 border-b border-slate-800 flex items-center justify-between">
+                  <h4 class="text-xs font-bold text-white uppercase tracking-wider">Interval Telemetry Log</h4>
+                  <span id="bwtest-sample-count" class="text-[10px] font-mono text-slate-400">0 samples</span>
+                </div>
+                <div class="overflow-x-auto max-h-48 overflow-y-auto">
+                  <table class="w-full text-left text-xs font-mono">
+                    <thead class="text-slate-400 bg-slate-950/70 border-b border-slate-800 text-[10px] uppercase font-sans sticky top-0">
+                      <tr>
+                        <th class="py-1.5 px-3">Interval</th>
+                        <th class="py-1.5 px-3 text-cyan-400">TX Rate</th>
+                        <th class="py-1.5 px-3 text-purple-400">RX Rate</th>
+                        <th class="py-1.5 px-3">Loss %</th>
+                        <th class="py-1.5 px-3">Jitter</th>
+                        <th class="py-1.5 px-3">Total Volume</th>
+                      </tr>
+                    </thead>
+                    <tbody id="bwtest-samples-tbody" class="divide-y divide-slate-800/60">
+                      <tr>
+                        <td colspan="6" class="p-4 text-center text-slate-500 text-xs font-sans">No test active. Click "Run Bandwidth Test" to benchmark link.</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Benchmark History Table -->
+          <div class="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+            <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <h3 class="text-sm font-bold text-white">Recent Benchmark History</h3>
+                <p class="text-[11px] text-slate-400 mt-0.5">Summary of previous bandwidth test runs recorded on this router.</p>
+              </div>
+              <button onclick="loadBwTestHistory()" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+                <span>🔄 Refresh</span>
+              </button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs font-mono">
+                <thead class="text-slate-400 bg-slate-950/70 border-b border-slate-800 text-[10px] uppercase font-sans">
+                  <tr>
+                    <th class="py-2.5 px-4">Session ID</th>
+                    <th class="py-2.5 px-4">Target Server</th>
+                    <th class="py-2.5 px-4">Protocol</th>
+                    <th class="py-2.5 px-4">Direction</th>
+                    <th class="py-2.5 px-4">Duration</th>
+                    <th class="py-2.5 px-4 text-cyan-400">Avg / Peak TX</th>
+                    <th class="py-2.5 px-4 text-purple-400">Avg / Peak RX</th>
+                    <th class="py-2.5 px-4">Packet Loss</th>
+                    <th class="py-2.5 px-4">Avg Jitter</th>
+                    <th class="py-2.5 px-4">Date / Time</th>
+                  </tr>
+                </thead>
+                <tbody id="bwtest-history-tbody" class="divide-y divide-slate-800/80">
+                  <tr>
+                    <td colspan="10" class="p-6 text-center text-slate-500 text-xs font-sans">No past benchmark runs recorded yet.</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
           </div>
         </section>
@@ -10366,7 +10700,47 @@
     </div>
   </div>
 
+  <!-- ================= MODAL: BANDWIDTH TEST SERVER SETTINGS ================= -->
+  <div id="modal-bwtest-server" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl">
+      <div class="p-5 border-b border-slate-800 flex items-center justify-between">
+        <h3 class="text-base font-bold text-white flex items-center gap-2">
+          <span>⚙ Bandwidth Test Server Settings</span>
+        </h3>
+        <button type="button" onclick="closeBwTestServerModal()" class="text-slate-400 hover:text-white transition">✕</button>
+      </div>
+      <form onsubmit="submitBwTestServerSettings(event)" class="p-6 space-y-4">
+        <div class="bg-slate-950/80 border border-slate-800/80 rounded-xl p-4 space-y-3">
+          <label class="flex items-center justify-between cursor-pointer">
+            <div>
+              <span class="text-xs font-bold text-white block">Enable Bandwidth Test Server</span>
+              <span class="text-[11px] text-slate-400 block mt-0.5">Allows remote routers and clients to run bandwidth tests against this appliance</span>
+            </div>
+            <input type="checkbox" id="bwtest-server-enable-toggle" checked class="w-4 h-4 rounded text-emerald-500 bg-slate-800 border-slate-700">
+          </label>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Server Listen Port</label>
+          <input type="number" id="bwtest-server-port-input" value="2000" min="1" max="65535" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
+          <p class="text-[10px] text-slate-500 mt-1">Default port is 2000 (binds TCP control channel and UDP data port).</p>
+        </div>
+
+        <div class="bg-slate-950/50 p-3 rounded-lg border border-slate-800/60 font-mono text-[11px] space-y-1 text-slate-400">
+          <div class="flex justify-between"><span>Active Sessions:</span> <span id="bwtest-modal-active-sessions" class="text-white font-bold">0</span></div>
+          <div class="flex justify-between"><span>Total Served:</span> <span id="bwtest-modal-total-served" class="text-white font-bold">0</span></div>
+          <div class="flex justify-between"><span>Processed Data:</span> <span id="bwtest-modal-total-bytes" class="text-white font-bold">0 B</span></div>
+        </div>
+
+        <div class="flex justify-end gap-3 pt-3">
+          <button type="button" onclick="closeBwTestServerModal()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition">Cancel</button>
+          <button type="submit" class="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition shadow-lg shadow-emerald-500/20">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <datalist id="fw-addrlist-datalist"></datalist>
-  <script src="app.js?v=12.0"></script>
+  <script src="app.js?v=13.0"></script>
 </body>
 </html>

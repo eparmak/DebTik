@@ -13,6 +13,7 @@ import (
 
 	"proxmox-router/internal/api"
 	"proxmox-router/internal/bridge"
+	"proxmox-router/internal/bwtest"
 	"proxmox-router/internal/dhcp"
 	"proxmox-router/internal/dynamicrouting"
 	"proxmox-router/internal/firewall"
@@ -42,9 +43,11 @@ func main() {
 	dhcpMgr := dhcp.NewManager()
 	dhcpServerMgr := dhcp.NewServerManager()
 	vrrpMgr := vrrp.NewManager()
+	bwtestMgr := bwtest.NewManager("")
+	defer bwtestMgr.Stop()
 	webHandler := web.Handler()
 
-	srv := api.NewServer(netMgr, persistMgr, metaMgr, vpnMgr, fwMgr, routingMgr, dynRoutingMgr, bridgeMgr, toolsMgr, dhcpMgr, dhcpServerMgr, vrrpMgr, webHandler)
+	srv := api.NewServer(netMgr, persistMgr, metaMgr, vpnMgr, fwMgr, routingMgr, dynRoutingMgr, bridgeMgr, toolsMgr, dhcpMgr, dhcpServerMgr, vrrpMgr, bwtestMgr, webHandler)
 
 	httpServer := &http.Server{
 		Addr:         *addr,
