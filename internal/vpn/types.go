@@ -13,9 +13,13 @@ type OverallVPNStatus struct {
 	ActiveL2TP          int  `json:"active_l2tp"`
 	TotalIPSec          int  `json:"total_ipsec"`
 	ActiveIPSec         int  `json:"active_ipsec"`
-	TotalEoIP           int  `json:"total_eoip"`
-	ActiveEoIP          int  `json:"active_eoip"`
-	TotalPPPSessions    int  `json:"total_ppp_sessions"`
+	TotalEoIP           int    `json:"total_eoip"`
+	ActiveEoIP          int    `json:"active_eoip"`
+	TotalAeroTUN        int    `json:"total_aerotun"`
+	ActiveAeroTUN       int    `json:"active_aerotun"`
+	AeroTUNSavedBytes   uint64 `json:"aerotun_saved_bytes"`
+	AeroTUNRatio        string `json:"aerotun_ratio"`
+	TotalPPPSessions    int    `json:"total_ppp_sessions"`
 	PPPoEServerRunning  bool `json:"pppoe_server_running"`
 	PPTPServerRunning   bool `json:"pptp_server_running"`
 	L2TPServerRunning   bool `json:"l2tp_server_running"`

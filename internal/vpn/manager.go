@@ -1,5 +1,7 @@
 package vpn
 
+import "proxmox-router/internal/aerotun"
+
 type Manager struct {
 	PPPoE     *PPPoEManager
 	WireGuard *WireGuardManager
@@ -8,6 +10,7 @@ type Manager struct {
 	IPSec     *IPSecManager
 	EoIP      *EoIPManager
 	PPPServer *PPPServerManager
+	AeroTUN   *aerotun.Manager
 }
 
 func NewManager() *Manager {
@@ -25,6 +28,7 @@ func NewManager() *Manager {
 		IPSec:     NewIPSecManager(),
 		EoIP:      NewEoIPManager(),
 		PPPServer: pppServer,
+		AeroTUN:   aerotun.NewManager(),
 	}
 }
 
@@ -80,13 +84,15 @@ func (m *Manager) GetOverallStatus() OverallVPNStatus {
 		}
 	}
 
+	aeroStats := m.AeroTUN.GetSummaryStats()
+
 	pppoeSrv := m.PPPServer.GetPPPoEServer()
 	pptpSrv := m.PPPServer.GetPPTPServer()
 	l2tpSrv := m.PPPServer.GetL2TPServer()
 	ipsecSrv := m.PPPServer.GetIPSecServer()
 	pppSessions := len(m.PPPServer.ListActiveSessions())
 
-	totalActive := activePPPoE + activeWG + activePPTP + activeL2TP + activeIPSec + activeEoIP + pppSessions
+	totalActive := activePPPoE + activeWG + activePPTP + activeL2TP + activeIPSec + activeEoIP + aeroStats.ActiveTunnels + pppSessions
 
 	return OverallVPNStatus{
 		TotalPPPoE:          len(pppoeList),
@@ -102,6 +108,10 @@ func (m *Manager) GetOverallStatus() OverallVPNStatus {
 		ActiveIPSec:         activeIPSec,
 		TotalEoIP:           len(eoipList),
 		ActiveEoIP:          activeEoIP,
+		TotalAeroTUN:        aeroStats.TotalTunnels,
+		ActiveAeroTUN:       aeroStats.ActiveTunnels,
+		AeroTUNSavedBytes:   aeroStats.TotalSavedBytes,
+		AeroTUNRatio:        aeroStats.AverageRatio,
 		TotalPPPSessions:    pppSessions,
 		PPPoEServerRunning:  pppoeSrv.Running,
 		PPTPServerRunning:   pptpSrv.Running,
