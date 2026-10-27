@@ -6,8 +6,9 @@ import (
 	"strings"
 
 	"proxmox-router/internal/bridge"
-	"proxmox-router/internal/dhcp"
 	"proxmox-router/internal/bwtest"
+	"proxmox-router/internal/dhcp"
+	"proxmox-router/internal/dns"
 	"proxmox-router/internal/dynamicrouting"
 	"proxmox-router/internal/firewall"
 	"proxmox-router/internal/network"
@@ -32,11 +33,12 @@ type Server struct {
 	dhcpServerMgr *dhcp.ServerManager
 	vrrpMgr       *vrrp.Manager
 	bwtestMgr     *bwtest.Manager
+	dnsMgr        *dns.Manager
 	mux           *http.ServeMux
 	fsHandler     http.Handler
 }
 
-func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, dhcpServerMgr *dhcp.ServerManager, vrrpMgr *vrrp.Manager, bwtestMgr *bwtest.Manager, fsHandler http.Handler) *Server {
+func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, dhcpServerMgr *dhcp.ServerManager, vrrpMgr *vrrp.Manager, bwtestMgr *bwtest.Manager, dnsMgr *dns.Manager, fsHandler http.Handler) *Server {
 	s := &Server{
 		netMgr:        netMgr,
 		persistMgr:    persistMgr,
@@ -51,6 +53,7 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 		dhcpServerMgr: dhcpServerMgr,
 		vrrpMgr:       vrrpMgr,
 		bwtestMgr:     bwtestMgr,
+		dnsMgr:        dnsMgr,
 		mux:           http.NewServeMux(),
 		fsHandler:     fsHandler,
 	}
@@ -384,6 +387,20 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/vrrp/instances", s.handleSaveVRRPInstance)
 	s.mux.HandleFunc("DELETE /api/vrrp/instances/{id}", s.handleDeleteVRRPInstance)
 	s.mux.HandleFunc("POST /api/vrrp/instances/{id}/state", s.handleToggleVRRPState)
+
+	// Router DNS & Settings (/ip dns)
+	s.mux.HandleFunc("GET /api/dns/settings", s.handleGetDNSSettings)
+	s.mux.HandleFunc("POST /api/dns/settings", s.handleSaveDNSSettings)
+	s.mux.HandleFunc("GET /api/dns/static", s.handleListDNSStatic)
+	s.mux.HandleFunc("POST /api/dns/static", s.handleSaveDNSStatic)
+	s.mux.HandleFunc("DELETE /api/dns/static/{id}", s.handleDeleteDNSStatic)
+	s.mux.HandleFunc("POST /api/dns/static/{id}/state", s.handleSetDNSStaticState)
+	s.mux.HandleFunc("POST /api/dns/flush", s.handleFlushDNSCache)
+	s.mux.HandleFunc("GET /api/dns/status", s.handleGetDNSStatus)
+
+	// System Settings (/system identity & clock)
+	s.mux.HandleFunc("GET /api/system/settings", s.handleGetSystemSettings)
+	s.mux.HandleFunc("POST /api/system/settings", s.handleSaveSystemSettings)
 
 	// Web UI Static Files
 	if s.fsHandler != nil {

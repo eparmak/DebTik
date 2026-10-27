@@ -353,6 +353,18 @@
           <span class="text-[10px] bg-slate-800 text-slate-400 px-1.5 py-0.2 rounded">.cfg</span>
         </a>
 
+        <a href="#settings" onclick="navigate('settings')" id="nav-settings"
+           class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
+          <div class="flex items-center space-x-2.5">
+            <svg class="w-4 h-4 text-cyan-400 group-hover:rotate-45 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span>Settings</span>
+          </div>
+          <span class="text-[10px] bg-cyan-950 text-cyan-400 border border-cyan-800/60 px-1.5 py-0.2 rounded font-mono">DNS</span>
+        </a>
+
       </nav>
 
       <!-- Sidebar Footer: Host System Metrics -->
@@ -4099,7 +4111,242 @@
           </div>
         </section>
 
+        <!-- ================= SECTION: SETTINGS ================= -->
+        <section id="section-settings" class="hidden space-y-6">
+          <!-- Settings Sub-Navigation Tabs -->
+          <div class="flex items-center justify-between border-b border-slate-800 pb-3 flex-wrap gap-3">
+            <div class="flex space-x-2">
+              <button onclick="switchSettingsSubTab('dns')" id="btn-settings-subtab-dns"
+                      class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 text-white transition flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9"/></svg>
+                <span>DNS Settings</span>
+              </button>
+              <button onclick="switchSettingsSubTab('system')" id="btn-settings-subtab-system"
+                      class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white transition flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                <span>System & Hostname</span>
+              </button>
+            </div>
+            <div class="flex items-center gap-2">
+              <span id="dns-live-status-pill" class="px-2.5 py-1 rounded-full text-[11px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span id="dns-live-status-text">DNS Service Active</span>
+              </span>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 1: DNS Settings -->
+          <div id="settings-subtab-dns" class="space-y-6">
+            <!-- DNS Forwarder Config Card -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-5 shadow-lg">
+              <div class="flex items-center justify-between pb-4 mb-4 border-b border-slate-800 flex-wrap gap-2">
+                <div>
+                  <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                    <span>Router DNS & Upstream Resolvers</span>
+                  </h3>
+                  <p class="text-xs text-slate-400 mt-0.5">Configure system recursive DNS forwarders, caching, and LAN client request resolution.</p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button type="button" onclick="flushDNSCache()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition flex items-center gap-1.5">
+                    <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                    <span>Flush Cache</span>
+                  </button>
+                </div>
+              </div>
+
+              <form id="form-dns-settings" onsubmit="saveDNSSettings(event)" class="space-y-4">
+                <!-- Upstream DNS Servers -->
+                <div>
+                  <label class="block text-xs font-semibold text-slate-300 mb-1.5">Upstream DNS Servers (Comma or space separated) *</label>
+                  <div class="flex gap-2">
+                    <input type="text" id="dns-servers-input" required placeholder="e.g. 1.1.1.1, 8.8.8.8, 9.9.9.9" class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+                  </div>
+                  <!-- Quick Preset Tags -->
+                  <div class="flex items-center gap-1.5 mt-2 flex-wrap">
+                    <span class="text-[11px] text-slate-500 font-sans">Quick Presets:</span>
+                    <button type="button" onclick="appendDNSPreset('1.1.1.1, 1.0.0.1')" class="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-800 hover:bg-cyan-950 hover:text-cyan-400 text-slate-400 border border-slate-700/80 transition">+ Cloudflare (1.1.1.1)</button>
+                    <button type="button" onclick="appendDNSPreset('8.8.8.8, 8.8.4.4')" class="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-800 hover:bg-cyan-950 hover:text-cyan-400 text-slate-400 border border-slate-700/80 transition">+ Google (8.8.8.8)</button>
+                    <button type="button" onclick="appendDNSPreset('9.9.9.9, 149.112.112.112')" class="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-800 hover:bg-cyan-950 hover:text-cyan-400 text-slate-400 border border-slate-700/80 transition">+ Quad9 (9.9.9.9)</button>
+                    <button type="button" onclick="appendDNSPreset('208.67.222.222, 208.67.220.220')" class="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-800 hover:bg-cyan-950 hover:text-cyan-400 text-slate-400 border border-slate-700/80 transition">+ OpenDNS</button>
+                  </div>
+                </div>
+
+                <!-- Dynamic Servers badge display -->
+                <div id="dns-dynamic-servers-container" class="p-3 bg-slate-950/60 rounded-xl border border-slate-800 flex items-center justify-between flex-wrap gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-semibold text-slate-400 font-sans">Dynamic Servers (Learned from DHCP Client):</span>
+                    <span id="dns-dynamic-servers-list" class="text-xs font-mono text-cyan-400 font-bold">None</span>
+                  </div>
+                  <span class="text-[10px] text-slate-500">Auto-injected into resolver forwarders</span>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Cache Size (Entries)</label>
+                    <input type="number" id="dns-cache-size-input" min="150" max="50000" value="2048" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+                    <span class="text-[10px] text-slate-500 mt-1 block">Maximum cached records (Default: 2048)</span>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Local Domain</label>
+                    <input type="text" id="dns-domain-input" placeholder="e.g. home.lan" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+                    <span class="text-[10px] text-slate-500 mt-1 block">Appended to unqualified host queries</span>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Allow Remote Requests</label>
+                    <div class="flex items-center space-x-2 mt-2">
+                      <input type="checkbox" id="dns-allow-remote-input" checked class="rounded bg-slate-800 border-slate-700 text-cyan-600 focus:ring-0">
+                      <label for="dns-allow-remote-input" class="text-xs text-slate-300 cursor-pointer">Serve DNS to LAN clients (Port 53)</label>
+                    </div>
+                    <span class="text-[10px] text-slate-500 mt-1 block">When enabled, clients use this router as primary DNS</span>
+                  </div>
+                </div>
+
+                <div class="pt-3 border-t border-slate-800 flex justify-end">
+                  <button type="submit" class="px-5 py-2 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white shadow-lg transition flex items-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                    <span>Apply DNS Settings</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Static DNS Table (/ip dns static) -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden shadow-lg">
+              <div class="p-4 border-b border-slate-800 flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                    <span>Static DNS Records</span>
+                    <span id="dns-static-count-badge" class="text-xs font-mono text-cyan-400 bg-cyan-950 border border-cyan-800/60 px-2 py-0.5 rounded-full">0 Records</span>
+                  </h3>
+                  <p class="text-xs text-slate-400 mt-0.5">Authoritative local hostname-to-IP overrides and local CNAME aliases.</p>
+                </div>
+                <button type="button" onclick="openStaticDNSModal()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white transition flex items-center gap-1.5">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                  <span>Add Static DNS</span>
+                </button>
+              </div>
+
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs font-mono">
+                  <thead class="text-slate-400 bg-slate-950/60 border-b border-slate-800 uppercase tracking-wider text-[10px] font-sans">
+                    <tr>
+                      <th class="py-2.5 px-4">Name (Hostname)</th>
+                      <th class="py-2.5 px-4">Type</th>
+                      <th class="py-2.5 px-4">Address / Target</th>
+                      <th class="py-2.5 px-4">TTL</th>
+                      <th class="py-2.5 px-4">Comment</th>
+                      <th class="py-2.5 px-4">Status</th>
+                      <th class="py-2.5 px-4 text-right font-sans">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dns-static-tbody" class="divide-y divide-slate-800/80"></tbody>
+                </table>
+              </div>
+              <div id="dns-static-empty" class="hidden p-8 text-center text-slate-500 text-xs font-sans">
+                No static DNS records configured yet. Click "+ Add Static DNS" to add local hostname mappings.
+              </div>
+            </div>
+
+            <!-- System Resolv.conf Preview -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 shadow">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold text-slate-300 font-sans">Active Host Resolver Configuration (/etc/resolv.conf)</span>
+                <span class="text-[10px] text-slate-500 font-mono">System Host View</span>
+              </div>
+              <pre id="dns-resolv-preview" class="p-3 bg-slate-950 rounded-lg text-slate-400 font-mono text-[11px] overflow-x-auto">Loading...</pre>
+            </div>
+          </div>
+
+          <!-- Sub-Tab 2: System & Hostname -->
+          <div id="settings-subtab-system" class="hidden space-y-6">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-5 shadow-lg">
+              <div class="pb-4 mb-4 border-b border-slate-800">
+                <h3 class="text-sm font-bold text-white">System Identity & Hostname</h3>
+                <p class="text-xs text-slate-400 mt-0.5">Set the router appliance identity and timezone.</p>
+              </div>
+
+              <form id="form-system-settings" onsubmit="saveSystemSettings(event)" class="space-y-4 max-w-xl">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-300 mb-1.5">Router Identity / Hostname *</label>
+                  <input type="text" id="system-hostname-input" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-300 mb-1.5">System Timezone</label>
+                  <select id="system-timezone-input" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+                    <option value="Europe/Athens">Europe/Athens (UTC+2 / UTC+3 EEST)</option>
+                    <option value="Etc/UTC">Etc/UTC (Coordinated Universal Time)</option>
+                    <option value="Europe/London">Europe/London (GMT/BST)</option>
+                    <option value="Europe/Berlin">Europe/Berlin (CET/CEST)</option>
+                    <option value="America/New_York">America/New_York (EST/EDT)</option>
+                    <option value="America/Los_Angeles">America/Los_Angeles (PST/PDT)</option>
+                    <option value="Asia/Tokyo">Asia/Tokyo (JST)</option>
+                  </select>
+                </div>
+                <div class="pt-3">
+                  <button type="submit" class="px-5 py-2 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white transition">
+                    Save System Settings
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+
       </main>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: STATIC DNS RECORD ================= -->
+  <div id="modal-static-dns" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/40">
+        <h3 id="modal-static-dns-title" class="text-sm font-bold text-white">Add Static DNS Record</h3>
+        <button onclick="closeStaticDNSModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form id="form-static-dns" onsubmit="submitSaveStaticDNS(event)" class="p-6 space-y-4">
+        <input type="hidden" id="modal-static-dns-id">
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1.5">DNS Name (FQDN or Hostname) *</label>
+          <input type="text" id="modal-static-dns-name" placeholder="e.g. router.lan or nas.home" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1.5">Record Type</label>
+            <select id="modal-static-dns-type" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+              <option value="A">A (IPv4 Address)</option>
+              <option value="AAAA">AAAA (IPv6 Address)</option>
+              <option value="CNAME">CNAME (Alias)</option>
+              <option value="TXT">TXT (Text record)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1.5">TTL (Seconds)</label>
+            <input type="number" id="modal-static-dns-ttl" min="0" value="3600" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1.5">Target IP / Canonical Name *</label>
+          <input type="text" id="modal-static-dns-addr" placeholder="e.g. 192.168.130.1 or router.lan" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1.5">Comment</label>
+          <input type="text" id="modal-static-dns-comment" placeholder="Optional description" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500">
+        </div>
+
+        <div class="flex items-center space-x-2 pt-1">
+          <input type="checkbox" id="modal-static-dns-disabled" class="rounded bg-slate-800 border-slate-700 text-rose-500 focus:ring-0">
+          <label for="modal-static-dns-disabled" class="text-xs text-slate-300 cursor-pointer">Disabled (Commented out)</label>
+        </div>
+
+        <div class="pt-4 border-t border-slate-800 flex justify-end space-x-3">
+          <button type="button" onclick="closeStaticDNSModal()" class="px-4 py-2 rounded-lg text-xs font-medium text-slate-400 hover:bg-slate-800">Cancel</button>
+          <button type="submit" class="px-5 py-2 rounded-lg text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white">Save Record</button>
+        </div>
+      </form>
     </div>
   </div>
 
