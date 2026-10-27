@@ -13999,6 +13999,54 @@ function setBwTestTarget(target) {
   if (inp) inp.value = target;
 }
 
+function setBwTestProtocol(proto) {
+  const hiddenInp = document.getElementById('bwtest-input-protocol');
+  if (hiddenInp) hiddenInp.value = proto;
+
+  const btnUdp = document.getElementById('bwtest-proto-udp');
+  const btnTcp = document.getElementById('bwtest-proto-tcp');
+  const badge = document.getElementById('bwtest-proto-badge');
+  const pktField = document.getElementById('bwtest-field-pktsize');
+
+  const activeUdpCls = 'py-2.5 px-3 rounded-lg text-xs font-bold border transition text-center bg-emerald-600/20 border-emerald-500/50 text-emerald-300 shadow-sm flex items-center justify-center gap-2';
+  const activeTcpCls = 'py-2.5 px-3 rounded-lg text-xs font-bold border transition text-center bg-blue-600/20 border-blue-500/50 text-blue-300 shadow-sm flex items-center justify-center gap-2';
+  const inactiveCls = 'py-2.5 px-3 rounded-lg text-xs font-medium border border-slate-800 bg-slate-950 text-slate-400 hover:text-white transition text-center flex items-center justify-center gap-2';
+
+  if (proto === 'udp') {
+    if (btnUdp) {
+      btnUdp.className = activeUdpCls;
+      const dot = btnUdp.querySelector('span');
+      if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+    }
+    if (btnTcp) {
+      btnTcp.className = inactiveCls;
+      const dot = btnTcp.querySelector('span');
+      if (dot) dot.className = 'w-2 h-2 rounded-full bg-slate-600';
+    }
+    if (badge) {
+      badge.innerText = 'UDP Mode (RFC 3550 Jitter + Loss %)';
+      badge.className = 'text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20';
+    }
+    if (pktField) pktField.classList.remove('opacity-40');
+  } else {
+    if (btnUdp) {
+      btnUdp.className = inactiveCls;
+      const dot = btnUdp.querySelector('span');
+      if (dot) dot.className = 'w-2 h-2 rounded-full bg-slate-600';
+    }
+    if (btnTcp) {
+      btnTcp.className = activeTcpCls;
+      const dot = btnTcp.querySelector('span');
+      if (dot) dot.className = 'w-2 h-2 rounded-full bg-blue-400';
+    }
+    if (badge) {
+      badge.innerText = 'TCP Mode (Sliding Window Throughput)';
+      badge.className = 'text-[10px] font-mono text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20';
+    }
+    if (pktField) pktField.classList.add('opacity-40');
+  }
+}
+
 function setBwTestDirection(dir) {
   const hiddenInp = document.getElementById('bwtest-input-direction');
   if (hiddenInp) hiddenInp.value = dir;
