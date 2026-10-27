@@ -412,6 +412,11 @@ func (s *Server) handleAddInterfaceIP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// If this interface is a bridge, also sync to BridgeManager persistent config
+	if s.bridgeMgr != nil {
+		_ = s.bridgeMgr.AddBridgeIP(name, req.IP)
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "name": name, "ip": req.IP})
 }
 
@@ -426,6 +431,11 @@ func (s *Server) handleDeleteInterfaceIP(w http.ResponseWriter, r *http.Request)
 	if err := s.netMgr.DeleteInterfaceIP(name, req.IP); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+
+	// If this interface is a bridge, also delete from BridgeManager persistent config
+	if s.bridgeMgr != nil {
+		_ = s.bridgeMgr.DeleteBridgeIP(name, req.IP)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "name": name, "ip": req.IP})
