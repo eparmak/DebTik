@@ -2,8 +2,10 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"proxmox-router/internal/bridge"
 	"proxmox-router/internal/bwtest"
@@ -124,6 +126,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/firewall/connections/kill", s.handleKillConnection)
 
 	s.mux.HandleFunc("GET /api/interfaces", s.handleListInterfaces)
+	s.mux.HandleFunc("GET /api/interfaces/traffic/stream", s.handleInterfacesTrafficStream)
+	s.mux.HandleFunc("GET /api/interfaces/traffic/rates", s.handleInterfacesTrafficRates)
+	s.mux.HandleFunc("GET /api/interfaces/rates", s.handleInterfacesTrafficRates)
 	s.mux.HandleFunc("GET /api/interfaces/{name}", s.handleGetInterface)
 	s.mux.HandleFunc("POST /api/interfaces/{name}/state", s.handleSetInterfaceState)
 	s.mux.HandleFunc("POST /api/interfaces/{name}/mtu", s.handleSetInterfaceMTU)
@@ -463,6 +468,56 @@ func (s *Server) handleListInterfaces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, ifaces)
+}
+
+func (s *Server) handleInterfacesTrafficStream(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+
+	ch := s.netMgr.SubscribeTraffic()
+	defer s.netMgr.UnsubscribeTraffic(ch)
+
+	// Send immediate initial snapshot
+	initSnap := s.netMgr.GetLatestTrafficSnapshot()
+	if initSnap != nil {
+		data, _ := json.Marshal(initSnap)
+		fmt.Fprintf(w, "data: %s\n\n", data)
+		flusher.Flush()
+	}
+
+	notify := r.Context().Done()
+	for {
+		select {
+		case <-notify:
+			return
+		case snap, ok := <-ch:
+			if !ok {
+				return
+			}
+			data, _ := json.Marshal(snap)
+			fmt.Fprintf(w, "data: %s\n\n", data)
+			flusher.Flush()
+		}
+	}
+}
+
+func (s *Server) handleInterfacesTrafficRates(w http.ResponseWriter, r *http.Request) {
+	snap := s.netMgr.GetLatestTrafficSnapshot()
+	if snap == nil {
+		snap = &network.TrafficSnapshot{
+			Timestamp:  time.Now().Unix(),
+			Interfaces: make(map[string]network.InterfaceLiveRate),
+		}
+	}
+	writeJSON(w, http.StatusOK, snap)
 }
 
 func (s *Server) handleGetInterface(w http.ResponseWriter, r *http.Request) {

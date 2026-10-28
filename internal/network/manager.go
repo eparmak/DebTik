@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,19 +20,37 @@ type prevStat struct {
 	time    time.Time
 }
 
+type rawNetDevStat struct {
+	rxBytes   uint64
+	rxPackets uint64
+	rxErrors  uint64
+	rxDropped uint64
+	txBytes   uint64
+	txPackets uint64
+	txErrors  uint64
+	txDropped uint64
+	time      time.Time
+}
+
 // Manager handles all Linux network interactions via Netlink.
 type Manager struct {
-	mu        sync.Mutex
-	metadata  *MetadataManager
-	prevStats map[string]prevStat
+	mu             sync.Mutex
+	metadata       *MetadataManager
+	prevStats      map[string]prevStat
+	snapMu         sync.RWMutex
+	latestSnapshot *TrafficSnapshot
+	subMu          sync.Mutex
+	subscribers    map[chan *TrafficSnapshot]bool
 }
 
 func NewManager(mm *MetadataManager) *Manager {
 	mgr := &Manager{
-		metadata:  mm,
-		prevStats: make(map[string]prevStat),
+		metadata:    mm,
+		prevStats:   make(map[string]prevStat),
+		subscribers: make(map[chan *TrafficSnapshot]bool),
 	}
 	mgr.startIPSyncWorker()
+	mgr.startTrafficSampler()
 	return mgr
 }
 
@@ -109,10 +129,15 @@ func (m *Manager) ListInterfaces() ([]InterfaceInfo, error) {
 		linkMap[l.Attrs().Index] = l
 	}
 
+	latestSnap := m.GetLatestTrafficSnapshot()
+	var latestRates map[string]InterfaceLiveRate
+	if latestSnap != nil {
+		latestRates = latestSnap.Interfaces
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	now := time.Now()
 	result := make([]InterfaceInfo, 0)
 
 	for _, link := range links {
@@ -203,25 +228,26 @@ func (m *Manager) ListInterfaces() ([]InterfaceInfo, error) {
 				RxDropped: attrs.Statistics.RxDropped,
 				TxDropped: attrs.Statistics.TxDropped,
 			}
+		}
 
-			if prev, ok := m.prevStats[attrs.Name]; ok {
-				dt := now.Sub(prev.time).Seconds()
-				if dt > 0.1 && attrs.Statistics.RxBytes >= prev.rxBytes && attrs.Statistics.TxBytes >= prev.txBytes {
-					rxRate := float64(attrs.Statistics.RxBytes-prev.rxBytes) / dt
-					txRate := float64(attrs.Statistics.TxBytes-prev.txBytes) / dt
-					info.Rate = TrafficRate{
-						RxBytesPerSec: rxRate,
-						TxBytesPerSec: txRate,
-						RxHuman:       formatBytes(rxRate) + "/s",
-						TxHuman:       formatBytes(txRate) + "/s",
-					}
-				}
+		if lr, ok := latestRates[attrs.Name]; ok {
+			info.Rate = TrafficRate{
+				RxBytesPerSec: lr.RxBytesPerSec,
+				TxBytesPerSec: lr.TxBytesPerSec,
+				RxHuman:       lr.RxHuman,
+				TxHuman:       lr.TxHuman,
 			}
-
-			m.prevStats[attrs.Name] = prevStat{
-				rxBytes: attrs.Statistics.RxBytes,
-				txBytes: attrs.Statistics.TxBytes,
-				time:    now,
+			if attrs.Statistics == nil || attrs.Statistics.RxBytes == 0 {
+				info.Stats = NetStats{
+					RxBytes:   lr.RxBytes,
+					TxBytes:   lr.TxBytes,
+					RxPackets: lr.RxPackets,
+					TxPackets: lr.TxPackets,
+					RxErrors:  lr.RxErrors,
+					TxErrors:  lr.TxErrors,
+					RxDropped: lr.RxDropped,
+					TxDropped: lr.TxDropped,
+				}
 			}
 		}
 
@@ -512,4 +538,152 @@ func formatBytes(b float64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %cB", b/float64(div), "KMGTPE"[exp])
+}
+
+func readProcNetDev() (map[string]rawNetDevStat, error) {
+	data, err := os.ReadFile("/proc/net/dev")
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(string(data), "\n")
+	result := make(map[string]rawNetDevStat)
+	now := time.Now()
+
+	for _, line := range lines {
+		colonIdx := strings.Index(line, ":")
+		if colonIdx == -1 {
+			continue
+		}
+		ifaceName := strings.TrimSpace(line[:colonIdx])
+		fields := strings.Fields(line[colonIdx+1:])
+		if len(fields) < 16 {
+			continue
+		}
+
+		rxBytes, _ := strconv.ParseUint(fields[0], 10, 64)
+		rxPackets, _ := strconv.ParseUint(fields[1], 10, 64)
+		rxErrors, _ := strconv.ParseUint(fields[2], 10, 64)
+		rxDropped, _ := strconv.ParseUint(fields[3], 10, 64)
+
+		txBytes, _ := strconv.ParseUint(fields[8], 10, 64)
+		txPackets, _ := strconv.ParseUint(fields[9], 10, 64)
+		txErrors, _ := strconv.ParseUint(fields[10], 10, 64)
+		txDropped, _ := strconv.ParseUint(fields[11], 10, 64)
+
+		result[ifaceName] = rawNetDevStat{
+			rxBytes:   rxBytes,
+			rxPackets: rxPackets,
+			rxErrors:  rxErrors,
+			rxDropped: rxDropped,
+			txBytes:   txBytes,
+			txPackets: txPackets,
+			txErrors:  txErrors,
+			txDropped: txDropped,
+			time:      now,
+		}
+	}
+	return result, nil
+}
+
+func (m *Manager) startTrafficSampler() {
+	go func() {
+		// Initial sample
+		prev, _ := readProcNetDev()
+		ticker := time.NewTicker(1 * time.Second)
+		defer ticker.Stop()
+
+		for range ticker.C {
+			curr, err := readProcNetDev()
+			if err != nil {
+				continue
+			}
+
+			now := time.Now()
+			snap := &TrafficSnapshot{
+				Timestamp:  now.Unix(),
+				Interfaces: make(map[string]InterfaceLiveRate),
+			}
+
+			var totalRxRate, totalTxRate float64
+
+			for name, c := range curr {
+				p, exists := prev[name]
+				var rxRate, txRate float64
+				if exists {
+					dt := c.time.Sub(p.time).Seconds()
+					if dt > 0.05 && c.rxBytes >= p.rxBytes && c.txBytes >= p.txBytes {
+						rxRate = float64(c.rxBytes-p.rxBytes) / dt
+						txRate = float64(c.txBytes-p.txBytes) / dt
+					}
+				}
+
+				lr := InterfaceLiveRate{
+					Name:          name,
+					RxBytesPerSec: rxRate,
+					TxBytesPerSec: txRate,
+					RxHuman:       formatBytes(rxRate) + "/s",
+					TxHuman:       formatBytes(txRate) + "/s",
+					RxBytes:       c.rxBytes,
+					TxBytes:       c.txBytes,
+					RxPackets:     c.rxPackets,
+					TxPackets:     c.txPackets,
+					RxErrors:      c.rxErrors,
+					TxErrors:      c.txErrors,
+					RxDropped:     c.rxDropped,
+					TxDropped:     c.txDropped,
+				}
+
+				snap.Interfaces[name] = lr
+
+				// Exclude loopback from global WAN/LAN totals
+				if name != "lo" && !strings.HasPrefix(name, "dummy") {
+					totalRxRate += rxRate
+					totalTxRate += txRate
+				}
+			}
+
+			snap.TotalRxRate = totalRxRate
+			snap.TotalTxRate = totalTxRate
+			snap.TotalRxHuman = formatBytes(totalRxRate) + "/s"
+			snap.TotalTxHuman = formatBytes(totalTxRate) + "/s"
+
+			m.snapMu.Lock()
+			m.latestSnapshot = snap
+			m.snapMu.Unlock()
+
+			prev = curr
+
+			// Fan out to SSE subscribers
+			m.subMu.Lock()
+			for ch := range m.subscribers {
+				select {
+				case ch <- snap:
+				default:
+					// drop frame if client is slow
+				}
+			}
+			m.subMu.Unlock()
+		}
+	}()
+}
+
+func (m *Manager) GetLatestTrafficSnapshot() *TrafficSnapshot {
+	m.snapMu.RLock()
+	defer m.snapMu.RUnlock()
+	return m.latestSnapshot
+}
+
+func (m *Manager) SubscribeTraffic() chan *TrafficSnapshot {
+	m.subMu.Lock()
+	defer m.subMu.Unlock()
+	ch := make(chan *TrafficSnapshot, 4)
+	m.subscribers[ch] = true
+	return ch
+}
+
+func (m *Manager) UnsubscribeTraffic(ch chan *TrafficSnapshot) {
+	m.subMu.Lock()
+	defer m.subMu.Unlock()
+	delete(m.subscribers, ch)
+	close(ch)
 }

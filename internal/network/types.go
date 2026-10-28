@@ -42,6 +42,33 @@ type TrafficRate struct {
 	TxHuman       string  `json:"tx_human"`
 }
 
+// InterfaceLiveRate holds real-time throughput and cumulative counters for an interface.
+type InterfaceLiveRate struct {
+	Name          string  `json:"name"`
+	RxBytesPerSec float64 `json:"rx_bytes_sec"`
+	TxBytesPerSec float64 `json:"tx_bytes_sec"`
+	RxHuman       string  `json:"rx_human"`
+	TxHuman       string  `json:"tx_human"`
+	RxBytes       uint64  `json:"rx_bytes"`
+	TxBytes       uint64  `json:"tx_bytes"`
+	RxPackets     uint64  `json:"rx_packets"`
+	TxPackets     uint64  `json:"tx_packets"`
+	RxErrors      uint64  `json:"rx_errors"`
+	TxErrors      uint64  `json:"tx_errors"`
+	RxDropped     uint64  `json:"rx_dropped"`
+	TxDropped     uint64  `json:"tx_dropped"`
+}
+
+// TrafficSnapshot represents an instantaneous router-wide live network traffic snapshot.
+type TrafficSnapshot struct {
+	Timestamp    int64                        `json:"timestamp"`
+	Interfaces   map[string]InterfaceLiveRate `json:"interfaces"`
+	TotalRxRate  float64                      `json:"total_rx_bytes_sec"`
+	TotalTxRate  float64                      `json:"total_tx_bytes_sec"`
+	TotalRxHuman string                       `json:"total_rx_human"`
+	TotalTxHuman string                       `json:"total_tx_human"`
+}
+
 // CreateVLANRequest specifies parameters for creating an 802.1Q VLAN interface.
 type CreateVLANRequest struct {
 	ParentName  string `json:"parent_name"` // e.g. "eth0"
