@@ -1409,6 +1409,23 @@ async function loadWireGuard(populateInputs = true) {
   }
 }
 
+function formatWGPeerEndpoint(address, port) {
+  if (!address || address === '(none)') return '--';
+  let addr = address.trim();
+  let p = port || 0;
+  while (addr.includes(':') && !addr.startsWith('[')) {
+    const lastColon = addr.lastIndexOf(':');
+    const maybePort = addr.substring(lastColon + 1);
+    if (!isNaN(parseInt(maybePort, 10)) && parseInt(maybePort, 10) > 0) {
+      if (!p) p = parseInt(maybePort, 10);
+      addr = addr.substring(0, lastColon);
+    } else {
+      break;
+    }
+  }
+  return p ? `${addr}:${p}` : addr;
+}
+
 function renderWGPeers() {
   const filterSel = document.getElementById('wg-peers-filter-iface');
   const selectedIface = filterSel ? filterSel.value : '';
@@ -1438,7 +1455,7 @@ function renderWGPeers() {
           </span>
         </td>
         <td class="py-2.5 px-3 text-emerald-400 font-mono font-semibold">${(p.allowed_ips || []).join(', ')}</td>
-        <td class="py-2.5 px-3 text-slate-400 font-mono">${p.endpoint_address ? (p.endpoint_address + (p.endpoint_port ? ':' + p.endpoint_port : '')) : '--'}</td>
+        <td class="py-2.5 px-3 text-slate-400 font-mono">${formatWGPeerEndpoint(p.endpoint_address, p.endpoint_port)}</td>
         <td class="py-2.5 px-3 text-slate-300 font-sans">${p.latest_handshake || 'Never'}</td>
         <td class="py-2.5 px-3 font-mono text-[11px]">
           <span class="text-emerald-400">↓ ${p.transfer_rx_human || '0 B'}</span>
@@ -1706,8 +1723,21 @@ function openEditWGPeerModal(ifaceName, pubKey) {
   document.getElementById('wg-peer-modal-name').value = peer.name || '';
   document.getElementById('wg-peer-modal-pubkey').value = peer.public_key || '';
   document.getElementById('wg-peer-modal-allowedips').value = (peer.allowed_ips || []).join(', ');
-  document.getElementById('wg-peer-modal-endpoint').value = peer.endpoint_address || '';
-  document.getElementById('wg-peer-modal-port').value = peer.endpoint_port || '';
+  let epHost = (peer.endpoint_address || '').trim();
+  let epPort = peer.endpoint_port || '';
+  while (epHost.includes(':') && !epHost.startsWith('[')) {
+    const lastColon = epHost.lastIndexOf(':');
+    const maybePort = epHost.substring(lastColon + 1);
+    if (!isNaN(parseInt(maybePort, 10)) && parseInt(maybePort, 10) > 0) {
+      if (!epPort) epPort = parseInt(maybePort, 10);
+      epHost = epHost.substring(0, lastColon);
+    } else {
+      break;
+    }
+  }
+
+  document.getElementById('wg-peer-modal-endpoint').value = epHost;
+  document.getElementById('wg-peer-modal-port').value = epPort;
   document.getElementById('wg-peer-modal-keepalive').value = peer.persistent_keepalive ?? 25;
   document.getElementById('wg-peer-modal-preshared').value = peer.preshared_key || '';
   document.getElementById('wg-peer-modal-disabled').checked = !!peer.disabled;
@@ -1782,8 +1812,18 @@ async function submitSaveWGPeer(e) {
     .split(',')
     .map(s => s.trim())
     .filter(s => s.length > 0);
-  const epHost = document.getElementById('wg-peer-modal-endpoint').value.trim();
-  const epPort = parseInt(document.getElementById('wg-peer-modal-port').value, 10) || 0;
+  let epHost = document.getElementById('wg-peer-modal-endpoint').value.trim();
+  let epPort = parseInt(document.getElementById('wg-peer-modal-port').value, 10) || 0;
+  while (epHost.includes(':') && !epHost.startsWith('[')) {
+    const lastColon = epHost.lastIndexOf(':');
+    const maybePort = epHost.substring(lastColon + 1);
+    if (!isNaN(parseInt(maybePort, 10)) && parseInt(maybePort, 10) > 0) {
+      if (!epPort) epPort = parseInt(maybePort, 10);
+      epHost = epHost.substring(0, lastColon);
+    } else {
+      break;
+    }
+  }
   const keepalive = parseInt(document.getElementById('wg-peer-modal-keepalive').value, 10) || 0;
   const psk = document.getElementById('wg-peer-modal-preshared').value.trim();
   const disabled = document.getElementById('wg-peer-modal-disabled').checked;
