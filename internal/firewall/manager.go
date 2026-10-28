@@ -46,14 +46,15 @@ func NewFirewallManager() *FirewallManager {
 
 func (m *FirewallManager) initDefaultRules() {
 	if len(m.natRules) == 0 {
-		// Default Masquerade NAT
+		// Default Masquerade NAT only on WAN
 		m.natRules = append(m.natRules, NATRule{
-			ID:       fmt.Sprintf("nat-%d", time.Now().UnixNano()),
-			Order:    1,
-			Chain:    "srcnat",
-			Action:   "masquerade",
-			Comment:  "defconf: masquerade outgoing traffic",
-			Disabled: false,
+			ID:               fmt.Sprintf("nat-%d", time.Now().UnixNano()),
+			Order:            1,
+			Chain:            "srcnat",
+			Action:           "masquerade",
+			OutInterfaceList: "WAN",
+			Comment:          "defconf: masquerade outgoing traffic to WAN",
+			Disabled:         false,
 		})
 	}
 

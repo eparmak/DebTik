@@ -28,8 +28,22 @@ window.fetch = async function(...args) {
 
   // If 401 Unauthorized on protected API endpoint, prompt login immediately
   if (response.status === 401 && typeof resource === 'string' && resource.includes('/api/') && !resource.includes('/api/auth/login')) {
-    if (state.isPolling) {
+    if (state.currentUser) {
+      if (window._telemetryInterval) {
+        clearInterval(window._telemetryInterval);
+        window._telemetryInterval = null;
+      }
+      if (trafficEventSource) {
+        try { trafficEventSource.close(); } catch(e) {}
+        trafficEventSource = null;
+      }
+      if (trafficPollFallback) {
+        clearInterval(trafficPollFallback);
+        trafficPollFallback = null;
+      }
       state.isPolling = false;
+      state.currentUser = null;
+      localStorage.removeItem('debtik_token');
       showLoginScreen(true);
     }
   }
@@ -65,7 +79,7 @@ let state = {
   ipsecServer: null,
   ifaceFilter: 'all',
   currentModalIface: null,
-  isPolling: true,
+  isPolling: false,
   expandedParents: new Set(['eth0']),
   pppoeData: null,
   wgData: null,
@@ -116,19 +130,23 @@ function formatBytes(bytes) {
 
 // Initialize on page load
 document.addEventListener('DOMContentLoaded', async () => {
-  const hash = window.location.hash.replace('#', '') || 'dashboard';
-  navigate(hash);
   initTableSorting();
 
-  // Verify authentication before bootstrapping telemetry
-  await checkAuthStatus();
+  // Verify authentication before bootstrapping telemetry and views
+  const isAuthenticated = await checkAuthStatus();
+  if (isAuthenticated) {
+    const hash = window.location.hash.replace('#', '') || 'dashboard';
+    navigate(hash);
 
-  // Full state telemetry polling every 5 seconds (smooth & flicker-free)
-  setInterval(() => {
-    if (state.isPolling && state.currentUser) {
-      fetchData(false);
+    // Full state telemetry polling every 5 seconds (smooth & flicker-free)
+    if (!window._telemetryInterval) {
+      window._telemetryInterval = setInterval(() => {
+        if (state.isPolling && state.currentUser) {
+          fetchData(false);
+        }
+      }, 5000);
     }
-  }, 5000);
+  }
 });
 
 let trafficEventSource = null;
@@ -15936,8 +15954,19 @@ async function handleLoginSubmit(event) {
       state.isPolling = true;
 
       showToast('Authenticated', `Signed in as ${data.user.username}`, 'success');
+      const hash = window.location.hash.replace('#', '') || 'dashboard';
+      navigate(hash);
       fetchData();
       initLiveTrafficStream();
+
+      // Ensure background telemetry polling is active
+      if (!window._telemetryInterval) {
+        window._telemetryInterval = setInterval(() => {
+          if (state.isPolling && state.currentUser) {
+            fetchData(false);
+          }
+        }, 5000);
+      }
     } else {
       if (errTxt) errTxt.innerText = data.message || 'Invalid username or password';
       if (errEl) errEl.classList.remove('hidden');
@@ -15966,6 +15995,10 @@ async function handleLogoutClick() {
   state.currentUser = null;
   state.isPolling = false;
 
+  if (window._telemetryInterval) {
+    clearInterval(window._telemetryInterval);
+    window._telemetryInterval = null;
+  }
   if (trafficEventSource) {
     trafficEventSource.close();
     trafficEventSource = null;
@@ -16026,6 +16059,20 @@ function updateUserProfileHeader(user) {
 
   const statCurRole = document.getElementById('stat-current-role');
   if (statCurRole) statCurRole.innerText = (user.role || 'read').toUpperCase();
+
+  // Role permissions UI visibility: hide user management for non-admins
+  const isFullAdmin = user.role === 'full';
+  const navUsers = document.getElementById('nav-users');
+  if (navUsers) {
+    if (isFullAdmin) navUsers.classList.remove('hidden');
+    else navUsers.classList.add('hidden');
+  }
+
+  const dropdownUsers = document.getElementById('dropdown-item-users');
+  if (dropdownUsers) {
+    if (isFullAdmin) dropdownUsers.classList.remove('hidden');
+    else dropdownUsers.classList.add('hidden');
+  }
 }
 
 // ================= User Management CRUD =================

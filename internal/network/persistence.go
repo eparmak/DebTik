@@ -93,6 +93,16 @@ source /etc/network/interfaces.d/*
 	return os.WriteFile(DebianInterfacesPath, []byte(cleanContent), 0644)
 }
 
+func isDynamicOrVirtualInterface(name string) bool {
+	lower := strings.ToLower(name)
+	return strings.HasPrefix(lower, "eoip-") ||
+		strings.HasPrefix(lower, "wgx-") ||
+		strings.HasPrefix(lower, "wg") ||
+		strings.HasPrefix(lower, "aerotun-") ||
+		strings.HasPrefix(lower, "ppp") ||
+		strings.HasPrefix(lower, "gre")
+}
+
 // GenerateInterfacesConfig creates /etc/network/interfaces.d/interfaces.cfg for regular interfaces
 func (p *PersistenceManager) GenerateInterfacesConfig() (string, error) {
 	ifacesWithIPs := p.netMgr.metadata.GetAllWithIPs()
@@ -109,8 +119,8 @@ func (p *PersistenceManager) GenerateInterfacesConfig() (string, error) {
 	}
 
 	for ifaceName, ips := range ifacesWithIPs {
-		if len(ips) == 0 || strings.HasPrefix(ifaceName, "vlan") || strings.Contains(ifaceName, ".") {
-			continue // Skip VLANs (handled in vlans.cfg)
+		if len(ips) == 0 || strings.HasPrefix(ifaceName, "vlan") || strings.Contains(ifaceName, ".") || isDynamicOrVirtualInterface(ifaceName) {
+			continue // Skip VLANs (handled in vlans.cfg) and daemon-managed virtual/tunnel interfaces
 		}
 		sb.WriteString(fmt.Sprintf("# --- Interface %s ---\n", ifaceName))
 		sb.WriteString(fmt.Sprintf("auto %s\n", ifaceName))

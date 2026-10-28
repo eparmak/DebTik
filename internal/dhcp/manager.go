@@ -89,6 +89,7 @@ func (m *Manager) Load() error {
 		}
 		m.clients[c.ID] = c
 	}
+	m.syncDHCPHooksLocked()
 
 	// Startup active clients and run periodic background sync
 	go func() {
@@ -406,6 +407,30 @@ func (m *Manager) RenameInterface(oldName, newName string) {
 	}
 }
 
+func (m *Manager) syncDHCPHooksLocked() {
+	_ = os.MkdirAll("/etc/dhcp/dhclient-enter-hooks.d", 0755)
+	_ = os.MkdirAll("/etc/dhcp/dhclient-exit-hooks.d", 0755)
+
+	// Remove dangerous legacy exit hook that previously deleted metric 0 routes matching any metric
+	_ = os.Remove("/etc/dhcp/dhclient-exit-hooks.d/no-default-route")
+
+	var noDefaultIfaces []string
+	for _, client := range m.clients {
+		if client.Enabled && !client.AddDefaultRoute && client.Interface != "" {
+			noDefaultIfaces = append(noDefaultIfaces, client.Interface)
+		}
+	}
+
+	hookPath := "/etc/dhcp/dhclient-enter-hooks.d/no-default-route"
+	if len(noDefaultIfaces) > 0 {
+		pattern := strings.Join(noDefaultIfaces, "|")
+		enterHook := fmt.Sprintf("#!/bin/sh\ncase \"$interface\" in\n    %s)\n        unset new_routers\n        ;;\nesac\n", pattern)
+		_ = os.WriteFile(hookPath, []byte(enterHook), 0755)
+	} else {
+		_ = os.Remove(hookPath)
+	}
+}
+
 func (m *Manager) startClient(c *DHCPClient) error {
 	pidFile := fmt.Sprintf("%s/dhclient.%s.pid", DHCPRunDir, c.Interface)
 	leaseFile := fmt.Sprintf("%s/dhclient.%s.leases", DHCPLeaseDir, c.Interface)
@@ -429,16 +454,8 @@ func (m *Manager) startClient(c *DHCPClient) error {
 
 	_ = os.WriteFile(confFile, []byte(sb.String()), 0644)
 
-	// Ensure enter & exit hooks prevent dhclient from overriding static routes
-	_ = os.MkdirAll("/etc/dhcp/dhclient-enter-hooks.d", 0755)
-	_ = os.MkdirAll("/etc/dhcp/dhclient-exit-hooks.d", 0755)
-	if !c.AddDefaultRoute {
-		enterHook := fmt.Sprintf("#!/bin/sh\ncase \"$interface\" in\n    %s)\n        unset new_routers\n        ;;\nesac\n", c.Interface)
-		_ = os.WriteFile("/etc/dhcp/dhclient-enter-hooks.d/no-default-route", []byte(enterHook), 0755)
-
-		exitHook := fmt.Sprintf("#!/bin/sh\ncase \"$interface\" in\n    %s)\n        ip -4 route del default dev %s metric 0 >/dev/null 2>&1 || true\n        ;;\nesac\n", c.Interface, c.Interface)
-		_ = os.WriteFile("/etc/dhcp/dhclient-exit-hooks.d/no-default-route", []byte(exitHook), 0755)
-	}
+	// Ensure enter hooks prevent dhclient from overriding static routes for non-default clients
+	m.syncDHCPHooksLocked()
 
 	// Dynamic host route hook for DHCP server reachability (Distance 0, Dynamic)
 	serverRouteHook := fmt.Sprintf(`#!/bin/sh
@@ -488,6 +505,7 @@ func (m *Manager) stopClient(c *DHCPClient) error {
 
 	_ = os.Remove(pidFile)
 	c.PID = 0
+	m.syncDHCPHooksLocked()
 	return nil
 }
 

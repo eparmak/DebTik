@@ -135,7 +135,8 @@ func (m *Manager) initDefaultAdminLocked() error {
 }
 
 func (m *Manager) saveLocked() error {
-	if err := os.MkdirAll(filepath.Dir(m.filePath), 0755); err != nil {
+	dir := filepath.Dir(m.filePath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
 	}
 
@@ -149,7 +150,12 @@ func (m *Manager) saveLocked() error {
 		return err
 	}
 
-	return os.WriteFile(m.filePath, data, 0600)
+	tmpFile := filepath.Join(dir, fmt.Sprintf(".users.%d.tmp", time.Now().UnixNano()))
+	if err := os.WriteFile(tmpFile, data, 0600); err != nil {
+		return err
+	}
+
+	return os.Rename(tmpFile, m.filePath)
 }
 
 func (m *Manager) Authenticate(username, password string) (*Session, error) {
@@ -435,6 +441,22 @@ func (m *Manager) cleanupWorker() {
 				delete(m.sessions, token)
 			}
 		}
+
+		// Clean up expired tokens from userSession tracking map to prevent memory leak
+		for username, tokens := range m.userSession {
+			var activeTokens []string
+			for _, t := range tokens {
+				if _, ok := m.sessions[t]; ok {
+					activeTokens = append(activeTokens, t)
+				}
+			}
+			if len(activeTokens) == 0 {
+				delete(m.userSession, username)
+			} else {
+				m.userSession[username] = activeTokens
+			}
+		}
+
 		m.mu.Unlock()
 	}
 }
