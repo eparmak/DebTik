@@ -240,7 +240,7 @@ func (mm *MetadataManager) Set(name string, role, desc string) error {
 	meta.Role = role
 	meta.Description = desc
 	mm.store.Interfaces[name] = meta
-	return mm.save()
+	return mm.saveLocked()
 }
 
 func (mm *MetadataManager) AddIP(name, cidr string) error {
@@ -256,7 +256,7 @@ func (mm *MetadataManager) AddIP(name, cidr string) error {
 	meta.IPAddresses = append(meta.IPAddresses, cidr)
 	meta.AutoUp = true
 	mm.store.Interfaces[name] = meta
-	return mm.save()
+	return mm.saveLocked()
 }
 
 func (mm *MetadataManager) RemoveIP(name, cidr string) error {
@@ -272,7 +272,7 @@ func (mm *MetadataManager) RemoveIP(name, cidr string) error {
 	}
 	meta.IPAddresses = updated
 	mm.store.Interfaces[name] = meta
-	return mm.save()
+	return mm.saveLocked()
 }
 
 func (mm *MetadataManager) GetAllWithIPs() map[string][]string {
@@ -293,7 +293,7 @@ func (mm *MetadataManager) Delete(name string) error {
 	defer mm.mu.Unlock()
 
 	delete(mm.store.Interfaces, name)
-	return mm.save()
+	return mm.saveLocked()
 }
 
 // Rename migrates interface metadata when an interface is renamed.
@@ -304,7 +304,7 @@ func (mm *MetadataManager) Rename(oldName, newName string) error {
 	if meta, exists := mm.store.Interfaces[oldName]; exists {
 		delete(mm.store.Interfaces, oldName)
 		mm.store.Interfaces[newName] = meta
-		return mm.save()
+		return mm.saveLocked()
 	}
 	return nil
 }
