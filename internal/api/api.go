@@ -1,12 +1,14 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
+	"proxmox-router/internal/auth"
 	"proxmox-router/internal/bridge"
 	"proxmox-router/internal/bwtest"
 	"proxmox-router/internal/dhcp"
@@ -36,11 +38,12 @@ type Server struct {
 	vrrpMgr       *vrrp.Manager
 	bwtestMgr     *bwtest.Manager
 	dnsMgr        *dns.Manager
+	authMgr       *auth.Manager
 	mux           *http.ServeMux
 	fsHandler     http.Handler
 }
 
-func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, dhcpServerMgr *dhcp.ServerManager, vrrpMgr *vrrp.Manager, bwtestMgr *bwtest.Manager, dnsMgr *dns.Manager, fsHandler http.Handler) *Server {
+func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, dhcpServerMgr *dhcp.ServerManager, vrrpMgr *vrrp.Manager, bwtestMgr *bwtest.Manager, dnsMgr *dns.Manager, authMgr *auth.Manager, fsHandler http.Handler) *Server {
 	s := &Server{
 		netMgr:        netMgr,
 		persistMgr:    persistMgr,
@@ -56,6 +59,7 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 		vrrpMgr:       vrrpMgr,
 		bwtestMgr:     bwtestMgr,
 		dnsMgr:        dnsMgr,
+		authMgr:       authMgr,
 		mux:           http.NewServeMux(),
 		fsHandler:     fsHandler,
 	}
@@ -412,6 +416,18 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/system/settings", s.handleGetSystemSettings)
 	s.mux.HandleFunc("POST /api/system/settings", s.handleSaveSystemSettings)
 
+	// Authentication & User Management
+	s.mux.HandleFunc("POST /api/auth/login", s.handleLogin)
+	s.mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
+	s.mux.HandleFunc("GET /api/auth/me", s.handleGetMe)
+	s.mux.HandleFunc("POST /api/auth/change-password", s.handleChangePassword)
+
+	s.mux.HandleFunc("GET /api/users", s.handleListUsers)
+	s.mux.HandleFunc("POST /api/users", s.handleCreateUser)
+	s.mux.HandleFunc("PUT /api/users/{username}", s.handleUpdateUser)
+	s.mux.HandleFunc("DELETE /api/users/{username}", s.handleDeleteUser)
+	s.mux.HandleFunc("POST /api/users/{username}/password", s.handleAdminResetPassword)
+
 	// Web UI Static Files
 	if s.fsHandler != nil {
 		s.mux.Handle("/", s.fsHandler)
@@ -427,6 +443,48 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusOK)
 		return
+	}
+
+	// Authentication protection for API routes
+	path := r.URL.Path
+	if strings.HasPrefix(path, "/api/") {
+		// Public endpoint: Login
+		if path != "/api/auth/login" {
+			token := extractToken(r)
+			sess, err := s.authMgr.ValidateSession(token)
+			if err != nil {
+				writeJSON(w, http.StatusUnauthorized, map[string]any{
+					"error":          true,
+					"message":        "Authentication required",
+					"login_required": true,
+				})
+				return
+			}
+
+			// Admin privileges required for /api/users management
+			if strings.HasPrefix(path, "/api/users") && sess.Role != auth.RoleFull {
+				writeJSON(w, http.StatusForbidden, map[string]any{
+					"error":   true,
+					"message": "Administrative privileges required",
+				})
+				return
+			}
+
+			// Read-only role protection: forbid mutating operations (except logout & self password change)
+			if sess.Role == auth.RoleRead && r.Method != http.MethodGet && r.Method != http.MethodHead {
+				if path != "/api/auth/logout" && path != "/api/auth/change-password" {
+					writeJSON(w, http.StatusForbidden, map[string]any{
+						"error":   true,
+						"message": "Read-only account cannot perform configuration modifications",
+					})
+					return
+				}
+			}
+
+			// Inject session into request context
+			ctx := context.WithValue(r.Context(), sessionContextKey, sess)
+			r = r.WithContext(ctx)
+		}
 	}
 
 	s.mux.ServeHTTP(w, r)
