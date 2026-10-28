@@ -36,7 +36,7 @@ func NewFirewallManager() *FirewallManager {
 	m.load()
 
 	// If clean installation and no rules exist, initialize default sensible router rules (like RouterOS default firewall)
-	if len(m.filterRules) == 0 && len(m.natRules) == 0 {
+	if len(m.filterRules) == 0 || len(m.natRules) == 0 {
 		m.initDefaultRules()
 	}
 
@@ -45,36 +45,40 @@ func NewFirewallManager() *FirewallManager {
 }
 
 func (m *FirewallManager) initDefaultRules() {
-	// Default Masquerade NAT
-	m.natRules = append(m.natRules, NATRule{
-		ID:       fmt.Sprintf("nat-%d", time.Now().UnixNano()),
-		Order:    1,
-		Chain:    "srcnat",
-		Action:   "masquerade",
-		Comment:  "defconf: masquerade outgoing traffic",
-		Disabled: false,
-	})
+	if len(m.natRules) == 0 {
+		// Default Masquerade NAT
+		m.natRules = append(m.natRules, NATRule{
+			ID:       fmt.Sprintf("nat-%d", time.Now().UnixNano()),
+			Order:    1,
+			Chain:    "srcnat",
+			Action:   "masquerade",
+			Comment:  "defconf: masquerade outgoing traffic",
+			Disabled: false,
+		})
+	}
 
-	// Default Fasttrack / Established,Related Filter
-	m.filterRules = append(m.filterRules, FilterRule{
-		ID:              fmt.Sprintf("filter-%d-1", time.Now().UnixNano()),
-		Order:           1,
-		Chain:           "input",
-		Action:          "accept",
-		ConnectionState: []string{"established", "related"},
-		Comment:         "defconf: accept established,related",
-		Disabled:        false,
-	})
+	if len(m.filterRules) == 0 {
+		// Default Fasttrack / Established,Related Filter
+		m.filterRules = append(m.filterRules, FilterRule{
+			ID:              fmt.Sprintf("filter-%d-1", time.Now().UnixNano()),
+			Order:           1,
+			Chain:           "input",
+			Action:          "accept",
+			ConnectionState: []string{"established", "related"},
+			Comment:         "defconf: accept established,related",
+			Disabled:        false,
+		})
 
-	m.filterRules = append(m.filterRules, FilterRule{
-		ID:              fmt.Sprintf("filter-%d-2", time.Now().UnixNano()),
-		Order:           2,
-		Chain:           "forward",
-		Action:          "accept",
-		ConnectionState: []string{"established", "related"},
-		Comment:         "defconf: accept established,related forward",
-		Disabled:        false,
-	})
+		m.filterRules = append(m.filterRules, FilterRule{
+			ID:              fmt.Sprintf("filter-%d-2", time.Now().UnixNano()),
+			Order:           2,
+			Chain:           "forward",
+			Action:          "accept",
+			ConnectionState: []string{"established", "related"},
+			Comment:         "defconf: accept established,related forward",
+			Disabled:        false,
+		})
+	}
 
 	_ = m.save()
 }
@@ -91,6 +95,19 @@ func (m *FirewallManager) load() {
 	}
 	if data, err := os.ReadFile(AddressListsStorePath); err == nil {
 		_ = json.Unmarshal(data, &m.addressLists)
+	}
+
+	if m.filterRules == nil {
+		m.filterRules = make([]FilterRule, 0)
+	}
+	if m.natRules == nil {
+		m.natRules = make([]NATRule, 0)
+	}
+	if m.mangleRules == nil {
+		m.mangleRules = make([]MangleRule, 0)
+	}
+	if m.addressLists == nil {
+		m.addressLists = make([]AddressListEntry, 0)
 	}
 }
 
