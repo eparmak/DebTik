@@ -32,6 +32,17 @@ func NewWireGuardManager() *WireGuardManager {
 		peers:      make([]WireGuardPeer, 0),
 	}
 	m.load()
+
+	// Autostart all enabled WireGuard interfaces
+	for _, iface := range m.interfaces {
+		if !iface.Disabled {
+			name := iface.Name
+			go func(n string) {
+				_ = m.startWGInterface(n)
+			}(name)
+		}
+	}
+
 	return m
 }
 
@@ -291,10 +302,12 @@ func (m *WireGuardManager) startWGInterface(name string) error {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("failed to start %s: %s: %w", name, string(out), err)
 	}
+	_ = exec.Command("systemctl", "enable", fmt.Sprintf("wg-quick@%s", name)).Run()
 	return nil
 }
 
 func (m *WireGuardManager) stopWGInterface(name string) error {
+	_ = exec.Command("systemctl", "disable", fmt.Sprintf("wg-quick@%s", name)).Run()
 	cmd := exec.Command("wg-quick", "down", name)
 	_ = cmd.Run()
 	return nil

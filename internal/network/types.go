@@ -74,10 +74,12 @@ type AddIPRequest struct {
 	IP string `json:"ip"` // CIDR, e.g. "192.168.20.1/24"
 }
 
-// InterfaceMetadata stores custom persistent labels per interface.
+// InterfaceMetadata stores custom persistent labels and IP assignments per interface.
 type InterfaceMetadata struct {
-	Role        string `json:"role"`
-	Description string `json:"description"`
+	Role        string   `json:"role"`
+	Description string   `json:"description"`
+	IPAddresses []string `json:"ip_addresses,omitempty"`
+	AutoUp      bool     `json:"auto_up,omitempty"`
 }
 
 // MetadataStore is written to disk to preserve user labels across restarts.

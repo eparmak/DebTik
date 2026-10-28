@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"os/exec"
@@ -110,7 +111,54 @@ func (m *RoutingManager) syncCustomTablesToSystem() {
 	_ = os.WriteFile(RTTableFilePath, []byte(sb.String()), 0644)
 }
 
+func (m *RoutingManager) cleanRogueDefaultRoutes() {
+	hasManagedDefault := false
+	managedGateways := make(map[string]bool)
+	for _, r := range m.staticRoutes {
+		if normalizeDst(r.DstAddress) == "default" && !r.Disabled {
+			hasManagedDefault = true
+			if r.Gateway != "" {
+				managedGateways[r.Gateway] = true
+			}
+			if r.Interface != "" {
+				managedGateways[r.Interface] = true
+			}
+		}
+	}
+
+	if !hasManagedDefault {
+		return
+	}
+
+	routes, err := netlink.RouteList(nil, netlink.FAMILY_V4)
+	if err != nil {
+		return
+	}
+
+	links, _ := netlink.LinkList()
+	linkMap := make(map[int]string)
+	for _, l := range links {
+		linkMap[l.Attrs().Index] = l.Attrs().Name
+	}
+
+	for _, r := range routes {
+		if (r.Table == 254 || r.Table == 0) && r.Dst == nil && len(r.MultiPath) == 0 {
+			gw := ""
+			if r.Gw != nil {
+				gw = r.Gw.String()
+			}
+			ifName := linkMap[r.LinkIndex]
+			if r.Priority == 0 && gw != "" && !managedGateways[gw] && !managedGateways[ifName] {
+				log.Printf("[RouteManager] Removing rogue unmanaged default route: via %s dev %s", gw, ifName)
+				_ = netlink.RouteDel(&r)
+			}
+		}
+	}
+}
+
 func (m *RoutingManager) applyAll() {
+	m.cleanRogueDefaultRoutes()
+
 	// Apply all static routes grouped by (dst, table, distance) for ECMP
 	type groupKey struct {
 		dst   string
@@ -359,7 +407,15 @@ func (m *RoutingManager) SaveRoute(r RouteItem) error {
 	// 2. If existing entry in m.staticRoutes exists, remove its old route from kernel
 	foundIndex := -1
 	for i, existing := range m.staticRoutes {
-		if existing.ID == r.ID || (r.ID == "" && existing.DstAddress == r.DstAddress && existing.RoutingTable == r.RoutingTable) {
+		matchByID := r.ID != "" && existing.ID == r.ID
+		matchByExactParams := r.ID == "" &&
+			normalizeDst(existing.DstAddress) == normalizeDst(r.DstAddress) &&
+			existing.RoutingTable == r.RoutingTable &&
+			existing.Gateway == r.Gateway &&
+			existing.Interface == r.Interface &&
+			existing.Distance == r.Distance
+
+		if matchByID || matchByExactParams {
 			foundIndex = i
 			_ = m.removeRouteFromKernel(existing)
 			break
@@ -535,6 +591,28 @@ func (m *RoutingManager) syncRouteGroupToKernel(dstAddress, routingTable string,
 		if rDst == normDst && rTbl == tbl && r.Distance == distance {
 			if !r.Disabled && r.Active && r.HealthStatus != "offline" {
 				activeRoutes = append(activeRoutes, r)
+			}
+		}
+	}
+
+	if len(activeRoutes) == 0 {
+		// Safety guard: if all default routes are marked offline, do NOT delete the default route into a blackout!
+		// Fallback to keeping all enabled static routes in the group active so recovery traffic and emergency pings can flow.
+		if normDst == "default" {
+			var fallbackRoutes []RouteItem
+			for _, r := range m.staticRoutes {
+				rDst := normalizeDst(r.DstAddress)
+				rTbl := strings.TrimSpace(r.RoutingTable)
+				if rTbl == "" {
+					rTbl = "main"
+				}
+				if rDst == normDst && rTbl == tbl && r.Distance == distance && !r.Disabled {
+					fallbackRoutes = append(fallbackRoutes, r)
+				}
+			}
+			if len(fallbackRoutes) > 0 {
+				log.Printf("[RouteManager] All default routes offline in group! Keeping fallback routes active to prevent blackout")
+				activeRoutes = fallbackRoutes
 			}
 		}
 	}

@@ -2,6 +2,7 @@ package network
 
 import (
 	"fmt"
+	"log"
 	"net"
 	"regexp"
 	"strings"
@@ -25,10 +26,62 @@ type Manager struct {
 }
 
 func NewManager(mm *MetadataManager) *Manager {
-	return &Manager{
+	mgr := &Manager{
 		metadata:  mm,
 		prevStats: make(map[string]prevStat),
 	}
+	mgr.startIPSyncWorker()
+	return mgr
+}
+
+// syncPersistedIPs ensures that all IP addresses saved in metadata are applied to the kernel interfaces
+func (m *Manager) syncPersistedIPs() {
+	if m.metadata == nil {
+		return
+	}
+	configured := m.metadata.GetAllWithIPs()
+	for name, ips := range configured {
+		link, err := netlink.LinkByName(name)
+		if err != nil {
+			continue // Interface might not be attached/created yet by Proxmox host
+		}
+
+		// Ensure link is UP if it has configured IPs
+		if link.Attrs().Flags&net.FlagUp == 0 {
+			_ = netlink.LinkSetUp(link)
+		}
+
+		currentAddrs, err := netlink.AddrList(link, netlink.FAMILY_V4)
+		if err != nil {
+			continue
+		}
+		currentMap := make(map[string]bool)
+		for _, a := range currentAddrs {
+			currentMap[a.IPNet.String()] = true
+		}
+
+		for _, cidr := range ips {
+			if !currentMap[cidr] {
+				addr, err := netlink.ParseAddr(cidr)
+				if err == nil {
+					if err := netlink.AddrAdd(link, addr); err == nil {
+						log.Printf("[NetSync] Restored IP %s on interface %s", cidr, name)
+					}
+				}
+			}
+		}
+	}
+}
+
+func (m *Manager) startIPSyncWorker() {
+	go func() {
+		m.syncPersistedIPs()
+		ticker := time.NewTicker(3 * time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			m.syncPersistedIPs()
+		}
+	}()
 }
 
 // IsKernelDummyInterface returns true if link is an internal kernel fallback/dummy device (e.g. gre0, gretap0, erspan0)
@@ -286,7 +339,7 @@ func (m *Manager) RenameInterface(oldName, newName string) (*InterfaceInfo, erro
 	return m.GetInterface(newName)
 }
 
-// AddInterfaceIP adds an IP address with subnet CIDR to an interface.
+// AddInterfaceIP adds an IP address with subnet CIDR to an interface and persists it.
 func (m *Manager) AddInterfaceIP(name string, cidr string) error {
 	link, err := netlink.LinkByName(name)
 	if err != nil {
@@ -298,10 +351,17 @@ func (m *Manager) AddInterfaceIP(name string, cidr string) error {
 		return fmt.Errorf("invalid IP/CIDR %q: %w", cidr, err)
 	}
 
-	return netlink.AddrAdd(link, addr)
+	if err := netlink.AddrAdd(link, addr); err != nil && !strings.Contains(err.Error(), "file exists") {
+		return err
+	}
+
+	if m.metadata != nil {
+		_ = m.metadata.AddIP(name, cidr)
+	}
+	return nil
 }
 
-// DeleteInterfaceIP removes an IP address from an interface.
+// DeleteInterfaceIP removes an IP address from an interface and updates persistence.
 func (m *Manager) DeleteInterfaceIP(name string, cidr string) error {
 	link, err := netlink.LinkByName(name)
 	if err != nil {
@@ -313,7 +373,14 @@ func (m *Manager) DeleteInterfaceIP(name string, cidr string) error {
 		return fmt.Errorf("invalid IP/CIDR %q: %w", cidr, err)
 	}
 
-	return netlink.AddrDel(link, addr)
+	if err := netlink.AddrDel(link, addr); err != nil && !strings.Contains(err.Error(), "cannot assign requested address") {
+		return err
+	}
+
+	if m.metadata != nil {
+		_ = m.metadata.RemoveIP(name, cidr)
+	}
+	return nil
 }
 
 // CreateVLAN creates a new 802.1Q VLAN sub-interface.

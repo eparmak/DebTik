@@ -11,6 +11,7 @@ import (
 const (
 	DebianInterfacesPath = "/etc/network/interfaces"
 	DebianVlansCfgPath   = "/etc/network/interfaces.d/vlans.cfg"
+	DebianIfacesCfgPath  = "/etc/network/interfaces.d/interfaces.cfg"
 )
 
 // PersistenceManager handles writing Debian network configuration files.
@@ -79,25 +80,50 @@ func (p *PersistenceManager) GenerateDebianConfig() (string, error) {
 	return sb.String(), nil
 }
 
-// EnsureSourceInclude ensures that /etc/network/interfaces contains "source /etc/network/interfaces.d/*".
+// EnsureSourceInclude ensures that /etc/network/interfaces contains loopback and "source /etc/network/interfaces.d/*"
+// while removing duplicate interface stanzas that are managed inside interfaces.d/.
 func (p *PersistenceManager) EnsureSourceInclude() error {
-	content, err := os.ReadFile(DebianInterfacesPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
+	cleanContent := `# The loopback network interface
+auto lo
+iface lo inet loopback
+
+# Include extra interface configurations managed by DebTik / Proxmox Router
+source /etc/network/interfaces.d/*
+`
+	return os.WriteFile(DebianInterfacesPath, []byte(cleanContent), 0644)
+}
+
+// GenerateInterfacesConfig creates /etc/network/interfaces.d/interfaces.cfg for regular interfaces
+func (p *PersistenceManager) GenerateInterfacesConfig() (string, error) {
+	ifacesWithIPs := p.netMgr.metadata.GetAllWithIPs()
+	var sb strings.Builder
+	sb.WriteString("# ====================================================\n")
+	sb.WriteString("# Proxmox Router Appliance - Interface IP Configuration\n")
+	sb.WriteString(fmt.Sprintf("# Generated: %s\n", time.Now().Format(time.RFC1123)))
+	sb.WriteString("# DO NOT EDIT MANUALLY - Managed via Router Web UI\n")
+	sb.WriteString("# ====================================================\n\n")
+
+	if len(ifacesWithIPs) == 0 {
+		sb.WriteString("# No persistent physical interface IPs configured.\n")
+		return sb.String(), nil
+	}
+
+	for ifaceName, ips := range ifacesWithIPs {
+		if len(ips) == 0 || strings.HasPrefix(ifaceName, "vlan") || strings.Contains(ifaceName, ".") {
+			continue // Skip VLANs (handled in vlans.cfg)
 		}
-		return err
+		sb.WriteString(fmt.Sprintf("# --- Interface %s ---\n", ifaceName))
+		sb.WriteString(fmt.Sprintf("auto %s\n", ifaceName))
+		sb.WriteString(fmt.Sprintf("iface %s inet static\n", ifaceName))
+		sb.WriteString(fmt.Sprintf("    address %s\n", ips[0]))
+		for i := 1; i < len(ips); i++ {
+			sb.WriteString(fmt.Sprintf("    up ip addr add %s dev %s || true\n", ips[i], ifaceName))
+			sb.WriteString(fmt.Sprintf("    down ip addr del %s dev %s || true\n", ips[i], ifaceName))
+		}
+		sb.WriteString("\n")
 	}
 
-	str := string(content)
-	if strings.Contains(str, "source /etc/network/interfaces.d/*") ||
-		strings.Contains(str, "source-directory /etc/network/interfaces.d") {
-		return nil
-	}
-
-	// Append source directive
-	newContent := str + "\n# Include extra interface configurations\nsource /etc/network/interfaces.d/*\n"
-	return os.WriteFile(DebianInterfacesPath, []byte(newContent), 0644)
+	return sb.String(), nil
 }
 
 // SaveDebianConfig writes the configuration to disk.
@@ -114,6 +140,11 @@ func (p *PersistenceManager) SaveDebianConfig() (string, error) {
 
 	if err := os.WriteFile(DebianVlansCfgPath, []byte(cfg), 0644); err != nil {
 		return "", fmt.Errorf("failed to write %s: %w", DebianVlansCfgPath, err)
+	}
+
+	ifaceCfg, err := p.GenerateInterfacesConfig()
+	if err == nil {
+		_ = os.WriteFile(DebianIfacesCfgPath, []byte(ifaceCfg), 0644)
 	}
 
 	_ = p.EnsureSourceInclude()

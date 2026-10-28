@@ -69,11 +69,56 @@ func (mm *MetadataManager) Set(name string, role, desc string) error {
 	mm.mu.Lock()
 	defer mm.mu.Unlock()
 
-	mm.store.Interfaces[name] = InterfaceMetadata{
-		Role:        role,
-		Description: desc,
-	}
+	meta := mm.store.Interfaces[name]
+	meta.Role = role
+	meta.Description = desc
+	mm.store.Interfaces[name] = meta
 	return mm.save()
+}
+
+func (mm *MetadataManager) AddIP(name, cidr string) error {
+	mm.mu.Lock()
+	defer mm.mu.Unlock()
+
+	meta := mm.store.Interfaces[name]
+	for _, ip := range meta.IPAddresses {
+		if ip == cidr {
+			return nil
+		}
+	}
+	meta.IPAddresses = append(meta.IPAddresses, cidr)
+	meta.AutoUp = true
+	mm.store.Interfaces[name] = meta
+	return mm.save()
+}
+
+func (mm *MetadataManager) RemoveIP(name, cidr string) error {
+	mm.mu.Lock()
+	defer mm.mu.Unlock()
+
+	meta := mm.store.Interfaces[name]
+	var updated []string
+	for _, ip := range meta.IPAddresses {
+		if ip != cidr {
+			updated = append(updated, ip)
+		}
+	}
+	meta.IPAddresses = updated
+	mm.store.Interfaces[name] = meta
+	return mm.save()
+}
+
+func (mm *MetadataManager) GetAllWithIPs() map[string][]string {
+	mm.mu.RLock()
+	defer mm.mu.RUnlock()
+
+	res := make(map[string][]string)
+	for name, meta := range mm.store.Interfaces {
+		if len(meta.IPAddresses) > 0 {
+			res[name] = append([]string(nil), meta.IPAddresses...)
+		}
+	}
+	return res
 }
 
 func (mm *MetadataManager) Delete(name string) error {
