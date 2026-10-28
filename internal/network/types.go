@@ -101,6 +101,22 @@ type AddIPRequest struct {
 	IP string `json:"ip"` // CIDR, e.g. "192.168.20.1/24"
 }
 
+// RoleTag defines an organizational label for classifying interfaces.
+type RoleTag struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Color       string `json:"color"` // e.g. "amber", "blue", "cyan", "emerald", "purple", "rose", "slate", "indigo"
+	Description string `json:"description"`
+	Builtin     bool   `json:"builtin,omitempty"`
+}
+
+// RoleTagWithUsage includes assigned interface names and usage count.
+type RoleTagWithUsage struct {
+	RoleTag
+	AssignedCount int      `json:"assigned_count"`
+	Interfaces    []string `json:"interfaces"`
+}
+
 // InterfaceMetadata stores custom persistent labels and IP assignments per interface.
 type InterfaceMetadata struct {
 	Role        string   `json:"role"`
@@ -112,4 +128,5 @@ type InterfaceMetadata struct {
 // MetadataStore is written to disk to preserve user labels across restarts.
 type MetadataStore struct {
 	Interfaces map[string]InterfaceMetadata `json:"interfaces"`
+	Roles      []RoleTag                    `json:"roles,omitempty"`
 }

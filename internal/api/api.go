@@ -129,6 +129,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/interfaces/traffic/stream", s.handleInterfacesTrafficStream)
 	s.mux.HandleFunc("GET /api/interfaces/traffic/rates", s.handleInterfacesTrafficRates)
 	s.mux.HandleFunc("GET /api/interfaces/rates", s.handleInterfacesTrafficRates)
+	s.mux.HandleFunc("GET /api/roles", s.handleListRoleTags)
+	s.mux.HandleFunc("POST /api/roles", s.handleSaveRoleTag)
+	s.mux.HandleFunc("PUT /api/roles/{id}", s.handleSaveRoleTag)
+	s.mux.HandleFunc("DELETE /api/roles/{id}", s.handleDeleteRoleTag)
+	s.mux.HandleFunc("GET /api/interfaces/roles", s.handleListRoleTags)
 	s.mux.HandleFunc("GET /api/interfaces/{name}", s.handleGetInterface)
 	s.mux.HandleFunc("POST /api/interfaces/{name}/state", s.handleSetInterfaceState)
 	s.mux.HandleFunc("POST /api/interfaces/{name}/mtu", s.handleSetInterfaceMTU)
@@ -636,6 +641,42 @@ func (s *Server) handleSetInterfaceMetadata(w http.ResponseWriter, r *http.Reque
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "name": name, "role": req.Role, "description": req.Description})
+}
+
+func (s *Server) handleListRoleTags(w http.ResponseWriter, r *http.Request) {
+	roles := s.metaMgr.GetRolesWithUsage()
+	writeJSON(w, http.StatusOK, roles)
+}
+
+func (s *Server) handleSaveRoleTag(w http.ResponseWriter, r *http.Request) {
+	var req network.RoleTag
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	id := r.PathValue("id")
+	if id != "" {
+		req.ID = id
+	}
+	saved, err := s.metaMgr.SaveRole(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+func (s *Server) handleDeleteRoleTag(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "missing role ID")
+		return
+	}
+	if err := s.metaMgr.DeleteRole(id); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted", "id": id})
 }
 
 func (s *Server) handleRenameInterface(w http.ResponseWriter, r *http.Request) {
