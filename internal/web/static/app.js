@@ -6070,6 +6070,30 @@ async function loadRoutes() {
   }
 }
 
+function getRouteProtocolBadge(proto) {
+  const p = (proto || 'static').toLowerCase();
+  switch (p) {
+    case 'bgp':
+      return `<span class="px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase bg-amber-500/20 text-amber-300 border border-amber-500/30">bgp</span>`;
+    case 'ibgp':
+      return `<span class="px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase bg-yellow-500/20 text-yellow-300 border border-yellow-500/30">ibgp</span>`;
+    case 'ospf':
+      return `<span class="px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">ospf</span>`;
+    case 'rip':
+      return `<span class="px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase bg-orange-500/20 text-orange-300 border border-orange-500/30">rip</span>`;
+    case 'static':
+      return `<span class="px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase bg-blue-500/20 text-blue-300 border border-blue-500/30">static</span>`;
+    case 'connected':
+      return `<span class="px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase bg-slate-800 text-slate-300 border border-slate-700">connected</span>`;
+    case 'dhcp':
+      return `<span class="px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">dhcp</span>`;
+    case 'multicast':
+      return `<span class="px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase bg-purple-500/20 text-purple-300 border border-purple-500/30">igmp</span>`;
+    default:
+      return `<span class="px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase bg-slate-800 text-slate-400 border border-slate-700">${escapeHtml(p)}</span>`;
+  }
+}
+
 function renderRoutesList() {
   const tableFilter = document.getElementById('routes-filter-table')?.value || '';
   const typeFilter = document.getElementById('routes-filter-type')?.value || '';
@@ -6099,6 +6123,9 @@ function renderRoutesList() {
     if (typeFilter === 'static' && !r.static) return false;
     if (typeFilter === 'dynamic' && !r.dynamic) return false;
     if (typeFilter === 'connected' && !r.connect) return false;
+    if (typeFilter === 'bgp' && (r.protocol || '').toLowerCase() !== 'bgp' && (r.protocol || '').toLowerCase() !== 'ibgp') return false;
+    if (typeFilter === 'ospf' && (r.protocol || '').toLowerCase() !== 'ospf') return false;
+    if (typeFilter === 'dhcp' && (r.protocol || '').toLowerCase() !== 'dhcp') return false;
     return true;
   });
 
@@ -6208,6 +6235,7 @@ function renderRoutesList() {
           ` : ''}
         </div>
       </td>
+      <td class="py-2.5 px-3">${getRouteProtocolBadge(r.protocol)}</td>
       <td class="py-2.5 px-3 text-slate-300 font-mono">${r.gateway || '<span class="text-slate-600 font-sans">Direct link</span>'}</td>
       <td class="py-2.5 px-3 text-slate-400 font-mono">${(r.distance !== undefined && r.distance !== null) ? r.distance : 0}</td>
       <td class="py-2.5 px-3 font-mono font-semibold text-purple-300">${r.routing_table || 'main'}</td>
@@ -14878,6 +14906,21 @@ async function loadDNSSettings() {
 
 function populateDNSSettingsForm(s) {
   if (!s) return;
+  const dnsForm = document.getElementById('form-dns-settings');
+  const isEditing = dnsForm && (dnsForm.contains(document.activeElement) || dnsForm.dataset.dirty === 'true');
+
+  const dynamicEl = document.getElementById('dns-dynamic-servers-list');
+  if (dynamicEl) {
+    if (Array.isArray(s.dynamic_servers) && s.dynamic_servers.length > 0) {
+      dynamicEl.innerHTML = s.dynamic_servers.map(d => `<span class="px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800 font-mono">${escapeHtml(d)}</span>`).join(' ');
+    } else {
+      dynamicEl.innerText = 'None';
+    }
+  }
+
+  // If user is actively typing or editing in the form, do not overwrite their inputs!
+  if (isEditing) return;
+
   const serversInput = document.getElementById('dns-servers-input');
   if (serversInput) serversInput.value = (s.servers || []).join(', ');
 
@@ -14889,15 +14932,6 @@ function populateDNSSettingsForm(s) {
 
   const allowRemoteInput = document.getElementById('dns-allow-remote-input');
   if (allowRemoteInput) allowRemoteInput.checked = s.allow_remote_requests !== false;
-
-  const dynamicEl = document.getElementById('dns-dynamic-servers-list');
-  if (dynamicEl) {
-    if (Array.isArray(s.dynamic_servers) && s.dynamic_servers.length > 0) {
-      dynamicEl.innerHTML = s.dynamic_servers.map(d => `<span class="px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800 font-mono">${escapeHtml(d)}</span>`).join(' ');
-    } else {
-      dynamicEl.innerText = 'None';
-    }
-  }
 }
 
 function updateDNSStatusView(st) {
@@ -14921,6 +14955,8 @@ function updateDNSStatusView(st) {
 function appendDNSPreset(preset) {
   const input = document.getElementById('dns-servers-input');
   if (!input) return;
+  const dnsForm = document.getElementById('form-dns-settings');
+  if (dnsForm) dnsForm.dataset.dirty = 'true';
   const current = input.value.trim();
   if (!current) {
     input.value = preset;
@@ -14961,6 +14997,8 @@ async function saveDNSSettings(e) {
     });
     const data = await res.json();
     if (res.ok) {
+      const dnsForm = document.getElementById('form-dns-settings');
+      if (dnsForm) dnsForm.dataset.dirty = 'false';
       showToast('DNS Applied', 'Router DNS forwarders and resolver settings updated successfully', 'success');
       loadDNSSettings();
     } else {
@@ -15131,14 +15169,18 @@ async function toggleStaticDNS(id, disabled) {
 
 async function loadSystemSettings() {
   try {
+    const sysForm = document.getElementById('form-system-settings');
+    const isEditing = sysForm && (sysForm.contains(document.activeElement) || sysForm.dataset.dirty === 'true');
     const res = await fetch(`${API_BASE}/system/settings`);
     if (res.ok) {
       const data = await res.json();
-      const hostInput = document.getElementById('system-hostname-input');
-      if (hostInput) hostInput.value = data.hostname || '';
+      if (!isEditing) {
+        const hostInput = document.getElementById('system-hostname-input');
+        if (hostInput) hostInput.value = data.hostname || '';
 
-      const tzInput = document.getElementById('system-timezone-input');
-      if (tzInput && data.timezone) tzInput.value = data.timezone;
+        const tzInput = document.getElementById('system-timezone-input');
+        if (tzInput && data.timezone) tzInput.value = data.timezone;
+      }
     }
   } catch (err) {
     console.error('Failed to load system settings:', err);
@@ -15158,6 +15200,8 @@ async function saveSystemSettings(e) {
     });
     const data = await res.json();
     if (res.ok) {
+      const sysForm = document.getElementById('form-system-settings');
+      if (sysForm) sysForm.dataset.dirty = 'false';
       showToast('System Updated', 'Hostname and timezone saved successfully', 'success');
       const sideH = document.getElementById('side-hostname');
       if (sideH) sideH.innerText = data.hostname;

@@ -217,13 +217,33 @@ func (m *RoutingManager) checkAllRoutesHealth(now time.Time) {
 					wasOnline := targetRoute.HealthStatus != "offline"
 					targetRoute.HealthStatus = "offline"
 
-					// If it was online, withdraw route from kernel to allow failover
-					if wasOnline || targetRoute.Active {
-						targetRoute.Active = false
-						_ = m.removeRouteFromKernel(*targetRoute)
-						log.Printf("[RouteHealth] Route %s via %s (target %s) Internet DOWN (threshold %d reached) -> Removed from kernel for failover",
-							targetRoute.DstAddress, targetRoute.Gateway, probeTarget, checkThreshold)
-						_ = m.save()
+					// Safety guard: if this is a default route and the ONLY active default route remaining,
+					// do NOT withdraw it from the kernel to prevent a total internet blackout!
+					hasOtherActiveDefault := false
+					for _, other := range m.staticRoutes {
+						if other.ID != targetRoute.ID && normalizeDst(other.DstAddress) == "default" && !other.Disabled && other.HealthStatus != "offline" {
+							hasOtherActiveDefault = true
+							break
+						}
+					}
+
+					if !hasOtherActiveDefault && normalizeDst(targetRoute.DstAddress) == "default" {
+						log.Printf("[RouteHealth] Route %s via %s (target %s) failed health check, but keeping active as LAST RESORT default route to prevent total internet blackout",
+							targetRoute.DstAddress, targetRoute.Gateway, probeTarget)
+						if !targetRoute.Active {
+							targetRoute.Active = true
+							_ = m.applyRouteToKernel(*targetRoute)
+							_ = m.save()
+						}
+					} else {
+						// If it was online, withdraw route from kernel to allow failover
+						if wasOnline || targetRoute.Active {
+							targetRoute.Active = false
+							_ = m.removeRouteFromKernel(*targetRoute)
+							log.Printf("[RouteHealth] Route %s via %s (target %s) Internet DOWN (threshold %d reached) -> Removed from kernel for failover",
+								targetRoute.DstAddress, targetRoute.Gateway, probeTarget, checkThreshold)
+							_ = m.save()
+						}
 					}
 				}
 			}

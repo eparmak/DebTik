@@ -214,8 +214,24 @@ func (m *Manager) applyBirdConfig() error {
 	sb.WriteString("}\n\n")
 
 	sb.WriteString("protocol kernel {\n")
+	sb.WriteString("    metric 0;\n")
 	sb.WriteString("    ipv4 {\n")
-	sb.WriteString("        export all;\n")
+	sb.WriteString("        export filter {\n")
+	sb.WriteString("            if source = RTS_DEVICE then reject;\n")
+	sb.WriteString("            if source = RTS_BGP then {\n")
+	sb.WriteString("                if bgp_path.first = bgp_path.last && bgp_path.len = 0 then\n")
+	sb.WriteString("                    krt_metric = 200;\n")
+	sb.WriteString("                else\n")
+	sb.WriteString("                    krt_metric = 20;\n")
+	sb.WriteString("            }\n")
+	sb.WriteString("            if source = RTS_OSPF then {\n")
+	sb.WriteString("                krt_metric = 110;\n")
+	sb.WriteString("            }\n")
+	sb.WriteString("            if source = RTS_RIP then {\n")
+	sb.WriteString("                krt_metric = 120;\n")
+	sb.WriteString("            }\n")
+	sb.WriteString("            accept;\n")
+	sb.WriteString("        };\n")
 	sb.WriteString("    };\n")
 	sb.WriteString("    learn;\n")
 	sb.WriteString("}\n\n")
@@ -397,10 +413,14 @@ func (m *Manager) applyBirdConfig() error {
 			}
 
 			// Import Filter
+			defaultAD := 20
+			if peer.LocalRole == "ibgp" || (localAS > 0 && peer.RemoteAS > 0 && localAS == peer.RemoteAS) {
+				defaultAD = 200
+			}
 			if peer.InFilter != "" && len(chainRules[peer.InFilter]) > 0 {
 				sb.WriteString(fmt.Sprintf("        import filter %s;\n", sanitizeIdentifier("filter", peer.InFilter)))
 			} else {
-				sb.WriteString("        import all;\n")
+				sb.WriteString(fmt.Sprintf("        import filter { krt_metric = %d; accept; };\n", defaultAD))
 			}
 
 			// Export Filter
@@ -467,7 +487,7 @@ func (m *Manager) applyBirdConfig() error {
 		sb.WriteString(fmt.Sprintf("protocol ospf v%d %s {\n", inst.Version, instProtoName))
 		sb.WriteString(fmt.Sprintf("    router id %s;\n", instRouterID))
 		sb.WriteString("    ipv4 {\n")
-		sb.WriteString("        import all;\n")
+		sb.WriteString("        import filter { krt_metric = 110; accept; };\n")
 
 		var ospfExports []string
 		ospfExports = append(ospfExports, "RTS_STATIC")

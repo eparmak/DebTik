@@ -7,6 +7,7 @@ type RouteItem struct {
 	Gateway      string `json:"gateway"`       // Gateway IP e.g. "192.168.1.1" or interface "wg0"
 	Interface    string `json:"interface"`     // Output device
 	Distance     int    `json:"distance"`      // Metric / Administrative Distance
+	Protocol     string `json:"protocol,omitempty"` // Protocol e.g. "bgp", "ospf", "static", "connected", "dhcp"
 	RoutingTable string `json:"routing_table"` // Table name e.g. "main", "wan2", "vpn_out"
 	TableID      int    `json:"table_id"`
 	Active       bool   `json:"active"`        // MikroTik 'A' flag

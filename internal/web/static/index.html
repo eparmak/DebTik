@@ -2331,10 +2331,13 @@
                 <select id="routes-filter-type" onchange="renderRoutesList()" class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-white font-mono">
                   <option value="">All Types</option>
                   <option value="ecmp">⚡ ECMP (Multi-Path)</option>
-                  <option value="multicast">Multicast / IGMP</option>
+                  <option value="bgp">BGP</option>
+                  <option value="ospf">OSPF</option>
                   <option value="static">Static</option>
                   <option value="dynamic">Dynamic</option>
                   <option value="connected">Connected</option>
+                  <option value="dhcp">DHCP</option>
+                  <option value="multicast">Multicast / IGMP</option>
                 </select>
                 <button onclick="loadRoutes()" class="text-xs text-cyan-400 hover:text-cyan-300 font-semibold px-2 py-1 bg-slate-800 rounded border border-slate-700">Refresh</button>
               </div>
@@ -2346,6 +2349,7 @@
                   <tr>
                     <th class="py-2.5 px-3 w-16 text-center" title="Flags: D=Dynamic, A=Active, C=Connect, S=Static, X=Disabled">Flags</th>
                     <th class="py-2.5 px-3">Dst. Address</th>
+                    <th class="py-2.5 px-3">Protocol</th>
                     <th class="py-2.5 px-3">Gateway</th>
                     <th class="py-2.5 px-3">Distance</th>
                     <th class="py-2.5 px-3">Table / Mark</th>
@@ -4154,7 +4158,7 @@
                 </div>
               </div>
 
-              <form id="form-dns-settings" onsubmit="saveDNSSettings(event)" class="space-y-4">
+              <form id="form-dns-settings" onsubmit="saveDNSSettings(event)" oninput="this.dataset.dirty='true'" class="space-y-4">
                 <!-- Upstream DNS Servers -->
                 <div>
                   <label class="block text-xs font-semibold text-slate-300 mb-1.5">Upstream DNS Servers (Comma or space separated) *</label>
@@ -4265,7 +4269,7 @@
                 <p class="text-xs text-slate-400 mt-0.5">Set the router appliance identity and timezone.</p>
               </div>
 
-              <form id="form-system-settings" onsubmit="saveSystemSettings(event)" class="space-y-4 max-w-xl">
+              <form id="form-system-settings" onsubmit="saveSystemSettings(event)" oninput="this.dataset.dirty='true'" class="space-y-4 max-w-xl">
                 <div>
                   <label class="block text-xs font-semibold text-slate-300 mb-1.5">Router Identity / Hostname *</label>
                   <input type="text" id="system-hostname-input" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">

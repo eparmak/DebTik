@@ -90,10 +90,15 @@ func (m *Manager) Load() error {
 		m.clients[c.ID] = c
 	}
 
-	// Startup active clients
+	// Startup active clients and run periodic background sync
 	go func() {
 		time.Sleep(1 * time.Second)
 		m.SyncAll()
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			m.SyncAll()
+		}
 	}()
 
 	return nil
@@ -424,6 +429,35 @@ func (m *Manager) startClient(c *DHCPClient) error {
 
 	_ = os.WriteFile(confFile, []byte(sb.String()), 0644)
 
+	// Ensure enter & exit hooks prevent dhclient from overriding static routes
+	_ = os.MkdirAll("/etc/dhcp/dhclient-enter-hooks.d", 0755)
+	_ = os.MkdirAll("/etc/dhcp/dhclient-exit-hooks.d", 0755)
+	if !c.AddDefaultRoute {
+		enterHook := fmt.Sprintf("#!/bin/sh\ncase \"$interface\" in\n    %s)\n        unset new_routers\n        ;;\nesac\n", c.Interface)
+		_ = os.WriteFile("/etc/dhcp/dhclient-enter-hooks.d/no-default-route", []byte(enterHook), 0755)
+
+		exitHook := fmt.Sprintf("#!/bin/sh\ncase \"$interface\" in\n    %s)\n        ip -4 route del default dev %s metric 0 >/dev/null 2>&1 || true\n        ;;\nesac\n", c.Interface, c.Interface)
+		_ = os.WriteFile("/etc/dhcp/dhclient-exit-hooks.d/no-default-route", []byte(exitHook), 0755)
+	}
+
+	// Dynamic host route hook for DHCP server reachability (Distance 0, Dynamic)
+	serverRouteHook := fmt.Sprintf(`#!/bin/sh
+case "$reason" in
+    BOUND|RENEW|REBIND|REBOOT)
+        if [ -n "$new_dhcp_server_identifier" ] && [ -n "$new_routers" ]; then
+            gw="${new_routers%%%% *}"
+            ip -4 route replace "${new_dhcp_server_identifier}/32" via "$gw" dev "$interface" proto dhcp metric 0 onlink >/dev/null 2>&1 || true
+        fi
+        ;;
+    EXPIRE|FAIL|RELEASE|STOP)
+        if [ -n "$old_dhcp_server_identifier" ]; then
+            ip -4 route del "${old_dhcp_server_identifier}/32" dev "$interface" proto dhcp >/dev/null 2>&1 || true
+        fi
+        ;;
+esac
+`)
+	_ = os.WriteFile("/etc/dhcp/dhclient-exit-hooks.d/dhcp-server-route", []byte(serverRouteHook), 0755)
+
 	// If already running, kill first
 	_ = m.stopClient(c)
 
@@ -438,6 +472,7 @@ func (m *Manager) startClient(c *DHCPClient) error {
 }
 
 func (m *Manager) stopClient(c *DHCPClient) error {
+	m.removeDHCPServerRoute(c)
 	pidFile := fmt.Sprintf("%s/dhclient.%s.pid", DHCPRunDir, c.Interface)
 
 	// Check PID file
@@ -454,6 +489,41 @@ func (m *Manager) stopClient(c *DHCPClient) error {
 	_ = os.Remove(pidFile)
 	c.PID = 0
 	return nil
+}
+
+func (m *Manager) syncDHCPServerRoute(c *DHCPClient) {
+	if c == nil || c.Interface == "" {
+		return
+	}
+
+	// Only maintain dynamic server route when client is bound
+	if c.Status != "bound" || c.DHCPServer == "" || c.Gateway == "" {
+		return
+	}
+
+	serverIP := net.ParseIP(c.DHCPServer)
+	if serverIP == nil {
+		return
+	}
+
+	// If DHCP server is already part of the directly assigned subnet, no explicit host route is required
+	if c.IPAddress != "" {
+		if _, ipNet, err := net.ParseCIDR(c.IPAddress); err == nil && ipNet.Contains(serverIP) {
+			return
+		}
+	}
+
+	// Install dynamic host route (Distance 0, Dynamic proto dhcp, onlink)
+	cmd := exec.Command("ip", "route", "replace", c.DHCPServer+"/32", "via", c.Gateway, "dev", c.Interface, "proto", "dhcp", "metric", "0", "onlink")
+	_ = cmd.Run()
+}
+
+func (m *Manager) removeDHCPServerRoute(c *DHCPClient) {
+	if c == nil || c.DHCPServer == "" || c.Interface == "" {
+		return
+	}
+	cmd := exec.Command("ip", "route", "del", c.DHCPServer+"/32", "dev", c.Interface, "proto", "dhcp")
+	_ = cmd.Run()
 }
 
 func (m *Manager) updateStatus(c *DHCPClient) {
@@ -500,6 +570,9 @@ func (m *Manager) updateStatus(c *DHCPClient) {
 
 	// Parse lease file for rich metadata (gateway, dns, lease times)
 	m.parseLeaseFile(leaseFile, c)
+
+	// Dynamically maintain DHCP Server reachability route (Distance 0, Dynamic)
+	m.syncDHCPServerRoute(c)
 }
 
 func (m *Manager) parseLeaseFile(leaseFile string, c *DHCPClient) {
