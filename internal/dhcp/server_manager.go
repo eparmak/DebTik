@@ -102,6 +102,7 @@ func (sm *ServerManager) initDefaultOptions() {
 		{ID: "opt-ntp", Name: "ntp-servers", Code: 42, Value: "192.168.88.1", Comment: "NTP Time Servers (Option 42)"},
 		{ID: "opt-tftp-name", Name: "tftp-server-name", Code: 66, Value: "192.168.88.50", Comment: "TFTP Server Name / IP (Option 66)"},
 		{ID: "opt-bootfile", Name: "bootfile-name", Code: 67, Value: "pxelinux.0", Comment: "PXE Boot File (Option 67)"},
+		{ID: "opt-wins", Name: "wins-servers", Code: 44, Value: "192.168.88.50", Comment: "WINS NetBIOS Servers (Option 44)"},
 		{ID: "opt-unifi", Name: "unifi-controller", Code: 43, Value: "01:04:c0:a8:58:0a", Comment: "UniFi Inform Controller (Option 43 Hex IP)"},
 		{ID: "opt-voip", Name: "cisco-voip-tftp", Code: 150, Value: "192.168.88.50", Comment: "Cisco VoIP TFTP (Option 150)"},
 		{ID: "opt-capwap", Name: "capwap-ac", Code: 138, Value: "192.168.88.10", Comment: "CAPWAP Access Controller (Option 138)"},
@@ -293,18 +294,26 @@ func (sm *ServerManager) applyDnsmasqConfigLocked() error {
 			sb.WriteString(fmt.Sprintf("dhcp-option=%soption:domain-name,%s\n", targetTag, netw.Domain))
 		}
 
-		// Option 42: NTP Servers (MikroTik /ip dhcp-server network ntp-server)
-		if len(netw.NTPServers) > 0 {
+		// Check which codes are provided via linked custom options
+		hasLinkedOption := make(map[int]bool)
+		for _, optID := range netw.DHCPOptions {
+			if opt, exists := sm.options[optID]; exists {
+				hasLinkedOption[opt.Code] = true
+			}
+		}
+
+		// Option 42: NTP Servers (if not linked via custom option)
+		if len(netw.NTPServers) > 0 && !hasLinkedOption[42] {
 			sb.WriteString(fmt.Sprintf("dhcp-option=%soption:ntp-server,%s\n", targetTag, strings.Join(netw.NTPServers, ",")))
 		}
 
-		// Option 66: TFTP Server Name / IP (next-server)
-		if netw.NextServer != "" {
+		// Option 66: TFTP Server Name / IP (if not linked via custom option)
+		if netw.NextServer != "" && !hasLinkedOption[66] {
 			sb.WriteString(fmt.Sprintf("dhcp-option=%soption:tftp-server,%s\n", targetTag, netw.NextServer))
 		}
 
-		// Option 67: Boot File Name (PXE)
-		if netw.BootFileName != "" {
+		// Option 67: Boot File Name (if not linked via custom option)
+		if netw.BootFileName != "" && !hasLinkedOption[67] {
 			sb.WriteString(fmt.Sprintf("dhcp-option=%soption:bootfile-name,%s\n", targetTag, netw.BootFileName))
 			if netw.NextServer != "" {
 				sb.WriteString(fmt.Sprintf("dhcp-boot=%s%s,,%s\n", targetTag, netw.BootFileName, netw.NextServer))
@@ -313,8 +322,8 @@ func (sm *ServerManager) applyDnsmasqConfigLocked() error {
 			}
 		}
 
-		// Option 44: WINS Servers
-		if len(netw.WINSServers) > 0 {
+		// Option 44: WINS Servers (if not linked via custom option)
+		if len(netw.WINSServers) > 0 && !hasLinkedOption[44] {
 			sb.WriteString(fmt.Sprintf("dhcp-option=%soption:netbios-ns,%s\n", targetTag, strings.Join(netw.WINSServers, ",")))
 		}
 
