@@ -326,7 +326,7 @@ func (cm *CertManager) CreateCA(req CreateCARequest) (*CertificateInfo, error) {
 
 	org := req.Organization
 	if org == "" {
-		org = "DebTik RouterOS Appliance"
+		org = "DebTik Network Appliance"
 	}
 	country := req.Country
 	if country == "" {
@@ -431,7 +431,7 @@ func (cm *CertManager) CreateCertificate(req CreateCertRequest) (*CertificateInf
 
 	org := req.Organization
 	if org == "" {
-		org = "DebTik RouterOS Appliance"
+		org = "DebTik Network Appliance"
 	}
 	country := req.Country
 	if country == "" {

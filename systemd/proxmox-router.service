@@ -1,5 +1,5 @@
 [Unit]
-Description=Proxmox RouterOS Network Appliance Controller
+Description=DebTik Network Appliance Controller
 After=network.target network-online.target
 Wants=network-online.target
 

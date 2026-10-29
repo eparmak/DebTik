@@ -73,13 +73,13 @@ func (m *Manager) initDefaults() {
 		Name:     ServiceTelnet,
 		Port:     8282,
 		Disabled: false,
-		Comment:  "RouterOS CLI Console over TCP/Telnet",
+		Comment:  "DebTik CLI Console over TCP/Telnet",
 	}
 	m.services[ServiceSSH] = Service{
 		Name:     ServiceSSH,
 		Port:     2222,
 		Disabled: false,
-		Comment:  "RouterOS CLI Secure Shell (SSH)",
+		Comment:  "DebTik CLI Secure Shell (SSH)",
 	}
 }
 
@@ -112,10 +112,11 @@ func (m *Manager) load() error {
 				cur.Certificate = s.Certificate
 			}
 			if s.Comment != "" {
-				cur.Comment = s.Comment
+				cur.Comment = strings.ReplaceAll(s.Comment, "RouterOS", "DebTik")
 			}
 			m.services[name] = cur
 		} else {
+			s.Comment = strings.ReplaceAll(s.Comment, "RouterOS", "DebTik")
 			m.services[name] = s
 		}
 	}

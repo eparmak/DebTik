@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -e
 
-echo "=== Installing Proxmox RouterOS Controller ==="
+echo "=== Installing DebTik Controller ==="
 
 # Check root
 if [ "$EUID" -ne 0 ]; then

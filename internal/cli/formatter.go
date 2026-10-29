@@ -28,7 +28,7 @@ func Banner(version, username, role, hostname string) string {
 	sb.WriteString(" | |_| |  __/ |_) | | | |   < \n")
 	sb.WriteString(" |____/ \\___|_.__/|_| |_|_|\\_\\\n")
 	sb.WriteString(ColorReset)
-	sb.WriteString(ColorBold + " DebTik RouterOS Network Appliance Controller" + ColorReset + "\n")
+	sb.WriteString(ColorBold + " DebTik Network Appliance Controller" + ColorReset + "\n")
 	sb.WriteString(fmt.Sprintf(ColorDim+" Appliance Hostname : %s%s\n", hostname, ColorReset))
 	sb.WriteString(fmt.Sprintf(ColorDim+" Authenticated User : %s%s%s (Role: %s%s%s)\n", ColorGreen, username, ColorDim, ColorYellow, strings.ToUpper(role), ColorDim))
 	sb.WriteString(ColorDim + " Type 'help' or '?' for available commands.\n" + ColorReset)

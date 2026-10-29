@@ -265,7 +265,7 @@ func main() {
 
 	// Print startup banner
 	fmt.Println("========================================================")
-	fmt.Println("      ⚡ Proxmox RouterOS Appliance Controller ⚡        ")
+	fmt.Println("            ⚡ DebTik Appliance Controller ⚡           ")
 	fmt.Println("========================================================")
 	fmt.Printf(" Web UI & API        : http://0.0.0.0%s\n", *addr)
 	fmt.Printf(" CLI Telnet Service  : 0.0.0.0%s (debtik-cli / telnet)\n", telnetAddr)
@@ -293,7 +293,7 @@ func main() {
 	}()
 
 	<-stopChan
-	fmt.Println("\nShutting down RouterOS Controller gracefully...")
+	fmt.Println("\nShutting down DebTik Controller gracefully...")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -301,5 +301,5 @@ func main() {
 	if err := httpServer.Shutdown(ctx); err != nil {
 		log.Printf("Server shutdown error: %v", err)
 	}
-	fmt.Println("RouterOS Controller stopped.")
+	fmt.Println("DebTik Controller stopped.")
 }

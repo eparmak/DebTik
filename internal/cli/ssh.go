@@ -108,7 +108,7 @@ func (s *SSHServer) Start() error {
 	stopCh := s.stopChan
 	s.mu.Unlock()
 
-	log.Printf("[CLI-SSH] RouterOS SSH server listening on %s", s.addr)
+	log.Printf("[CLI-SSH] DebTik SSH server listening on %s", s.addr)
 
 	for {
 		rawConn, err := l.Accept()

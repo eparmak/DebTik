@@ -2232,7 +2232,7 @@ func (e *Executor) handleSystem(parts []string, user *auth.PublicUser) string {
 			freeMemMB = st.MemTotalMB - st.MemUsedMB
 		}
 		out := "                   uptime: " + formatUptime(int64(st.UptimeSeconds)) + "\n"
-		out += fmt.Sprintf("                  version: DebTik RouterOS 1.0 (Kernel %s)\n", st.Kernel)
+		out += fmt.Sprintf("                  version: DebTik 1.0 (Kernel %s)\n", st.Kernel)
 		out += fmt.Sprintf("              free-memory: %d MiB\n", freeMemMB)
 		out += fmt.Sprintf("             total-memory: %d MiB\n", st.MemTotalMB)
 		out += fmt.Sprintf("                cpu-count: %d\n", st.CPUCores)
@@ -2279,7 +2279,7 @@ func (e *Executor) handleSystem(parts []string, user *auth.PublicUser) string {
 
 func (e *Executor) showHelp() string {
 	b := strings.Builder{}
-	b.WriteString(ColorCyan + ColorBold + "DebTik RouterOS CLI Command Directory:\n" + ColorReset)
+	b.WriteString(ColorCyan + ColorBold + "DebTik CLI Command Directory:\n" + ColorReset)
 	b.WriteString("  /interface                     - Network interface manager (print, enable, disable, set)\n")
 	b.WriteString("    /interface vlan              - VLAN virtual interfaces (print, add, remove)\n")
 	b.WriteString("    /interface bridge            - L2 Bridge and ports (print, add, remove, port)\n")

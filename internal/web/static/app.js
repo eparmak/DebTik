@@ -3984,7 +3984,7 @@ function populateGeoIPSelect(selectId, currentVal = '') {
   sel.appendChild(grpCountries);
 }
 
-// ==================== FIREWALL FILTER MODAL (ROUTEROS WEBFIG / WINBOX V4) ====================
+// ==================== FIREWALL FILTER MODAL (DEBTIK WEBFIG / WINBOX V4) ====================
 
 function switchFwRuleTab(tab) {
   state.activeFwRuleTab = tab;
@@ -4725,7 +4725,7 @@ function renderNATRules() {
   });
 }
 
-// ==================== FIREWALL NAT MODAL (ROUTEROS WEBFIG / WINBOX V4) ====================
+// ==================== FIREWALL NAT MODAL (DEBTIK WEBFIG / WINBOX V4) ====================
 
 function switchNATRuleTab(tab) {
   state.activeNATRuleTab = tab;
@@ -5359,7 +5359,7 @@ function renderMangleRules() {
   });
 }
 
-// ==================== FIREWALL MANGLE MODAL (ROUTEROS WEBFIG / WINBOX V4) ====================
+// ==================== FIREWALL MANGLE MODAL (DEBTIK WEBFIG / WINBOX V4) ====================
 
 function switchMangleRuleTab(tab) {
   state.activeMangleRuleTab = tab;
@@ -8854,7 +8854,7 @@ function renderBgpRoutes() {
 }
 
 // =========================================================================
-// ROUTEROS v7 OSPF TABLE RENDERING & SORTING
+// DEBTIK v7 OSPF TABLE RENDERING & SORTING
 // =========================================================================
 
 function sortOspfTable(tab, col) {
@@ -9291,7 +9291,7 @@ async function submitBgpInstance(e) {
   }
 }
 
-// ----------------- BGP Peer Connection Modal (RouterOS v7) -----------------
+// ----------------- BGP Peer Connection Modal (DebTik v7) -----------------
 function switchBgpPeerModalTab(tab) {
   const tabs = ['general', 'extra', 'attributes', 'filter'];
   tabs.forEach(t => {
@@ -9794,7 +9794,7 @@ async function deleteBgpNetwork(id) {
 }
 
 // =========================================================================
-// ROUTEROS v7 OSPF MODALS & ACTIONS
+// DEBTIK v7 OSPF MODALS & ACTIONS
 // =========================================================================
 
 // --- 1. OSPF INSTANCE ---
@@ -11440,7 +11440,7 @@ function populateBridgePortCandidateSelect(selectId, currentVal = '') {
 }
 
 // -------------------------------------------------------------
-// RouterOS v7 Routing Filters Management (/routing filter)
+// DebTik Routing Filters Management (/routing filter)
 // -------------------------------------------------------------
 
 if (!state.activeRoutingFilterTab) state.activeRoutingFilterTab = 'rules';

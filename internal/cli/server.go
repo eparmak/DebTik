@@ -72,7 +72,7 @@ func (s *Server) Start() error {
 	stopCh := s.stopChan
 	s.mu.Unlock()
 
-	log.Printf("[CLI] RouterOS-compatible CLI server listening on %s (TCP/Telnet)", s.addr)
+	log.Printf("[CLI] DebTik CLI server listening on %s (TCP/Telnet)", s.addr)
 
 	for {
 		conn, err := l.Accept()
