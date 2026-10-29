@@ -288,6 +288,10 @@ function navigate(tabName) {
     navigate('interfaces');
     return;
   }
+  if (tabName === 'persistence') {
+    navigate('dashboard');
+    return;
+  }
 
   state.activeTab = tabName;
   window.location.hash = tabName;
@@ -327,12 +331,11 @@ function navigate(tabName) {
     vrrp: { title: 'VRRP High Availability', sub: 'Virtual Router Redundancy Protocol, active-backup gateway failover & Virtual IP (VIP) routing' },
     bwtest: { title: 'Bandwidth Test Benchmark', sub: 'High-speed line-rate throughput benchmark, token-bucket rate limiting, loss & jitter telemetry' },
     tools: { title: 'Diagnostic & Troubleshooting Tools', sub: 'Network latency analysis, ICMP/MTR telemetry, path tracing, DNS resolution and TCP probing' },
-    persistence: { title: 'Debian Configuration', sub: 'Native /etc/network/interfaces.d/ persistence manager' },
     settings: { title: 'Router Settings & DNS', sub: 'System DNS forwarder, upstream resolvers, static host mappings, and appliance identity' },
     users: { title: 'Local User Manager', sub: 'Manage local system administrator credentials and access permissions' },
-    certificates: { title: 'Certificates & SSL/TLS (/certificate)', sub: 'Root Certificate Authorities (CA), Server/Client certificates and automated Let\'s Encrypt' },
-    services: { title: 'RouterOS Management Services (/ip service)', sub: 'Enable or disable Web, SSH, and Telnet management listeners and listening ports' },
-    logs: { title: 'System Activity Logs (/log)', sub: 'Real-time circular buffer log viewer and topic-based event monitoring' }
+    certificates: { title: 'Certificates & SSL/TLS', sub: 'Root Certificate Authorities (CA), Server/Client certificates and automated Let\'s Encrypt' },
+    services: { title: 'Management Services', sub: 'Enable or disable Web, SSH, and Telnet management listeners and listening ports' },
+    logs: { title: 'System Activity Logs', sub: 'Real-time circular buffer log viewer and topic-based event monitoring' }
   };
 
   const header = titles[tabName] || titles.dashboard;
@@ -371,7 +374,6 @@ function navigate(tabName) {
   if (tabName === 'ppp') loadPPP();
   if (tabName === 'eoip') loadEoIP();
   if (tabName === 'aerotun') loadAeroTUN();
-  if (tabName === 'persistence') loadDebianConfig();
   if (tabName === 'pppoe') loadPPPoE();
   if (tabName === 'wireguard') loadWireGuard();
   if (tabName === 'ipsec') loadIPSec();
@@ -16554,11 +16556,11 @@ function openEditServiceModal(serviceName, currentPort, isDisabled, currentCert 
       });
     }
   } else if (serviceName === 'telnet') {
-    hintEl.textContent = 'Default Telnet / debtik-cli console port: 8282';
+    hintEl.textContent = 'Default Telnet console port: 8282';
     warnEl.classList.add('hidden');
     certGroup.classList.add('hidden');
   } else if (serviceName === 'ssh') {
-    hintEl.textContent = 'Default CLI SSH port: 2222';
+    hintEl.textContent = 'Default SSH port: 2222';
     warnEl.classList.add('hidden');
     certGroup.classList.add('hidden');
   } else {
@@ -16846,7 +16848,7 @@ function renderCertificatesTable() {
 function openCreateCAModal() {
   document.getElementById('form-create-ca').reset();
   document.getElementById('ca-days').value = '3650';
-  document.getElementById('ca-org').value = 'DebTik RouterOS Appliance';
+  document.getElementById('ca-org').value = 'DebTik Network Appliance';
   document.getElementById('ca-country').value = 'GR';
   document.getElementById('ca-key-type').value = 'RSA-2048';
   document.getElementById('modal-create-ca').classList.remove('hidden');
