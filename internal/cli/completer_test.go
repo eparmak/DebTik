@@ -156,7 +156,7 @@ func TestCompleterSubsectionsDoubleTab(t *testing.T) {
 		},
 		{
 			input:       "/ip service enable ",
-			expectedIn:  []string{"api", "ftp", "ssh", "telnet", "web"},
+			expectedIn:  []string{"ssh", "telnet", "www"},
 			description: "/ip service enable service choices",
 		},
 		{

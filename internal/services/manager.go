@@ -156,11 +156,19 @@ func (m *Manager) ListServices() []Service {
 	return list
 }
 
+func normalizeServiceName(name string) string {
+	k := strings.ToLower(strings.TrimSpace(name))
+	if k == "web" {
+		return ServiceWWW
+	}
+	return k
+}
+
 func (m *Manager) GetService(name string) (Service, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	s, ok := m.services[strings.ToLower(name)]
+	s, ok := m.services[normalizeServiceName(name)]
 	return s, ok
 }
 
@@ -168,7 +176,7 @@ func (m *Manager) SetServiceState(name string, disabled bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	key := strings.ToLower(name)
+	key := normalizeServiceName(name)
 	svc, ok := m.services[key]
 	if !ok {
 		return fmt.Errorf("service %q not found", name)
@@ -197,7 +205,7 @@ func (m *Manager) SetService(name string, port int, disabled bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	key := strings.ToLower(name)
+	key := normalizeServiceName(name)
 	svc, ok := m.services[key]
 	if !ok {
 		return fmt.Errorf("service %q not found", name)
