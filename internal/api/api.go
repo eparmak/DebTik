@@ -422,6 +422,7 @@ func (s *Server) registerRoutes() {
 	// Management Services (/ip service)
 	s.mux.HandleFunc("GET /api/system/services", s.handleListServices)
 	s.mux.HandleFunc("POST /api/system/services/{name}", s.handleUpdateService)
+	s.mux.HandleFunc("PUT /api/system/services/{name}", s.handleUpdateService)
 	s.mux.HandleFunc("POST /api/system/services/{name}/state", s.handleSetServiceState)
 
 	// Logging (/log)

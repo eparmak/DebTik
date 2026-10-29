@@ -91,11 +91,10 @@ func main() {
 	cliTelnetServer := cli.NewServer(telnetAddr, authMgr, cliExecutor)
 	cliSSHServer := cli.NewSSHServer(sshAddr, authMgr, cliExecutor)
 
-	// Register hooks for dynamic service start/stop
+	// Register hooks for dynamic service start/stop & port changes
 	servicesMgr.RegisterHook("telnet", func(serviceName string, port int, disabled bool) error {
-		if disabled {
-			cliTelnetServer.Stop()
-		} else {
+		cliTelnetServer.Stop()
+		if !disabled {
 			cliTelnetServer.SetAddr(fmt.Sprintf(":%d", port))
 			go func() {
 				if err := cliTelnetServer.Start(); err != nil {
@@ -107,9 +106,8 @@ func main() {
 	})
 
 	servicesMgr.RegisterHook("ssh", func(serviceName string, port int, disabled bool) error {
-		if disabled {
-			cliSSHServer.Stop()
-		} else {
+		cliSSHServer.Stop()
+		if !disabled {
 			cliSSHServer.SetAddr(fmt.Sprintf(":%d", port))
 			go func() {
 				if err := cliSSHServer.Start(); err != nil {
