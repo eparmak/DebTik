@@ -16642,7 +16642,6 @@ async function toggleServiceState(serviceName, newDisabled) {
     showToast('Error', err.message, 'error');
   }
 }
-}
 
 // ==================== SYSTEM LOGS (/log) ====================
 state.logs = [];
