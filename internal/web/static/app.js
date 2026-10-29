@@ -330,6 +330,7 @@ function navigate(tabName) {
     persistence: { title: 'Debian Configuration', sub: 'Native /etc/network/interfaces.d/ persistence manager' },
     settings: { title: 'Router Settings & DNS', sub: 'System DNS forwarder, upstream resolvers, static host mappings, and appliance identity' },
     users: { title: 'Local User Manager', sub: 'Manage local system administrator credentials and access permissions' },
+    certificates: { title: 'Certificates & SSL/TLS (/certificate)', sub: 'Root Certificate Authorities (CA), Server/Client certificates and automated Let\'s Encrypt' },
     services: { title: 'RouterOS Management Services (/ip service)', sub: 'Enable or disable Web, SSH, and Telnet management listeners and listening ports' },
     logs: { title: 'System Activity Logs (/log)', sub: 'Real-time circular buffer log viewer and topic-based event monitoring' }
   };
@@ -383,6 +384,7 @@ function navigate(tabName) {
   if (tabName === 'bwtest') loadBwTestView();
   if (tabName === 'settings') loadSettingsData();
   if (tabName === 'users') loadUsers();
+  if (tabName === 'certificates') loadCertificates();
   if (tabName === 'services') loadServices();
   if (tabName === 'logs') loadLogs();
   setTimeout(initTableSorting, 50);
@@ -484,6 +486,10 @@ async function fetchData(isManual = false) {
     if (state.activeTab === 'vrrp') loadVRRP(false);
     if (state.activeTab === 'settings') loadSettingsData(false);
     if (state.activeTab === 'users') loadUsers(false);
+    if (state.activeTab === 'certificates') loadCertificates(false);
+    if (state.activeTab === 'services') loadServices(false);
+    loadCertificates(false).catch(() => {});
+    loadServices(false).catch(() => {});
     fetchBwTestServerStatus();
 
   } catch (err) {
@@ -16445,6 +16451,7 @@ async function loadServices(manual = false) {
     const data = await res.json();
     state.services = data || [];
     renderServicesTable();
+    updateCertificatesBadges();
     if (manual) showToast('Services Updated', 'Service status synchronized', 'success');
   } catch (err) {
     if (manual) showToast('Error', err.message, 'error');
@@ -16470,13 +16477,24 @@ function renderServicesTable() {
       ? `<button onclick="toggleServiceState('${s.name}', false)" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 border border-emerald-500/40 text-[11px] font-bold transition">Enable</button>`
       : `<button onclick="toggleServiceState('${s.name}', true)" class="px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 border border-rose-500/40 text-[11px] font-bold transition">Disable</button>`;
 
+    let certBadge = '';
+    if (s.name === 'www-ssl') {
+      if (s.certificate) {
+        certBadge = `<span class="ml-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-slate-800 text-amber-300 border border-slate-700 font-mono">🔒 ${escapeHtml(s.certificate)}</span>`;
+      } else {
+        certBadge = `<span class="ml-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] bg-rose-500/10 text-rose-400 border border-rose-500/20 font-mono">⚠️ No Cert Selected</span>`;
+      }
+    }
+
+    const certArg = s.certificate ? `'${escapeHtml(s.certificate)}'` : "''";
+
     return `
       <tr class="hover:bg-slate-800/40 transition">
-        <td class="py-3 px-4 font-bold text-white uppercase">${s.name}</td>
+        <td class="py-3 px-4 font-bold text-white uppercase">${s.name} ${certBadge}</td>
         <td class="py-3 px-4">
           <div class="flex items-center gap-2">
             <span class="text-cyan-400 font-mono font-bold">${s.port}</span>
-            <button onclick="openEditServiceModal('${s.name}', ${s.port}, ${s.disabled})" title="Edit Port" class="text-slate-500 hover:text-cyan-400 p-1 rounded hover:bg-slate-800/80 transition">
+            <button onclick="openEditServiceModal('${s.name}', ${s.port}, ${s.disabled}, ${certArg})" title="Edit Service" class="text-slate-500 hover:text-cyan-400 p-1 rounded hover:bg-slate-800/80 transition">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
             </button>
           </div>
@@ -16485,9 +16503,9 @@ function renderServicesTable() {
         <td class="py-3 px-4 text-slate-400 text-xs font-sans">${s.comment || '-'}</td>
         <td class="py-3 px-4 text-right">
           <div class="flex items-center justify-end gap-2">
-            <button onclick="openEditServiceModal('${s.name}', ${s.port}, ${s.disabled})" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-[11px] font-medium transition inline-flex items-center gap-1">
+            <button onclick="openEditServiceModal('${s.name}', ${s.port}, ${s.disabled}, ${certArg})" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-[11px] font-medium transition inline-flex items-center gap-1">
               <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
-              <span>Edit Port</span>
+              <span>Edit</span>
             </button>
             ${toggleBtn}
           </div>
@@ -16497,7 +16515,7 @@ function renderServicesTable() {
   }).join('');
 }
 
-function openEditServiceModal(serviceName, currentPort, isDisabled) {
+function openEditServiceModal(serviceName, currentPort, isDisabled, currentCert = '') {
   document.getElementById('modal-service-name').value = serviceName;
   document.getElementById('modal-service-disabled').value = String(isDisabled);
   document.getElementById('modal-service-display-name').textContent = serviceName.toUpperCase();
@@ -16505,19 +16523,48 @@ function openEditServiceModal(serviceName, currentPort, isDisabled) {
 
   const hintEl = document.getElementById('modal-service-port-hint');
   const warnEl = document.getElementById('modal-service-warning');
+  const certGroup = document.getElementById('modal-service-cert-group');
+  const certSelect = document.getElementById('modal-service-cert-select');
 
   if (serviceName === 'www') {
     hintEl.textContent = 'Default HTTP web port: 80';
     warnEl.classList.remove('hidden');
+    certGroup.classList.add('hidden');
+  } else if (serviceName === 'www-ssl') {
+    hintEl.textContent = 'Default HTTPS web port: 443';
+    warnEl.classList.remove('hidden');
+    certGroup.classList.remove('hidden');
+
+    const populateCertOptions = (certs) => {
+      certSelect.innerHTML = '<option value="">-- No Certificate Selected --</option>';
+      (certs || []).forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c.name;
+        opt.textContent = `${c.name} (${c.common_name})${c.is_ca ? ' [CA]' : ''}`;
+        if (c.name === currentCert) opt.selected = true;
+        certSelect.appendChild(opt);
+      });
+    };
+
+    if (state.certificates && state.certificates.length > 0) {
+      populateCertOptions(state.certificates);
+    } else {
+      loadCertificates(false).then(() => {
+        populateCertOptions(state.certificates);
+      });
+    }
   } else if (serviceName === 'telnet') {
     hintEl.textContent = 'Default Telnet / debtik-cli console port: 8282';
     warnEl.classList.add('hidden');
+    certGroup.classList.add('hidden');
   } else if (serviceName === 'ssh') {
     hintEl.textContent = 'Default CLI SSH port: 2222';
     warnEl.classList.add('hidden');
+    certGroup.classList.add('hidden');
   } else {
     hintEl.textContent = '';
     warnEl.classList.add('hidden');
+    certGroup.classList.add('hidden');
   }
 
   const modal = document.getElementById('modal-service-edit');
@@ -16541,19 +16588,22 @@ async function submitSaveServicePort(event) {
     return;
   }
 
+  const certSelect = document.getElementById('modal-service-cert-select');
+  const certVal = (name === 'www-ssl' && certSelect) ? certSelect.value : '';
+
   try {
     const res = await fetch(`${API_BASE}/system/services/${name}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ port: port, disabled: disabled })
+      body: JSON.stringify({ port: port, disabled: disabled, certificate: certVal })
     });
     if (!res.ok) {
       const errData = await res.json();
-      throw new Error(errData.message || 'Failed to update service port');
+      throw new Error(errData.message || 'Failed to update service settings');
     }
 
     closeEditServiceModal();
-    showToast('Port Updated', `Service ${name.toUpperCase()} port changed to ${port}`, 'success');
+    showToast('Service Updated', `Service ${name.toUpperCase()} settings saved`, 'success');
     await loadServices();
   } catch (err) {
     showToast('Error', err.message, 'error');
@@ -16563,6 +16613,15 @@ async function submitSaveServicePort(event) {
 async function toggleServiceState(serviceName, newDisabled) {
   if (serviceName === 'www' && newDisabled) {
     if (!confirm("WARNING: Disabling the Web service ('www') will turn off this Web UI and REST API. You will only be able to re-enable it via SSH (port 2222) or Telnet (port 8282) using 'ip service enable www'. Continue?")) {
+      return;
+    }
+  }
+
+  if (serviceName === 'www-ssl' && !newDisabled) {
+    const sslSvc = (state.services || []).find(s => s.name === 'www-ssl');
+    if (!sslSvc || !sslSvc.certificate) {
+      showToast('Certificate Required', 'Please assign an SSL/TLS certificate to www-ssl before enabling HTTPS.', 'warning');
+      openEditServiceModal('www-ssl', sslSvc ? sslSvc.port : 443, false, '');
       return;
     }
   }
@@ -16582,6 +16641,7 @@ async function toggleServiceState(serviceName, newDisabled) {
   } catch (err) {
     showToast('Error', err.message, 'error');
   }
+}
 }
 
 // ==================== SYSTEM LOGS (/log) ====================
@@ -16669,6 +16729,365 @@ function renderLogsTable() {
       </tr>
     `;
   }).join('');
+}
+
+// ==================== CERTIFICATES & SSL/TLS (/certificate) ====================
+state.certificates = [];
+
+async function loadCertificates(manual = false) {
+  try {
+    const res = await fetch(`${API_BASE}/certificates`);
+    if (!res.ok) throw new Error('Failed to load certificates');
+    state.certificates = await res.json() || [];
+    updateCertificatesBadges();
+    renderCertificatesTable();
+    if (manual) showToast('Certificates Updated', `Loaded ${state.certificates.length} certificates`, 'success');
+  } catch (err) {
+    if (manual) showToast('Error', err.message, 'error');
+  }
+}
+
+function updateCertificatesBadges() {
+  const total = (state.certificates || []).length;
+  const caCount = (state.certificates || []).filter(c => c.is_ca).length;
+
+  const bCount = document.getElementById('badge-certs-count');
+  if (bCount) bCount.innerText = total;
+
+  const kpiTotal = document.getElementById('kpi-certs-total');
+  if (kpiTotal) kpiTotal.innerText = total;
+
+  const kpiCA = document.getElementById('kpi-certs-ca');
+  if (kpiCA) kpiCA.innerText = caCount;
+
+  const kpiHttps = document.getElementById('kpi-https-status');
+  if (kpiHttps) {
+    const sslSvc = (state.services || []).find(s => s.name === 'www-ssl');
+    if (sslSvc) {
+      if (!sslSvc.disabled) {
+        kpiHttps.innerHTML = `<span class="text-emerald-400 font-bold">Enabled (Port ${sslSvc.port})</span><div class="text-[10px] text-slate-400 font-mono truncate">Cert: ${escapeHtml(sslSvc.certificate || 'None')}</div>`;
+      } else {
+        kpiHttps.innerHTML = `<span class="text-rose-400 font-bold">Disabled (Port ${sslSvc.port})</span><div class="text-[10px] text-slate-500 font-mono truncate">Cert: ${escapeHtml(sslSvc.certificate || 'None')}</div>`;
+      }
+    }
+  }
+}
+
+function renderCertificatesTable() {
+  const tbody = document.getElementById('certs-table-body');
+  if (!tbody) return;
+
+  if (!state.certificates || state.certificates.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" class="py-8 text-center text-slate-500 text-xs">No certificates configured yet. Click "Create CA" or "Issue Cert" to begin.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = state.certificates.map(c => {
+    let typeBadge = '';
+    if (c.is_ca) {
+      typeBadge = '<span class="px-2 py-0.5 rounded text-[10px] bg-blue-500/20 text-blue-300 border border-blue-500/30 font-bold uppercase">🏛 CA</span>';
+    } else if (c.type === 'acme') {
+      typeBadge = '<span class="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold uppercase">🔒 Let\'s Encrypt</span>';
+    } else if (c.issuer && c.issuer !== c.common_name) {
+      typeBadge = '<span class="px-2 py-0.5 rounded text-[10px] bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-bold uppercase">📜 Signed</span>';
+    } else {
+      typeBadge = '<span class="px-2 py-0.5 rounded text-[10px] bg-slate-700/60 text-slate-300 border border-slate-600 font-bold uppercase">📜 Self-Signed</span>';
+    }
+
+    const sansHtml = (c.sans && c.sans.length > 0)
+      ? c.sans.map(s => `<span class="inline-block px-1.5 py-0.2 rounded text-[10px] bg-slate-800 text-slate-300 border border-slate-700 mr-1 mb-0.5">${escapeHtml(s)}</span>`).join('')
+      : '<span class="text-slate-500">-</span>';
+
+    const validTo = c.valid_to ? new Date(c.valid_to) : null;
+    let validStr = '-';
+    let validBadge = '';
+    if (validTo && !isNaN(validTo.getTime())) {
+      const now = new Date();
+      const daysLeft = Math.round((validTo - now) / (1000 * 60 * 60 * 24));
+      validStr = validTo.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+      if (daysLeft < 0) {
+        validBadge = '<span class="ml-1 text-[10px] text-rose-400 font-bold">(Expired)</span>';
+      } else if (daysLeft < 30) {
+        validBadge = `<span class="ml-1 text-[10px] text-amber-400 font-bold">(${daysLeft}d left)</span>`;
+      } else {
+        validBadge = `<span class="ml-1 text-[10px] text-slate-400">(${daysLeft}d left)</span>`;
+      }
+    }
+
+    return `
+      <tr class="hover:bg-slate-800/40 transition">
+        <td class="py-3 px-4">${typeBadge}</td>
+        <td class="py-3 px-4">
+          <div class="font-bold text-white">${escapeHtml(c.name)}</div>
+          <div class="text-[10px] text-slate-400 font-sans truncate max-w-xs" title="${escapeHtml(c.common_name)}">${escapeHtml(c.common_name)}</div>
+        </td>
+        <td class="py-3 px-4 text-slate-300 text-xs truncate max-w-xs" title="${escapeHtml(c.issuer || '-')}">${escapeHtml(c.issuer || '-')}</td>
+        <td class="py-3 px-4 max-w-xs">${sansHtml}</td>
+        <td class="py-3 px-4 whitespace-nowrap text-xs text-slate-300">
+          <span>${validStr}</span> ${validBadge}
+          <div class="text-[10px] text-slate-500">${c.key_type || ''}</div>
+        </td>
+        <td class="py-3 px-4 text-right whitespace-nowrap">
+          <div class="flex items-center justify-end gap-1.5">
+            <button onclick="openViewCertModal('${c.name}')" title="View & Export PEM" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-[11px] font-medium transition inline-flex items-center gap-1">
+              <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+              <span>View</span>
+            </button>
+            <button onclick="deleteCertificate('${c.name}')" title="Delete Certificate" class="px-2 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 text-[11px] transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+            </button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+// Create CA
+function openCreateCAModal() {
+  document.getElementById('form-create-ca').reset();
+  document.getElementById('ca-days').value = '3650';
+  document.getElementById('ca-org').value = 'DebTik RouterOS Appliance';
+  document.getElementById('ca-country').value = 'GR';
+  document.getElementById('ca-key-type').value = 'RSA-2048';
+  document.getElementById('modal-create-ca').classList.remove('hidden');
+  setTimeout(() => document.getElementById('ca-name').focus(), 50);
+}
+function closeCreateCAModal() {
+  document.getElementById('modal-create-ca').classList.add('hidden');
+}
+async function submitCreateCA(event) {
+  event.preventDefault();
+  const payload = {
+    name: document.getElementById('ca-name').value.trim(),
+    common_name: document.getElementById('ca-cn').value.trim(),
+    organization: document.getElementById('ca-org').value.trim(),
+    country: document.getElementById('ca-country').value.trim(),
+    days: parseInt(document.getElementById('ca-days').value, 10) || 3650,
+    key_type: document.getElementById('ca-key-type').value
+  };
+  try {
+    const res = await fetch(`${API_BASE}/certificates/ca`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const errData = await res.json();
+      throw new Error(errData.message || 'Failed to create CA');
+    }
+    closeCreateCAModal();
+    showToast('CA Created', `Root CA ${payload.name} generated successfully`, 'success');
+    await loadCertificates();
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+// Create Cert
+function openCreateCertModal() {
+  document.getElementById('form-create-cert').reset();
+  document.getElementById('cert-days').value = '730';
+  document.getElementById('cert-key-type').value = 'RSA-2048';
+
+  const caSelect = document.getElementById('cert-ca-select');
+  caSelect.innerHTML = '<option value="">[ Self-Signed Certificate ]</option>';
+  (state.certificates || []).filter(c => c.is_ca).forEach(ca => {
+    const opt = document.createElement('option');
+    opt.value = ca.name;
+    opt.textContent = `${ca.name} (${ca.common_name})`;
+    caSelect.appendChild(opt);
+  });
+
+  document.getElementById('modal-create-cert').classList.remove('hidden');
+  setTimeout(() => document.getElementById('cert-name').focus(), 50);
+}
+function closeCreateCertModal() {
+  document.getElementById('modal-create-cert').classList.add('hidden');
+}
+async function submitCreateCert(event) {
+  event.preventDefault();
+  const rawSans = document.getElementById('cert-sans').value;
+  const sansList = rawSans ? rawSans.split(',').map(s => s.trim()).filter(Boolean) : [];
+  const caName = document.getElementById('cert-ca-select').value;
+
+  const payload = {
+    name: document.getElementById('cert-name').value.trim(),
+    common_name: document.getElementById('cert-cn').value.trim(),
+    ca_name: caName,
+    sans: sansList,
+    days: parseInt(document.getElementById('cert-days').value, 10) || 730,
+    key_type: document.getElementById('cert-key-type').value,
+    is_server: true
+  };
+  try {
+    const res = await fetch(`${API_BASE}/certificates/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const errData = await res.json();
+      throw new Error(errData.message || 'Failed to issue certificate');
+    }
+    closeCreateCertModal();
+    showToast('Certificate Issued', `Certificate ${payload.name} generated successfully`, 'success');
+    await loadCertificates();
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+// Let's Encrypt
+function openLetsEncryptModal() {
+  document.getElementById('form-letsencrypt').reset();
+  document.getElementById('modal-letsencrypt').classList.remove('hidden');
+  setTimeout(() => document.getElementById('le-domain').focus(), 50);
+}
+function closeLetsEncryptModal() {
+  document.getElementById('modal-letsencrypt').classList.add('hidden');
+}
+async function submitLetsEncrypt(event) {
+  event.preventDefault();
+  const domain = document.getElementById('le-domain').value.trim();
+  const email = document.getElementById('le-email').value.trim();
+  let name = document.getElementById('le-name').value.trim();
+  if (!name) name = domain.replace(/[^a-zA-Z0-9_-]/g, '-');
+  const staging = document.getElementById('le-staging').checked;
+
+  const btn = document.getElementById('btn-submit-letsencrypt');
+  const origBtnHtml = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = `<svg class="w-4 h-4 animate-spin text-white" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg> <span>Issuing (may take up to 60s)...</span>`;
+
+  try {
+    const res = await fetch(`${API_BASE}/certificates/letsencrypt`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: name,
+        domain: domain,
+        email: email,
+        staging: staging
+      })
+    });
+    if (!res.ok) {
+      const errData = await res.json();
+      throw new Error(errData.message || 'Let\'s Encrypt challenge failed');
+    }
+    closeLetsEncryptModal();
+    showToast('Let\'s Encrypt Issued', `Successfully issued trusted certificate for ${domain}`, 'success');
+    await loadCertificates();
+  } catch (err) {
+    showToast('Let\'s Encrypt Error', err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = origBtnHtml;
+  }
+}
+
+// Import Cert
+function openImportCertModal() {
+  document.getElementById('form-import-cert').reset();
+  document.getElementById('modal-import-cert').classList.remove('hidden');
+  setTimeout(() => document.getElementById('import-cert-name').focus(), 50);
+}
+function closeImportCertModal() {
+  document.getElementById('modal-import-cert').classList.add('hidden');
+}
+async function submitImportCert(event) {
+  event.preventDefault();
+  const payload = {
+    name: document.getElementById('import-cert-name').value.trim(),
+    cert_pem: document.getElementById('import-cert-pem').value.trim(),
+    key_pem: document.getElementById('import-key-pem').value.trim()
+  };
+  try {
+    const res = await fetch(`${API_BASE}/certificates/import`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const errData = await res.json();
+      throw new Error(errData.message || 'Failed to import certificate');
+    }
+    closeImportCertModal();
+    showToast('Certificate Imported', `Imported ${payload.name} successfully`, 'success');
+    await loadCertificates();
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+// View / Export Modal
+async function openViewCertModal(name) {
+  const c = (state.certificates || []).find(x => x.name === name);
+  if (!c) return;
+
+  document.getElementById('view-cert-modal-title').textContent = `Certificate: ${c.name}`;
+  document.getElementById('view-cert-cn').textContent = c.common_name || '-';
+  document.getElementById('view-cert-issuer').textContent = c.issuer || '-';
+  document.getElementById('view-cert-type').textContent = `${c.is_ca ? 'CA' : 'Server/Client'} (${c.key_type || 'Unknown'})`;
+  document.getElementById('view-cert-validto').textContent = c.valid_to ? new Date(c.valid_to).toLocaleString() : '-';
+  document.getElementById('view-cert-sans').textContent = (c.sans && c.sans.length > 0) ? c.sans.join(', ') : 'None';
+  document.getElementById('view-cert-fp').textContent = c.fingerprint || '-';
+
+  document.getElementById('view-cert-pem-text').value = 'Loading PEM...';
+  document.getElementById('view-key-pem-text').value = 'Loading Key...';
+
+  document.getElementById('modal-view-cert').classList.remove('hidden');
+
+  try {
+    const res = await fetch(`${API_BASE}/certificates/${encodeURIComponent(name)}/export`);
+    if (!res.ok) throw new Error('Failed to export certificate PEM');
+    const data = await res.json();
+    document.getElementById('view-cert-pem-text').value = data.cert_pem || '';
+    document.getElementById('view-key-pem-text').value = data.key_pem || '(Private key not available)';
+  } catch (err) {
+    document.getElementById('view-cert-pem-text').value = 'Error loading certificate PEM: ' + err.message;
+    document.getElementById('view-key-pem-text').value = '';
+  }
+}
+function closeViewCertModal() {
+  document.getElementById('modal-view-cert').classList.add('hidden');
+}
+function copyCertPEM() {
+  const text = document.getElementById('view-cert-pem-text').value;
+  if (!text) return;
+  navigator.clipboard.writeText(text).then(() => {
+    showToast('Copied', 'Certificate PEM copied to clipboard', 'info');
+  }).catch(() => {
+    showToast('Error', 'Failed to copy to clipboard', 'error');
+  });
+}
+function copyKeyPEM() {
+  const text = document.getElementById('view-key-pem-text').value;
+  if (!text) return;
+  navigator.clipboard.writeText(text).then(() => {
+    showToast('Copied', 'Private Key PEM copied to clipboard', 'info');
+  }).catch(() => {
+    showToast('Error', 'Failed to copy to clipboard', 'error');
+  });
+}
+
+async function deleteCertificate(name) {
+  if (!confirm(`Are you sure you want to delete certificate "${name}"? This action cannot be undone.`)) {
+    return;
+  }
+  try {
+    const res = await fetch(`${API_BASE}/certificates/${encodeURIComponent(name)}`, {
+      method: 'DELETE'
+    });
+    if (!res.ok) {
+      const errData = await res.json();
+      throw new Error(errData.message || 'Failed to delete certificate');
+    }
+    showToast('Certificate Deleted', `Certificate "${name}" removed`, 'success');
+    await loadCertificates();
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
 }
 
 

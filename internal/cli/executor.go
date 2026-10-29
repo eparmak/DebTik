@@ -13,6 +13,7 @@ import (
 	"proxmox-router/internal/auth"
 	"proxmox-router/internal/bridge"
 	"proxmox-router/internal/bwtest"
+	"proxmox-router/internal/certs"
 	"proxmox-router/internal/dhcp"
 	"proxmox-router/internal/dns"
 	"proxmox-router/internal/dynamicrouting"
@@ -40,6 +41,7 @@ type Executor struct {
 	vrrpMgr       *vrrp.Manager
 	bwtestMgr     *bwtest.Manager
 	servicesMgr   *services.Manager
+	certMgr       *certs.CertManager
 }
 
 func NewExecutor(
@@ -56,6 +58,7 @@ func NewExecutor(
 	vrrpMgr *vrrp.Manager,
 	bwtestMgr *bwtest.Manager,
 	servicesMgr *services.Manager,
+	certMgr *certs.CertManager,
 ) *Executor {
 	return &Executor{
 		authMgr:       authMgr,
@@ -71,6 +74,7 @@ func NewExecutor(
 		vrrpMgr:       vrrpMgr,
 		bwtestMgr:     bwtestMgr,
 		servicesMgr:   servicesMgr,
+		certMgr:       certMgr,
 	}
 }
 
@@ -124,6 +128,9 @@ func (e *Executor) Execute(rawCmd string, user *auth.PublicUser) (string, bool) 
 
 	case "user":
 		return e.handleUser(parts[1:], user), false
+
+	case "certificate", "certificates":
+		return e.handleCertificate(parts[1:], user), false
 
 	default:
 		return fmt.Sprintf(ColorRed+"Unknown command or syntax error: %q. Type 'help' or '?' for command list.\n"+ColorReset, cmd), false
@@ -1750,13 +1757,17 @@ func (e *Executor) handleIPService(parts []string, user *auth.PublicUser) string
 
 	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
 		svcs := e.servicesMgr.ListServices()
-		tbl := NewTable("NAME", "PORT", "DISABLED", "COMMENT")
+		tbl := NewTable("NAME", "PORT", "DISABLED", "CERTIFICATE", "COMMENT")
 		for _, s := range svcs {
 			disStr := ColorGreen + "no" + ColorReset
 			if s.Disabled {
 				disStr = ColorRed + "yes" + ColorReset
 			}
-			tbl.AddRow(s.Name, fmt.Sprintf("%d", s.Port), disStr, s.Comment)
+			certStr := "-"
+			if s.Certificate != "" {
+				certStr = ColorCyan + s.Certificate + ColorReset
+			}
+			tbl.AddRow(s.Name, fmt.Sprintf("%d", s.Port), disStr, certStr, s.Comment)
 		}
 		return tbl.String()
 	}
@@ -1792,7 +1803,7 @@ func (e *Executor) handleIPService(parts []string, user *auth.PublicUser) string
 	case "set":
 		pos, params := parseArgs(parts[1:])
 		if len(pos) == 0 {
-			return ColorRed + "Usage: /ip service set <name> [port=<port>] [disabled=yes|no]\n" + ColorReset
+			return ColorRed + "Usage: /ip service set <name> [port=<port>] [disabled=yes|no] [certificate=<cert_name>]\n" + ColorReset
 		}
 		name := pos[0]
 		svc, ok := e.servicesMgr.GetService(name)
@@ -1801,6 +1812,7 @@ func (e *Executor) handleIPService(parts []string, user *auth.PublicUser) string
 		}
 		port := svc.Port
 		disabled := svc.Disabled
+		certName := svc.Certificate
 		if pStr, ok := params["port"]; ok {
 			if pVal, err := strconv.Atoi(pStr); err == nil && pVal > 0 && pVal < 65536 {
 				port = pVal
@@ -1809,10 +1821,13 @@ func (e *Executor) handleIPService(parts []string, user *auth.PublicUser) string
 		if dStr, ok := params["disabled"]; ok {
 			disabled = (strings.ToLower(dStr) == "yes" || strings.ToLower(dStr) == "true")
 		}
-		if err := e.servicesMgr.SetService(name, port, disabled); err != nil {
+		if cStr, ok := params["certificate"]; ok {
+			certName = cStr
+		}
+		if err := e.servicesMgr.SetService(name, port, disabled, certName); err != nil {
 			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
 		}
-		return ColorGreen + fmt.Sprintf("Service %s updated (port=%d, disabled=%t).\n", name, port, disabled) + ColorReset
+		return ColorGreen + fmt.Sprintf("Service %s updated (port=%d, disabled=%t, certificate=%q).\n", name, port, disabled, certName) + ColorReset
 
 	default:
 		return ColorRed + "Usage: /ip service [print|enable|disable|set]\n" + ColorReset
@@ -2300,6 +2315,169 @@ func (e *Executor) showHelp() string {
 	b.WriteString("    /system reboot               - Safe system restart\n")
 	b.WriteString("  quit / exit                    - Disconnect session\n")
 	return b.String()
+}
+
+// ==================== CERTIFICATES (/certificate) ====================
+
+func (e *Executor) handleCertificate(parts []string, user *auth.PublicUser) string {
+	if e.certMgr == nil {
+		return ColorRed + "Certificates manager not available.\n" + ColorReset
+	}
+
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
+		list := e.certMgr.ListCertificates()
+		tbl := NewTable("#", "NAME", "COMMON-NAME", "TYPE", "ISSUER", "EXPIRES", "SANS")
+		for idx, c := range list {
+			tStr := ColorGreen + c.Type + ColorReset
+			if c.IsCA {
+				tStr = ColorCyan + "ca" + ColorReset
+			}
+			expStr := c.ValidTo.Format("Jan/02/2006")
+			if time.Now().After(c.ValidTo) {
+				expStr = ColorRed + expStr + " (EXPIRED)" + ColorReset
+			}
+			sansStr := strings.Join(c.SANs, ",")
+			if sansStr == "" {
+				sansStr = "-"
+			}
+			tbl.AddRow(fmt.Sprintf("%d", idx), c.Name, c.CommonName, tStr, c.Issuer, expStr, sansStr)
+		}
+		return tbl.String()
+	}
+
+	if user.Role != auth.RoleFull {
+		return ColorRed + "Permission denied: admin role required to manage certificates\n" + ColorReset
+	}
+
+	sub := strings.ToLower(parts[0])
+	switch sub {
+	case "add-ca":
+		_, params := parseArgs(parts[1:])
+		name := params["name"]
+		cn := params["common-name"]
+		if name == "" || cn == "" {
+			return ColorRed + "Usage: /certificate add-ca name=<name> common-name=<cn> [days=<days>] [key-type=RSA-2048|RSA-4096|ECDSA-P256]\n" + ColorReset
+		}
+		days := 3650
+		if dStr, ok := params["days"]; ok {
+			if dVal, err := strconv.Atoi(dStr); err == nil && dVal > 0 {
+				days = dVal
+			}
+		}
+		keyType := params["key-type"]
+		if keyType == "" {
+			keyType = "RSA-2048"
+		}
+		info, err := e.certMgr.CreateCA(certs.CreateCARequest{
+			Name:       name,
+			CommonName: cn,
+			Days:       days,
+			KeyType:    keyType,
+			Comment:    params["comment"],
+		})
+		if err != nil {
+			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Certificate Authority %q created successfully.\n", info.Name) + ColorReset
+
+	case "add":
+		_, params := parseArgs(parts[1:])
+		name := params["name"]
+		cn := params["common-name"]
+		if name == "" || cn == "" {
+			return ColorRed + "Usage: /certificate add name=<name> common-name=<cn> [ca=<ca_name>] [sans=<san1,san2>] [days=<days>] [key-type=...]\n" + ColorReset
+		}
+		days := 365
+		if dStr, ok := params["days"]; ok {
+			if dVal, err := strconv.Atoi(dStr); err == nil && dVal > 0 {
+				days = dVal
+			}
+		}
+		var sans []string
+		if sStr, ok := params["sans"]; ok {
+			for _, s := range strings.Split(sStr, ",") {
+				if s = strings.TrimSpace(s); s != "" {
+					sans = append(sans, s)
+				}
+			}
+		}
+		keyType := params["key-type"]
+		if keyType == "" {
+			keyType = "RSA-2048"
+		}
+		info, err := e.certMgr.CreateCertificate(certs.CreateCertRequest{
+			Name:       name,
+			CommonName: cn,
+			CAName:     params["ca"],
+			SANs:       sans,
+			Days:       days,
+			KeyType:    keyType,
+			IsServer:   true,
+			Comment:    params["comment"],
+		})
+		if err != nil {
+			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Certificate %q created successfully (Issuer: %s).\n", info.Name, info.Issuer) + ColorReset
+
+	case "issue-letsencrypt":
+		_, params := parseArgs(parts[1:])
+		domain := params["domain"]
+		email := params["email"]
+		if domain == "" || email == "" {
+			return ColorRed + "Usage: /certificate issue-letsencrypt domain=<domain> email=<email> [name=<name>] [staging=yes|no]\n" + ColorReset
+		}
+		name := params["name"]
+		if name == "" {
+			name = domain
+		}
+		staging := strings.ToLower(params["staging"]) == "yes" || strings.ToLower(params["staging"]) == "true"
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer cancel()
+		info, err := e.certMgr.IssueLetsEncrypt(ctx, certs.LetsEncryptRequest{
+			Name:    name,
+			Domain:  domain,
+			Email:   email,
+			Staging: staging,
+			Comment: params["comment"],
+		})
+		if err != nil {
+			return ColorRed + "Let's Encrypt Error: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Let's Encrypt certificate %q issued successfully!\n", info.Name) + ColorReset
+
+	case "export":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /certificate export <name>\n" + ColorReset
+		}
+		certPEM, keyPEM, err := e.certMgr.ExportPEM(pos[0])
+		if err != nil {
+			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
+		}
+		return fmt.Sprintf("----- CERTIFICATE -----\n%s\n----- PRIVATE KEY -----\n%s\n", certPEM, keyPEM)
+
+	case "remove", "rem", "delete":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /certificate remove <name>\n" + ColorReset
+		}
+		name := pos[0]
+		if e.servicesMgr != nil {
+			if sslSvc, ok := e.servicesMgr.GetService("www-ssl"); ok {
+				if strings.EqualFold(sslSvc.Certificate, name) && !sslSvc.Disabled {
+					return ColorRed + "Cannot remove certificate: actively used by enabled www-ssl service\n" + ColorReset
+				}
+			}
+		}
+		if err := e.certMgr.DeleteCertificate(name); err != nil {
+			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Certificate %s removed.\n", name) + ColorReset
+
+	default:
+		return ColorRed + "Usage: /certificate [print|add-ca|add|issue-letsencrypt|export|remove]\n" + ColorReset
+	}
 }
 
 func formatUptime(seconds int64) string {

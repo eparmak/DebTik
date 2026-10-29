@@ -345,12 +345,12 @@ func colorizeCandidate(s string) string {
 	switch s {
 	case "print", "add", "remove", "enable", "disable", "set", "reboot", "flush", "renew", "release", "connect", "disconnect":
 		return ColorGreen + s + ColorReset
-	case "interface", "ip", "routing", "tool", "log", "user", "system",
+	case "interface", "ip", "routing", "tool", "log", "user", "system", "certificate", "certificates",
 		"vlan", "bridge", "wireguard", "eoip", "vrrp", "pppoe-client",
 		"address", "route", "dhcp-client", "dhcp-server", "dns", "firewall", "service",
 		"filter", "nat", "mangle", "address-list", "bgp", "ospf", "port", "peers", "lease", "network", "cache", "static", "rule", "table", "instance", "area", "neighbor", "resource", "identity":
 		return ColorCyan + s + ColorReset
-	case "www", "ssh", "telnet", "web":
+	case "www", "www-ssl", "ssh", "telnet", "web", "web-ssl":
 		return ColorMagenta + s + ColorReset
 	default:
 		return ColorWhite + s + ColorReset
@@ -413,7 +413,32 @@ func (c *Completer) buildCommandTree() *Node {
 			}
 			return names
 		}
-		return []string{"www", "telnet", "ssh"}
+		return []string{"www", "www-ssl", "telnet", "ssh"}
+	}
+
+	// Helper for certificates
+	dynCertificates := func() []string {
+		if c.executor != nil && c.executor.certMgr != nil {
+			var names []string
+			for _, cert := range c.executor.certMgr.ListCertificates() {
+				names = append(names, cert.Name)
+			}
+			return names
+		}
+		return nil
+	}
+
+	dynCAs := func() []string {
+		if c.executor != nil && c.executor.certMgr != nil {
+			var names []string
+			for _, cert := range c.executor.certMgr.ListCertificates() {
+				if cert.IsCA {
+					names = append(names, cert.Name)
+				}
+			}
+			return names
+		}
+		return nil
 	}
 
 	// Common standard actions
@@ -675,6 +700,7 @@ func (c *Completer) buildCommandTree() *Node {
 	serviceSet := serviceNode.AddChild(&Node{Name: "set", Dynamic: dynServices})
 	serviceSet.AddChild(&Node{Name: "port="})
 	serviceSet.AddChild(&Node{Name: "disabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	serviceSet.AddChild(&Node{Name: "certificate=", Dynamic: dynCertificates})
 
 	// 3. /routing
 	routingNode := root.AddChild(&Node{Name: "routing"})
@@ -796,7 +822,33 @@ func (c *Completer) buildCommandTree() *Node {
 
 	sysNode.AddChild(&Node{Name: "reboot"})
 
-	// 8. Direct root utility commands
+	// 8. /certificate
+	certNode := root.AddChild(&Node{Name: "certificate", Aliases: []string{"certificates", "cert"}})
+	addPrint(certNode)
+	certNode.AddChild(&Node{Name: "remove", Aliases: []string{"rem", "delete"}, Dynamic: dynCertificates})
+	certNode.AddChild(&Node{Name: "export", Dynamic: dynCertificates})
+
+	certAddCA := certNode.AddChild(&Node{Name: "add-ca"})
+	certAddCA.AddChild(&Node{Name: "name="})
+	certAddCA.AddChild(&Node{Name: "common-name="})
+	certAddCA.AddChild(&Node{Name: "days="})
+	certAddCA.AddChild(&Node{Name: "key-type=", Dynamic: func() []string { return []string{"RSA-2048", "RSA-4096", "ECDSA-P256"} }})
+
+	certAdd := certNode.AddChild(&Node{Name: "add"})
+	certAdd.AddChild(&Node{Name: "name="})
+	certAdd.AddChild(&Node{Name: "common-name="})
+	certAdd.AddChild(&Node{Name: "ca=", Dynamic: dynCAs})
+	certAdd.AddChild(&Node{Name: "sans="})
+	certAdd.AddChild(&Node{Name: "days="})
+	certAdd.AddChild(&Node{Name: "key-type=", Dynamic: func() []string { return []string{"RSA-2048", "RSA-4096", "ECDSA-P256"} }})
+
+	certLE := certNode.AddChild(&Node{Name: "issue-letsencrypt"})
+	certLE.AddChild(&Node{Name: "domain="})
+	certLE.AddChild(&Node{Name: "email="})
+	certLE.AddChild(&Node{Name: "name="})
+	certLE.AddChild(&Node{Name: "staging=", Dynamic: func() []string { return []string{"yes", "no"} }})
+
+	// 9. Direct root utility commands
 	root.AddChild(&Node{Name: "clear"})
 	root.AddChild(&Node{Name: "help", Aliases: []string{"?"}})
 	root.AddChild(&Node{Name: "quit"})

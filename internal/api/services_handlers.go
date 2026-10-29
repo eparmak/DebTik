@@ -24,16 +24,17 @@ func (s *Server) handleUpdateService(w http.ResponseWriter, r *http.Request) {
 	}
 	name := r.PathValue("name")
 	var req struct {
-		Port     int    `json:"port"`
-		Disabled bool   `json:"disabled"`
-		Comment  string `json:"comment"`
+		Port        int    `json:"port"`
+		Disabled    bool   `json:"disabled"`
+		Certificate string `json:"certificate"`
+		Comment     string `json:"comment"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
-	if err := s.servicesMgr.SetService(name, req.Port, req.Disabled); err != nil {
+	if err := s.servicesMgr.SetService(name, req.Port, req.Disabled, req.Certificate); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}

@@ -446,6 +446,17 @@
           <span id="badge-users-count" class="text-[10px] bg-rose-950 text-rose-300 border border-rose-800/40 px-1.5 py-0.2 rounded-full font-mono">1</span>
         </a>
 
+        <a href="#certificates" onclick="navigate('certificates')" id="nav-certificates"
+           class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
+          <div class="flex items-center space-x-2.5">
+            <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+            </svg>
+            <span>Certificates & SSL</span>
+          </div>
+          <span id="badge-certs-count" class="text-[10px] bg-amber-950 text-amber-300 border border-amber-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
+        </a>
+
         <a href="#services" onclick="navigate('services')" id="nav-services"
            class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
           <div class="flex items-center space-x-2.5">
@@ -4573,6 +4584,84 @@
               <div id="users-empty-state" class="hidden p-8 text-center text-slate-500 text-xs">
                 No users match the search criteria.
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= SECTION: CERTIFICATES (/certificate) ================= -->
+        <section id="section-certificates" class="hidden space-y-6">
+          <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h3 class="text-base font-bold text-white flex items-center gap-2">
+                <svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" /></svg>
+                <span>Certificates & SSL/TLS (/certificate)</span>
+              </h3>
+              <p class="text-xs text-slate-400 mt-1">Manage Root Certificate Authorities (CA), issue Server/Client certificates, and request automated Let's Encrypt certificates.</p>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <button onclick="openCreateCAModal()" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white flex items-center gap-1.5 transition shadow">
+                <span>+ Create CA</span>
+              </button>
+              <button onclick="openCreateCertModal()" class="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-semibold text-white flex items-center gap-1.5 transition shadow">
+                <span>+ Issue Cert</span>
+              </button>
+              <button onclick="openLetsEncryptModal()" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white flex items-center gap-1.5 transition shadow">
+                <span>🔒 Let's Encrypt</span>
+              </button>
+              <button onclick="openImportCertModal()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 transition">
+                <span>📥 Import</span>
+              </button>
+              <button onclick="loadCertificates(true)" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-400 hover:text-white transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Cards Summary -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-4 flex items-center justify-between">
+              <div>
+                <span class="text-[11px] font-mono uppercase text-slate-400">Total Certificates</span>
+                <div class="text-xl font-bold font-mono text-white mt-1" id="kpi-certs-total">0</div>
+              </div>
+              <div class="w-9 h-9 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 font-bold">📜</div>
+            </div>
+            <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-4 flex items-center justify-between">
+              <div>
+                <span class="text-[11px] font-mono uppercase text-slate-400">Certificate Authorities</span>
+                <div class="text-xl font-bold font-mono text-cyan-400 mt-1" id="kpi-certs-ca">0</div>
+              </div>
+              <div class="w-9 h-9 rounded-lg bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 font-bold">🏛</div>
+            </div>
+            <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-4 flex items-center justify-between">
+              <div>
+                <span class="text-[11px] font-mono uppercase text-slate-400">HTTPS Web SSL (www-ssl)</span>
+                <div class="text-xs font-mono font-bold mt-1" id="kpi-https-status">
+                  <span class="text-rose-400">Disabled (Port 443)</span>
+                </div>
+              </div>
+              <a href="#services" onclick="navigate('services')" title="Configure in Services" class="text-xs text-slate-400 hover:text-cyan-400 underline">Configure</a>
+            </div>
+          </div>
+
+          <!-- Certificates Table -->
+          <div class="bg-slate-900/80 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-950/60 text-slate-400 uppercase font-mono text-[10px] tracking-wider border-b border-slate-800">
+                  <tr>
+                    <th class="py-3 px-4">Type</th>
+                    <th class="py-3 px-4">Name / Common Name</th>
+                    <th class="py-3 px-4">Issuer</th>
+                    <th class="py-3 px-4">SANs</th>
+                    <th class="py-3 px-4">Valid Until</th>
+                    <th class="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="certs-table-body" class="divide-y divide-slate-800 font-mono">
+                  <!-- Rendered dynamically -->
+                </tbody>
+              </table>
             </div>
           </div>
         </section>
@@ -11683,18 +11772,242 @@
           <input type="number" id="modal-service-port" min="1" max="65535" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
           <p id="modal-service-port-hint" class="text-[10px] text-slate-500 mt-1"></p>
         </div>
+        <div id="modal-service-cert-group" class="hidden">
+          <label class="block text-xs font-semibold text-slate-300 mb-1">SSL/TLS Certificate *</label>
+          <select id="modal-service-cert-select" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+            <option value="">-- No Certificate Selected --</option>
+          </select>
+          <p class="text-[10px] text-slate-500 mt-1">Select an issued or imported certificate from the Certificates section.</p>
+        </div>
         <div id="modal-service-warning" class="hidden p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs">
           ⚠️ <strong>Προσοχή:</strong> Η αλλαγή της πόρτας του Web UI θα αλλάξει τη διεύθυνση URL με την οποία συνδέεσαι.
         </div>
         <div class="pt-2 flex items-center justify-end space-x-2">
           <button type="button" onclick="closeEditServiceModal()" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 transition">Cancel</button>
-          <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white shadow transition">Save Port</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white shadow transition">Save Settings</button>
         </div>
       </form>
     </div>
   </div>
 
+  <!-- ================= MODAL: CREATE CA ================= -->
+  <div id="modal-create-ca" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/50">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <span class="text-blue-400">🏛</span>
+          <span>Create Certificate Authority (CA)</span>
+        </h3>
+        <button type="button" onclick="closeCreateCAModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form id="form-create-ca" onsubmit="submitCreateCA(event)" class="p-5 space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">CA Identifier / Name *</label>
+          <input type="text" id="ca-name" placeholder="e.g. root-ca or debtik-ca" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-blue-500">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Common Name (CN) *</label>
+          <input type="text" id="ca-cn" placeholder="e.g. DebTik Root Certificate Authority" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-blue-500">
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Organization</label>
+            <input type="text" id="ca-org" value="DebTik RouterOS Appliance" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-blue-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Country</label>
+            <input type="text" id="ca-country" value="GR" maxlength="2" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-blue-500">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Validity (Days)</label>
+            <input type="number" id="ca-days" value="3650" min="30" max="36500" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-blue-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Key Algorithm</label>
+            <select id="ca-key-type" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-blue-500">
+              <option value="RSA-2048">RSA 2048-bit (Standard)</option>
+              <option value="RSA-4096">RSA 4096-bit (High Security)</option>
+              <option value="ECDSA-P256">ECDSA P-256 (Fast/Modern)</option>
+            </select>
+          </div>
+        </div>
+        <div class="pt-2 flex items-center justify-end space-x-2">
+          <button type="button" onclick="closeCreateCAModal()" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 transition">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white shadow transition">Generate CA</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: ISSUE CERTIFICATE ================= -->
+  <div id="modal-create-cert" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/50">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <span class="text-cyan-400">📜</span>
+          <span>Issue TLS Certificate</span>
+        </h3>
+        <button type="button" onclick="closeCreateCertModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form id="form-create-cert" onsubmit="submitCreateCert(event)" class="p-5 space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Certificate Identifier / Name *</label>
+          <input type="text" id="cert-name" placeholder="e.g. web-cert or router-lan" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Common Name (CN) * (Hostname, Domain, or IP)</label>
+          <input type="text" id="cert-cn" placeholder="e.g. router.lan or 192.168.1.1" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Sign with Certificate Authority (CA)</label>
+          <select id="cert-ca-select" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+            <option value="">[ Self-Signed Certificate ]</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Subject Alternative Names (SANs) - comma separated</label>
+          <input type="text" id="cert-sans" placeholder="e.g. 192.168.1.1, router.local, router.lan, 127.0.0.1" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+          <p class="text-[10px] text-slate-500 mt-1">Browser validation requires matching SANs for all IPs or domains used to access the router.</p>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Validity (Days)</label>
+            <input type="number" id="cert-days" value="730" min="1" max="7300" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Key Algorithm</label>
+            <select id="cert-key-type" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+              <option value="RSA-2048">RSA 2048-bit (Standard)</option>
+              <option value="RSA-4096">RSA 4096-bit (High Security)</option>
+              <option value="ECDSA-P256">ECDSA P-256 (Fast/Modern)</option>
+            </select>
+          </div>
+        </div>
+        <div class="pt-2 flex items-center justify-end space-x-2">
+          <button type="button" onclick="closeCreateCertModal()" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 transition">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-semibold text-white shadow transition">Issue Certificate</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: LET'S ENCRYPT ================= -->
+  <div id="modal-letsencrypt" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/50">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <span class="text-emerald-400">🔒</span>
+          <span>Let's Encrypt Automated Certificate</span>
+        </h3>
+        <button type="button" onclick="closeLetsEncryptModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form id="form-letsencrypt" onsubmit="submitLetsEncrypt(event)" class="p-5 space-y-4">
+        <div class="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-emerald-300 text-xs space-y-1">
+          <div class="font-bold">Automated HTTP-01 Validation</div>
+          <div class="text-[11px] text-emerald-300/80">To issue a trusted Let's Encrypt certificate, your domain name must publicly point to this router on port 80. The router will automatically answer the ACME challenge.</div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Domain Name (FQDN) *</label>
+          <input type="text" id="le-domain" placeholder="e.g. router.mydomain.com" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Contact Email *</label>
+          <input type="email" id="le-email" placeholder="e.g. admin@mydomain.com" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Certificate Name / Alias</label>
+          <input type="text" id="le-name" placeholder="Leave blank to use domain name" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500">
+        </div>
+        <div class="flex items-center gap-2 pt-1">
+          <input type="checkbox" id="le-staging" class="rounded bg-slate-950 border-slate-800 text-emerald-500">
+          <label for="le-staging" class="text-xs text-slate-300 cursor-pointer">Use Let's Encrypt Staging API (for testing without rate limits)</label>
+        </div>
+        <div class="pt-2 flex items-center justify-end space-x-2">
+          <button type="button" onclick="closeLetsEncryptModal()" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 transition">Cancel</button>
+          <button type="submit" id="btn-submit-letsencrypt" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white shadow transition flex items-center gap-2">
+            <span>Request Certificate</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: IMPORT CERTIFICATE ================= -->
+  <div id="modal-import-cert" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/50">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <span class="text-slate-400">📥</span>
+          <span>Import PEM Certificate & Private Key</span>
+        </h3>
+        <button type="button" onclick="closeImportCertModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form id="form-import-cert" onsubmit="submitImportCert(event)" class="p-5 space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Certificate Identifier / Name *</label>
+          <input type="text" id="import-cert-name" placeholder="e.g. wildcard-cert" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Certificate (PEM Format) *</label>
+          <textarea id="import-cert-pem" rows="5" placeholder="-----BEGIN CERTIFICATE-----&#10;...&#10;-----END CERTIFICATE-----" required class="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white font-mono focus:outline-none focus:border-cyan-500"></textarea>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Private Key (PEM Format) *</label>
+          <textarea id="import-key-pem" rows="5" placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----" required class="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white font-mono focus:outline-none focus:border-cyan-500"></textarea>
+        </div>
+        <div class="pt-2 flex items-center justify-end space-x-2">
+          <button type="button" onclick="closeImportCertModal()" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 transition">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-semibold text-white shadow transition">Import Certificate</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: VIEW / EXPORT CERTIFICATE ================= -->
+  <div id="modal-view-cert" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/50">
+        <h3 id="view-cert-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <span>Certificate Details</span>
+        </h3>
+        <button type="button" onclick="closeViewCertModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <div class="p-5 space-y-4">
+        <div class="grid grid-cols-2 gap-3 text-xs font-mono bg-slate-950/60 p-3 rounded-xl border border-slate-800/80">
+          <div><span class="text-slate-500">Common Name:</span> <span id="view-cert-cn" class="text-white font-bold">-</span></div>
+          <div><span class="text-slate-500">Issuer:</span> <span id="view-cert-issuer" class="text-cyan-400">-</span></div>
+          <div><span class="text-slate-500">Type / Key:</span> <span id="view-cert-type" class="text-emerald-400">-</span></div>
+          <div><span class="text-slate-500">Valid Until:</span> <span id="view-cert-validto" class="text-white">-</span></div>
+          <div class="col-span-2 truncate"><span class="text-slate-500">SANs:</span> <span id="view-cert-sans" class="text-slate-300">-</span></div>
+          <div class="col-span-2 truncate"><span class="text-slate-500">SHA256 Fingerprint:</span> <span id="view-cert-fp" class="text-amber-400 text-[10px]">-</span></div>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-semibold text-slate-300">Certificate (PEM)</span>
+            <button onclick="copyCertPEM()" class="text-[11px] text-cyan-400 hover:text-cyan-300 font-mono">Copy Cert</button>
+          </div>
+          <textarea id="view-cert-pem-text" readonly rows="6" class="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-[11px] text-slate-300 font-mono"></textarea>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-semibold text-slate-300">Private Key (PEM)</span>
+            <button onclick="copyKeyPEM()" class="text-[11px] text-cyan-400 hover:text-cyan-300 font-mono">Copy Key</button>
+          </div>
+          <textarea id="view-key-pem-text" readonly rows="4" class="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-[11px] text-slate-300 font-mono"></textarea>
+        </div>
+
+        <div class="flex justify-end pt-2">
+          <button type="button" onclick="closeViewCertModal()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 transition">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <datalist id="fw-addrlist-datalist"></datalist>
-  <script src="app.js?v=16.0"></script>
+  <script src="app.js?v=17.0"></script>
 </body>
 </html>

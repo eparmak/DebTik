@@ -18,13 +18,15 @@ const (
 	ServiceTelnet = "telnet"
 	ServiceSSH    = "ssh"
 	ServiceWWW    = "www"
+	ServiceWWWSSL = "www-ssl"
 )
 
 type Service struct {
-	Name     string `json:"name"`               // "telnet", "ssh", "www"
-	Port     int    `json:"port"`               // Port number
-	Disabled bool   `json:"disabled"`           // Active status
-	Comment  string `json:"comment,omitempty"`  // Description
+	Name        string `json:"name"`                  // "telnet", "ssh", "www", "www-ssl"
+	Port        int    `json:"port"`                  // Port number
+	Disabled    bool   `json:"disabled"`              // Active status
+	Certificate string `json:"certificate,omitempty"` // TLS certificate name for www-ssl
+	Comment     string `json:"comment,omitempty"`     // Description
 }
 
 type ServiceHook func(serviceName string, port int, disabled bool) error
@@ -59,6 +61,13 @@ func (m *Manager) initDefaults() {
 		Port:     80,
 		Disabled: false,
 		Comment:  "HTTP Web Management & REST API",
+	}
+	m.services[ServiceWWWSSL] = Service{
+		Name:        ServiceWWWSSL,
+		Port:        443,
+		Disabled:    true,
+		Certificate: "",
+		Comment:     "HTTPS Secure Web Management & REST API",
 	}
 	m.services[ServiceTelnet] = Service{
 		Name:     ServiceTelnet,
@@ -95,10 +104,13 @@ func (m *Manager) load() error {
 	}
 
 	for _, s := range list {
-		name := strings.ToLower(s.Name)
+		name := normalizeServiceName(s.Name)
 		if cur, ok := m.services[name]; ok {
 			cur.Port = s.Port
 			cur.Disabled = s.Disabled
+			if s.Certificate != "" {
+				cur.Certificate = s.Certificate
+			}
 			if s.Comment != "" {
 				cur.Comment = s.Comment
 			}
@@ -117,15 +129,15 @@ func (m *Manager) saveLocked() error {
 	}
 
 	list := make([]Service, 0, len(m.services))
-	// Keep ordered: www, telnet, ssh
-	order := []string{ServiceWWW, ServiceTelnet, ServiceSSH}
+	// Keep ordered: www, www-ssl, telnet, ssh
+	order := []string{ServiceWWW, ServiceWWWSSL, ServiceTelnet, ServiceSSH}
 	for _, name := range order {
 		if s, ok := m.services[name]; ok {
 			list = append(list, s)
 		}
 	}
 	for name, s := range m.services {
-		if name != ServiceWWW && name != ServiceTelnet && name != ServiceSSH {
+		if name != ServiceWWW && name != ServiceWWWSSL && name != ServiceTelnet && name != ServiceSSH {
 			list = append(list, s)
 		}
 	}
@@ -147,7 +159,7 @@ func (m *Manager) ListServices() []Service {
 	defer m.mu.RUnlock()
 
 	var list []Service
-	order := []string{ServiceWWW, ServiceTelnet, ServiceSSH}
+	order := []string{ServiceWWW, ServiceWWWSSL, ServiceTelnet, ServiceSSH}
 	for _, name := range order {
 		if s, ok := m.services[name]; ok {
 			list = append(list, s)
@@ -160,6 +172,9 @@ func normalizeServiceName(name string) string {
 	k := strings.ToLower(strings.TrimSpace(name))
 	if k == "web" {
 		return ServiceWWW
+	}
+	if k == "https" || k == "ssl" || k == "web-ssl" || k == "www-ssl" {
+		return ServiceWWWSSL
 	}
 	return k
 }
@@ -201,7 +216,7 @@ func (m *Manager) SetServiceState(name string, disabled bool) error {
 	return nil
 }
 
-func (m *Manager) SetService(name string, port int, disabled bool) error {
+func (m *Manager) SetService(name string, port int, disabled bool, certificate ...string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -215,13 +230,44 @@ func (m *Manager) SetService(name string, port int, disabled bool) error {
 		svc.Port = port
 	}
 	svc.Disabled = disabled
+	if len(certificate) > 0 {
+		svc.Certificate = certificate[0]
+	}
 	m.services[key] = svc
 
 	if err := m.saveLocked(); err != nil {
 		return err
 	}
 
-	logging.Log("system,info", "Service %s updated: port=%d, disabled=%t", key, svc.Port, svc.Disabled)
+	logging.Log("system,info", "Service %s updated: port=%d, disabled=%t, certificate=%s", key, svc.Port, svc.Disabled, svc.Certificate)
+
+	if hook, exists := m.hooks[key]; exists {
+		go func() {
+			_ = hook(key, svc.Port, svc.Disabled)
+		}()
+	}
+
+	return nil
+}
+
+func (m *Manager) SetServiceCertificate(name string, certName string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	key := normalizeServiceName(name)
+	svc, ok := m.services[key]
+	if !ok {
+		return fmt.Errorf("service %q not found", name)
+	}
+
+	svc.Certificate = certName
+	m.services[key] = svc
+
+	if err := m.saveLocked(); err != nil {
+		return err
+	}
+
+	logging.Log("system,info", "Service %s certificate set to %q", key, certName)
 
 	if hook, exists := m.hooks[key]; exists {
 		go func() {

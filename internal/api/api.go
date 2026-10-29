@@ -11,6 +11,7 @@ import (
 	"proxmox-router/internal/auth"
 	"proxmox-router/internal/bridge"
 	"proxmox-router/internal/bwtest"
+	"proxmox-router/internal/certs"
 	"proxmox-router/internal/dhcp"
 	"proxmox-router/internal/dns"
 	"proxmox-router/internal/dynamicrouting"
@@ -41,11 +42,12 @@ type Server struct {
 	dnsMgr        *dns.Manager
 	authMgr       *auth.Manager
 	servicesMgr   *services.Manager
+	certMgr       *certs.CertManager
 	mux           *http.ServeMux
 	fsHandler     http.Handler
 }
 
-func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, dhcpServerMgr *dhcp.ServerManager, vrrpMgr *vrrp.Manager, bwtestMgr *bwtest.Manager, dnsMgr *dns.Manager, authMgr *auth.Manager, servicesMgr *services.Manager, fsHandler http.Handler) *Server {
+func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, dhcpServerMgr *dhcp.ServerManager, vrrpMgr *vrrp.Manager, bwtestMgr *bwtest.Manager, dnsMgr *dns.Manager, authMgr *auth.Manager, servicesMgr *services.Manager, certMgr *certs.CertManager, fsHandler http.Handler) *Server {
 	s := &Server{
 		netMgr:        netMgr,
 		persistMgr:    persistMgr,
@@ -63,6 +65,7 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 		dnsMgr:        dnsMgr,
 		authMgr:       authMgr,
 		servicesMgr:   servicesMgr,
+		certMgr:       certMgr,
 		mux:           http.NewServeMux(),
 		fsHandler:     fsHandler,
 	}
@@ -424,6 +427,19 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/system/services/{name}", s.handleUpdateService)
 	s.mux.HandleFunc("PUT /api/system/services/{name}", s.handleUpdateService)
 	s.mux.HandleFunc("POST /api/system/services/{name}/state", s.handleSetServiceState)
+
+	// Certificate Management (/certificate)
+	s.mux.HandleFunc("GET /api/certificates", s.handleListCertificates)
+	s.mux.HandleFunc("POST /api/certificates/ca", s.handleCreateCA)
+	s.mux.HandleFunc("POST /api/certificates/generate", s.handleCreateCertificate)
+	s.mux.HandleFunc("POST /api/certificates/import", s.handleImportCertificate)
+	s.mux.HandleFunc("POST /api/certificates/letsencrypt", s.handleIssueLetsEncrypt)
+	s.mux.HandleFunc("GET /api/certificates/{name}", s.handleGetCertificate)
+	s.mux.HandleFunc("GET /api/certificates/{name}/export", s.handleExportCertificate)
+	s.mux.HandleFunc("DELETE /api/certificates/{name}", s.handleDeleteCertificate)
+
+	// ACME HTTP-01 Challenge responder for Let's Encrypt
+	s.mux.HandleFunc("GET /.well-known/acme-challenge/{token}", s.handleACMEChallenge)
 
 	// Logging (/log)
 	s.mux.HandleFunc("GET /api/system/logs", s.handleListLogs)

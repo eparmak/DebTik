@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"flag"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"proxmox-router/internal/auth"
 	"proxmox-router/internal/bridge"
 	"proxmox-router/internal/bwtest"
+	"proxmox-router/internal/certs"
 	"proxmox-router/internal/cli"
 	"proxmox-router/internal/dhcp"
 	"proxmox-router/internal/dns"
@@ -58,6 +61,10 @@ func main() {
 	dnsMgr := dns.NewManager()
 	authMgr := auth.NewManager("")
 	servicesMgr := services.NewManager("")
+	certMgr, err := certs.NewCertManager("")
+	if err != nil {
+		log.Fatalf("Failed to initialize certificate manager: %v", err)
+	}
 	webHandler := web.Handler()
 
 	// Build Unified RouterOS CLI Executor
@@ -75,6 +82,7 @@ func main() {
 		vrrpMgr,
 		bwtestMgr,
 		servicesMgr,
+		certMgr,
 	)
 
 	// Determine Telnet & SSH addresses from services config or flags
@@ -155,8 +163,97 @@ func main() {
 		dnsMgr,
 		authMgr,
 		servicesMgr,
+		certMgr,
 		webHandler,
 	)
+
+	// HTTPS (www-ssl) Dynamic Server Listener
+	var (
+		httpsServer  *http.Server
+		httpsMu      sync.Mutex
+		httpsRunning bool
+	)
+
+	startOrRestartHTTPS := func(port int, disabled bool) {
+		httpsMu.Lock()
+		defer httpsMu.Unlock()
+
+		if httpsRunning && httpsServer != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = httpsServer.Shutdown(ctx)
+			cancel()
+			httpsRunning = false
+			httpsServer = nil
+		}
+
+		if disabled {
+			log.Printf("[HTTPS] Web SSL (www-ssl) listener stopped")
+			return
+		}
+
+		sslSvc, ok := servicesMgr.GetService("www-ssl")
+		if !ok || sslSvc.Certificate == "" {
+			log.Printf("[HTTPS] Cannot start www-ssl: no certificate configured (set certificate=<name>)")
+			return
+		}
+
+		tlsCert, err := certMgr.GetTLSCertificate(sslSvc.Certificate)
+		if err != nil {
+			log.Printf("[HTTPS] Cannot start www-ssl: failed loading certificate %q: %v", sslSvc.Certificate, err)
+			return
+		}
+
+		tlsConfig := &tls.Config{
+			Certificates: []tls.Certificate{tlsCert},
+			GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+				curSvc, ok := servicesMgr.GetService("www-ssl")
+				if ok && curSvc.Certificate != "" {
+					if c, err := certMgr.GetTLSCertificate(curSvc.Certificate); err == nil {
+						return &c, nil
+					}
+				}
+				return &tlsCert, nil
+			},
+		}
+
+		listenAddr := fmt.Sprintf(":%d", port)
+		newSrv := &http.Server{
+			Addr:         listenAddr,
+			Handler:      srv,
+			TLSConfig:    tlsConfig,
+			ReadTimeout:  60 * time.Second,
+			WriteTimeout: 60 * time.Second,
+			IdleTimeout:  120 * time.Second,
+		}
+		httpsServer = newSrv
+		httpsRunning = true
+
+		go func() {
+			log.Printf("[HTTPS] Web SSL (www-ssl) server listening on %s with certificate %q", listenAddr, sslSvc.Certificate)
+			if err := newSrv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
+				log.Printf("[HTTPS] Server error: %v", err)
+				httpsMu.Lock()
+				httpsRunning = false
+				httpsMu.Unlock()
+			}
+		}()
+	}
+
+	servicesMgr.RegisterHook("www-ssl", func(serviceName string, port int, disabled bool) error {
+		startOrRestartHTTPS(port, disabled)
+		return nil
+	})
+
+	if sslSvc, ok := servicesMgr.GetService("www-ssl"); ok && !sslSvc.Disabled {
+		startOrRestartHTTPS(sslSvc.Port, sslSvc.Disabled)
+	}
+	defer func() {
+		httpsMu.Lock()
+		if httpsRunning && httpsServer != nil {
+			_ = httpsServer.Close()
+		}
+		httpsMu.Unlock()
+	}()
 
 	httpServer := &http.Server{
 		Addr:         *addr,
