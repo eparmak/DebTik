@@ -20,8 +20,10 @@ import (
 	"proxmox-router/internal/dns"
 	"proxmox-router/internal/dynamicrouting"
 	"proxmox-router/internal/firewall"
+	"proxmox-router/internal/logging"
 	"proxmox-router/internal/network"
 	"proxmox-router/internal/routing"
+	"proxmox-router/internal/services"
 	"proxmox-router/internal/tools"
 	"proxmox-router/internal/vpn"
 	"proxmox-router/internal/vrrp"
@@ -33,6 +35,9 @@ func main() {
 	cliAddr := flag.String("cli-addr", ":8282", "CLI service address for Telnet and debtik-cli (e.g. :8282)")
 	metaPath := flag.String("meta", "/etc/proxmox-router/metadata.json", "Path to interface metadata storage file")
 	flag.Parse()
+
+	// Initialize Logging Ring Buffer
+	_ = logging.GetLogger()
 
 	// Initialize components
 	metaMgr := network.NewMetadataManager(*metaPath)
@@ -52,17 +57,108 @@ func main() {
 	defer bwtestMgr.Stop()
 	dnsMgr := dns.NewManager()
 	authMgr := auth.NewManager("")
+	servicesMgr := services.NewManager("")
 	webHandler := web.Handler()
 
-	cliServer := cli.NewServer(*cliAddr, authMgr, netMgr, routingMgr, fwMgr, dhcpMgr, dhcpServerMgr, dnsMgr)
-	go func() {
-		if err := cliServer.Start(); err != nil {
-			log.Printf("[CLI] Server listener error: %v", err)
-		}
-	}()
-	defer cliServer.Stop()
+	// Build Unified RouterOS CLI Executor
+	cliExecutor := cli.NewExecutor(
+		authMgr,
+		netMgr,
+		routingMgr,
+		dynRoutingMgr,
+		fwMgr,
+		dhcpMgr,
+		dhcpServerMgr,
+		dnsMgr,
+		bridgeMgr,
+		vpnMgr,
+		vrrpMgr,
+		bwtestMgr,
+		servicesMgr,
+	)
 
-	srv := api.NewServer(netMgr, persistMgr, metaMgr, vpnMgr, fwMgr, routingMgr, dynRoutingMgr, bridgeMgr, toolsMgr, dhcpMgr, dhcpServerMgr, vrrpMgr, bwtestMgr, dnsMgr, authMgr, webHandler)
+	// Determine Telnet & SSH addresses from services config or flags
+	telnetAddr := *cliAddr
+	if tSvc, ok := servicesMgr.GetService("telnet"); ok && tSvc.Port > 0 {
+		telnetAddr = fmt.Sprintf(":%d", tSvc.Port)
+	}
+
+	sshAddr := ":2222"
+	if sSvc, ok := servicesMgr.GetService("ssh"); ok && sSvc.Port > 0 {
+		sshAddr = fmt.Sprintf(":%d", sSvc.Port)
+	}
+
+	cliTelnetServer := cli.NewServer(telnetAddr, authMgr, cliExecutor)
+	cliSSHServer := cli.NewSSHServer(sshAddr, authMgr, cliExecutor)
+
+	// Register hooks for dynamic service start/stop
+	servicesMgr.RegisterHook("telnet", func(serviceName string, port int, disabled bool) error {
+		if disabled {
+			cliTelnetServer.Stop()
+		} else {
+			cliTelnetServer.SetAddr(fmt.Sprintf(":%d", port))
+			go func() {
+				if err := cliTelnetServer.Start(); err != nil {
+					log.Printf("[CLI-Telnet] Listener error: %v", err)
+				}
+			}()
+		}
+		return nil
+	})
+
+	servicesMgr.RegisterHook("ssh", func(serviceName string, port int, disabled bool) error {
+		if disabled {
+			cliSSHServer.Stop()
+		} else {
+			cliSSHServer.SetAddr(fmt.Sprintf(":%d", port))
+			go func() {
+				if err := cliSSHServer.Start(); err != nil {
+					log.Printf("[CLI-SSH] Listener error: %v", err)
+				}
+			}()
+		}
+		return nil
+	})
+
+	// Start enabled CLI servers
+	if tSvc, ok := servicesMgr.GetService("telnet"); !ok || !tSvc.Disabled {
+		go func() {
+			if err := cliTelnetServer.Start(); err != nil {
+				log.Printf("[CLI-Telnet] Server listener error: %v", err)
+			}
+		}()
+	}
+	defer cliTelnetServer.Stop()
+
+	if sSvc, ok := servicesMgr.GetService("ssh"); !ok || !sSvc.Disabled {
+		go func() {
+			if err := cliSSHServer.Start(); err != nil {
+				log.Printf("[CLI-SSH] Server listener error: %v", err)
+			}
+		}()
+	}
+	defer cliSSHServer.Stop()
+
+	// API & Web UI Server
+	srv := api.NewServer(
+		netMgr,
+		persistMgr,
+		metaMgr,
+		vpnMgr,
+		fwMgr,
+		routingMgr,
+		dynRoutingMgr,
+		bridgeMgr,
+		toolsMgr,
+		dhcpMgr,
+		dhcpServerMgr,
+		vrrpMgr,
+		bwtestMgr,
+		dnsMgr,
+		authMgr,
+		servicesMgr,
+		webHandler,
+	)
 
 	httpServer := &http.Server{
 		Addr:         *addr,
@@ -77,7 +173,8 @@ func main() {
 	fmt.Println("      ⚡ Proxmox RouterOS Appliance Controller ⚡        ")
 	fmt.Println("========================================================")
 	fmt.Printf(" Web UI & API        : http://0.0.0.0%s\n", *addr)
-	fmt.Printf(" CLI Service         : 0.0.0.0%s (debtik-cli / telnet)\n", *cliAddr)
+	fmt.Printf(" CLI Telnet Service  : 0.0.0.0%s (debtik-cli / telnet)\n", telnetAddr)
+	fmt.Printf(" CLI SSH Service     : 0.0.0.0%s (ssh admin@<router-ip> -p 2222)\n", sshAddr)
 	fmt.Printf(" Metadata Storage    : %s\n", *metaPath)
 	fmt.Printf(" Debian Config Path  : %s\n", network.DebianVlansCfgPath)
 
@@ -88,7 +185,7 @@ func main() {
 		}
 	}
 	fmt.Println("========================================================")
-	fmt.Println(" Web UI & API ready. Press Ctrl+C to terminate.")
+	fmt.Println(" DebTik Appliance ready. Press Ctrl+C to terminate.")
 
 	// Graceful shutdown handling
 	stopChan := make(chan os.Signal, 1)

@@ -17,6 +17,7 @@ import (
 	"proxmox-router/internal/firewall"
 	"proxmox-router/internal/network"
 	"proxmox-router/internal/routing"
+	"proxmox-router/internal/services"
 	"proxmox-router/internal/system"
 	"proxmox-router/internal/tools"
 	"proxmox-router/internal/vpn"
@@ -39,11 +40,12 @@ type Server struct {
 	bwtestMgr     *bwtest.Manager
 	dnsMgr        *dns.Manager
 	authMgr       *auth.Manager
+	servicesMgr   *services.Manager
 	mux           *http.ServeMux
 	fsHandler     http.Handler
 }
 
-func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, dhcpServerMgr *dhcp.ServerManager, vrrpMgr *vrrp.Manager, bwtestMgr *bwtest.Manager, dnsMgr *dns.Manager, authMgr *auth.Manager, fsHandler http.Handler) *Server {
+func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, dhcpServerMgr *dhcp.ServerManager, vrrpMgr *vrrp.Manager, bwtestMgr *bwtest.Manager, dnsMgr *dns.Manager, authMgr *auth.Manager, servicesMgr *services.Manager, fsHandler http.Handler) *Server {
 	s := &Server{
 		netMgr:        netMgr,
 		persistMgr:    persistMgr,
@@ -60,6 +62,7 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 		bwtestMgr:     bwtestMgr,
 		dnsMgr:        dnsMgr,
 		authMgr:       authMgr,
+		servicesMgr:   servicesMgr,
 		mux:           http.NewServeMux(),
 		fsHandler:     fsHandler,
 	}
@@ -416,6 +419,14 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/system/settings", s.handleGetSystemSettings)
 	s.mux.HandleFunc("POST /api/system/settings", s.handleSaveSystemSettings)
 
+	// Management Services (/ip service)
+	s.mux.HandleFunc("GET /api/system/services", s.handleListServices)
+	s.mux.HandleFunc("POST /api/system/services/{name}", s.handleUpdateService)
+	s.mux.HandleFunc("POST /api/system/services/{name}/state", s.handleSetServiceState)
+
+	// Logging (/log)
+	s.mux.HandleFunc("GET /api/system/logs", s.handleListLogs)
+
 	// Authentication & User Management
 	s.mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	s.mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
@@ -435,6 +446,16 @@ func (s *Server) registerRoutes() {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// If www service is disabled, reject HTTP requests with 503
+	if s.servicesMgr != nil {
+		if www, ok := s.servicesMgr.GetService("www"); ok && www.Disabled {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte("503 Service Unavailable: Web service is disabled via /ip service disable www\n"))
+			return
+		}
+	}
+
 	// Enable CORS for local development/testing
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS, PUT")

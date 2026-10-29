@@ -12,11 +12,6 @@ import (
 	"golang.org/x/crypto/ssh/terminal"
 
 	"proxmox-router/internal/auth"
-	"proxmox-router/internal/dhcp"
-	"proxmox-router/internal/dns"
-	"proxmox-router/internal/firewall"
-	"proxmox-router/internal/network"
-	"proxmox-router/internal/routing"
 	"proxmox-router/internal/system"
 )
 
@@ -27,38 +22,54 @@ type Server struct {
 	listener net.Listener
 	mu       sync.Mutex
 	stopChan chan struct{}
+	running  bool
 }
 
 func NewServer(
 	addr string,
 	authMgr *auth.Manager,
-	netMgr *network.Manager,
-	routingMgr *routing.RoutingManager,
-	fwMgr *firewall.FirewallManager,
-	dhcpMgr *dhcp.Manager,
-	dhcpServMgr *dhcp.ServerManager,
-	dnsMgr *dns.Manager,
+	executor *Executor,
 ) *Server {
 	if addr == "" {
 		addr = ":8282"
 	}
-	exec := NewExecutor(authMgr, netMgr, routingMgr, fwMgr, dhcpMgr, dhcpServMgr, dnsMgr)
 	return &Server{
 		addr:     addr,
 		authMgr:  authMgr,
-		executor: exec,
+		executor: executor,
 		stopChan: make(chan struct{}),
 	}
 }
 
+func (s *Server) SetAddr(addr string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.addr = addr
+}
+
+func (s *Server) IsRunning() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running
+}
+
 func (s *Server) Start() error {
+	s.mu.Lock()
+	if s.running {
+		s.mu.Unlock()
+		return nil
+	}
+	s.stopChan = make(chan struct{})
+
 	l, err := net.Listen("tcp", s.addr)
 	if err != nil {
+		s.mu.Unlock()
 		return fmt.Errorf("failed to bind CLI server on %s: %w", s.addr, err)
 	}
 
-	s.mu.Lock()
 	s.listener = l
+	s.running = true
+	stopCh := s.stopChan
 	s.mu.Unlock()
 
 	log.Printf("[CLI] RouterOS-compatible CLI server listening on %s (TCP/Telnet)", s.addr)
@@ -67,10 +78,9 @@ func (s *Server) Start() error {
 		conn, err := l.Accept()
 		if err != nil {
 			select {
-			case <-s.stopChan:
+			case <-stopCh:
 				return nil
 			default:
-				log.Printf("[CLI] Accept error: %v", err)
 				continue
 			}
 		}
@@ -83,10 +93,15 @@ func (s *Server) Stop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if !s.running {
+		return
+	}
+	s.running = false
 	close(s.stopChan)
 	if s.listener != nil {
 		_ = s.listener.Close()
 	}
+	log.Printf("[CLI] Telnet CLI server stopped")
 }
 
 func (s *Server) handleConn(rawConn net.Conn) {

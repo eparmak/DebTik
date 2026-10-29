@@ -53,6 +53,10 @@ func (t *TableWriter) AddRow(cols ...string) {
 	t.rows = append(t.rows, cols)
 }
 
+func (t *TableWriter) String() string {
+	return t.Render()
+}
+
 func (t *TableWriter) Render() string {
 	if len(t.headers) == 0 {
 		return ""
