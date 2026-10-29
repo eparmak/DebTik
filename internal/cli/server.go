@@ -166,6 +166,9 @@ func (s *Server) handleConn(rawConn net.Conn) {
 	prompt := fmt.Sprintf("[%s%s%s@%s%s%s] > ", ColorGreen+ColorBold, authenticatedUser.Username, ColorReset, ColorCyan+ColorBold, hostname, ColorReset)
 	term.SetPrompt(prompt)
 
+	completer := NewCompleter(term, s.executor)
+	term.AutoCompleteCallback = completer.Callback
+
 	for {
 		line, err := term.ReadLine()
 		if err != nil {

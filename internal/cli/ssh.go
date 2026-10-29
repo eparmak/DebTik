@@ -247,6 +247,9 @@ func (s *SSHServer) runInteractiveShell(term *terminal.Terminal, user *auth.Publ
 	prompt := fmt.Sprintf("[%s%s%s@%s%s%s] > ", ColorGreen+ColorBold, user.Username, ColorReset, ColorCyan+ColorBold, hostname, ColorReset)
 	term.SetPrompt(prompt)
 
+	completer := NewCompleter(term, s.executor)
+	term.AutoCompleteCallback = completer.Callback
+
 	for {
 		line, err := term.ReadLine()
 		if err != nil {
