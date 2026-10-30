@@ -28,12 +28,13 @@ PY
 restore() {
   state rolling_back
   systemctl stop proxmox-router.service || true
-  cleanup_veth
+  cleanup_veth || true
   for name in proxmox-router debtik-cli; do
     test -f "$base/previous/$name"
     cp -p "$base/previous/$name" "/usr/local/bin/$name.rollback"
     mv -f "/usr/local/bin/$name.rollback" "/usr/local/bin/$name"
   done
+  if [[ -f "$base/previous_commit" ]]; then cp -p "$base/previous_commit" "$base/installed_commit"; fi
   systemctl start proxmox-router.service
   systemctl is-active --quiet proxmox-router.service
   state rolled_back
@@ -52,9 +53,17 @@ work=$(mktemp -d "$base/work.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 trap 'state failed' ERR
 state fetching
-GIT_TERMINAL_PROMPT=0 git -c protocol.file.allow=never "${git_opts[@]}" clone --depth 1 --single-branch --branch "$branch" -- "$repo" "$work/source"
+GIT_TERMINAL_PROMPT=0 git -c protocol.file.allow=never "${git_opts[@]}" clone --single-branch --branch "$branch" -- "$repo" "$work/source"
 cd "$work/source"
 commit=$(git rev-parse HEAD)
+if [[ -f "$base/installed_commit" ]]; then
+  installed=$(cat "$base/installed_commit")
+  if [[ $installed =~ ^[a-f0-9]{40}$ ]] && ! git merge-base --is-ancestor "$installed" "$commit"; then
+    state failed
+    echo "Selected branch does not contain installed commit; refusing downgrade or unrelated history"
+    exit 1
+  fi
+fi
 state building
 go_cmd=$(command -v go || true)
 if [[ -x /opt/debtik/go/bin/go ]]; then go_cmd=/opt/debtik/go/bin/go; fi
@@ -63,6 +72,7 @@ CGO_ENABLED=0 "$go_cmd" build -trimpath -ldflags "-X proxmox-router/internal/api
 CGO_ENABLED=0 "$go_cmd" build -trimpath -o "$work/debtik-cli" ./cmd/debtik-cli
 install -d -m 0700 "$base/previous"
 for name in proxmox-router debtik-cli; do cp -p "/usr/local/bin/$name" "$base/previous/$name"; done
+if [[ -f "$base/installed_commit" ]]; then cp -p "$base/installed_commit" "$base/previous_commit"; fi
 printf '%s\n' "$commit" > "$base/candidate_commit"
 state installing
 rollback_on_error() { trap - ERR; restore || state failed; exit 1; }
@@ -76,4 +86,5 @@ done
 systemctl start proxmox-router.service
 sleep 3
 systemctl is-active --quiet proxmox-router.service
+printf '%s\n' "$commit" > "$base/installed_commit"
 state complete

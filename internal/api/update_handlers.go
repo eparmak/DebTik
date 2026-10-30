@@ -131,7 +131,7 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unexpected Git response", 502)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"installed_commit": BuildCommit, "available_commit": fields[0], "update_available": BuildCommit != fields[0]})
+	writeJSON(w, 200, map[string]any{"installed_commit": BuildCommit, "available_commit": fields[0], "update_available": !strings.HasPrefix(fields[0], BuildCommit)})
 }
 func (s *Server) handleUpdateAction(w http.ResponseWriter, r *http.Request) {
 	if !requireUpdateAdmin(w, r) {
