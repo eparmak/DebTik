@@ -457,6 +457,8 @@
           <span id="badge-services-status" class="w-2 h-2 rounded-full bg-emerald-500"></span>
         </a>
 
+        <a href="#updates" onclick="navigate('updates')" id="nav-updates" class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-slate-800/80 hover:text-white"><span>↻ Updates</span></a>
+
         <a href="#logs" onclick="navigate('logs')" id="nav-logs"
            class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
           <div class="flex items-center space-x-2.5">
@@ -514,6 +516,7 @@
             <img src="debtik-emblem.svg" alt="DebTik" class="w-7 h-7 sm:hidden" />
             <div>
               <h1 id="page-title" class="text-lg font-bold text-white tracking-tight">Dashboard Overview</h1>
+              <div id="telemetry-health" role="status" aria-live="polite" class="text-[10px] text-amber-400">Waiting for fresh data</div>
               <p id="page-subtitle" class="text-xs text-slate-400">DebTik - Debian Linux Router appliance management</p>
             </div>
           </div>
@@ -1959,10 +1962,10 @@
                 <span class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/30 tracking-wide uppercase">Encrypted Tunnel</span>
                 <h2 class="text-base font-bold text-white flex items-center gap-2">
                   <span>AeroTUN High-Speed VPN</span>
-                  <span class="px-2 py-0.5 text-[10px] rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-mono font-normal">ChaCha20-Poly1305 + LZ4</span>
+                  <span class="px-2 py-0.5 text-[10px] rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-mono font-normal">XChaCha20-Poly1305 + LZ4</span>
                 </h2>
               </div>
-              <p class="text-xs text-slate-400">Custom ultra-lightweight Layer 3 IP tunnel over UDP with dynamic adaptive LZ4 compression, sliding window anti-replay protection, and roaming NAT traversal.</p>
+              <p class="text-xs text-slate-400">IP tunnels over UDP. V3 adds pinned peer identities, forward secrecy and automatic key rotation. Compression is optional.</p>
             </div>
             <div class="flex items-center gap-2.5">
               <button onclick="loadAeroTUN(true)" class="text-xs font-semibold px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center gap-1.5" title="Refresh AeroTUN Status">
@@ -1981,7 +1984,7 @@
               <div>
                 <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Active Tunnels</div>
                 <div id="aerotun-stat-active" class="text-xl font-bold text-white font-mono mt-1">0 / 0</div>
-                <div class="text-[10px] text-slate-500 mt-0.5">Instances online</div>
+                <div class="text-[10px] text-slate-500 mt-0.5">Peers authenticated recently</div>
               </div>
               <div class="w-10 h-10 rounded-xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
@@ -2038,7 +2041,7 @@
               <table class="w-full text-left text-xs font-mono">
                 <thead class="text-slate-400 bg-slate-950/60 border-b border-slate-800 uppercase tracking-wider text-[10px] font-sans">
                   <tr>
-                    <th class="py-2.5 px-3 w-12 text-center" title="Flags: R=Running, X=Disabled">Flag</th>
+                    <th class="py-2.5 px-3 w-12 text-center" title="R=Authenticated peer seen within 65 seconds, X=Disabled">Flag</th>
                     <th class="py-2.5 px-3">Name</th>
                     <th class="py-2.5 px-3">Mode</th>
                     <th class="py-2.5 px-3">Port / Remote Endpoint</th>
@@ -2653,7 +2656,7 @@
               <div class="flex items-center gap-2 mb-1">
                 <span class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-purple-500/20 text-purple-300 border border-purple-500/30 tracking-wide uppercase">BGP Routing</span>
                 <h2 class="text-base font-bold text-white">BGP Dynamic Routing</h2>
-                <span id="bgp-live-status-pill" class="text-[10px] px-2 py-0.5 rounded font-mono bg-slate-800 text-slate-400 border border-slate-700">Checking...</span>
+                <span class="bgp-live-status-pill text-[10px] px-2 py-0.5 rounded font-mono bg-slate-800 text-slate-400 border border-slate-700">Checking...</span>
               </div>
               <p class="text-xs text-slate-400">High-Performance BIRD 2 BGP Engine: Multi-Instance / Multi-AS peering sessions, programmable route filters, prefix announcements, and BGP routing table (RIB).</p>
             </div>
@@ -2696,7 +2699,7 @@
               <div class="flex items-center gap-3">
                 <h3 class="text-sm font-bold text-white">Configured BGP Peers</h3>
                 <span id="bgp-peers-count-badge" class="text-xs font-mono text-slate-400">0 Peers</span>
-                <span id="bgp-live-status-pill" class="text-[10px] px-2 py-0.5 rounded font-mono bg-slate-800 text-slate-400 border border-slate-700">Checking...</span>
+                <span class="bgp-live-status-pill text-[10px] px-2 py-0.5 rounded font-mono bg-slate-800 text-slate-400 border border-slate-700">Checking...</span>
               </div>
               <div class="flex items-center gap-2">
                 <button onclick="loadDynamicRouting()" class="text-xs text-purple-400 hover:text-purple-300 font-semibold px-2.5 py-1 bg-slate-800 rounded border border-slate-700">Refresh</button>
@@ -3976,7 +3979,7 @@
                   <span>Upload (TX)</span>
                 </div>
                 <div class="flex items-baseline gap-1 mt-1 font-mono">
-                  <span id="bwtest-stat-tx-mbps" class="text-2xl font-bold text-cyan-400">0.00</span>
+                  <span id="bwtest-stat-tx-mbps" title="Throughput confirmed by the receiving peer" class="text-2xl font-bold text-cyan-400">0.00</span>
                   <span class="text-xs text-slate-400">Mbps</span>
                 </div>
                 <div class="text-[10px] text-slate-500 mt-0.5 font-mono">
@@ -4116,10 +4119,11 @@
                 <!-- Protocol Options: Packet Size (UDP) & Parallel Streams (TCP) -->
                 <div class="grid grid-cols-2 gap-3">
                   <div id="bwtest-field-pktsize">
-                    <label class="block text-xs font-semibold text-slate-300 mb-1">Packet Payload Size (UDP)</label>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1">Maximum UDP Datagram Size</label>
+                    <div id="bwtest-effective-payload" class="text-[10px] text-slate-400 mb-1">Negotiated to fit the route MTU</div>
                     <select id="bwtest-input-pktsize" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
-                      <option value="1472" selected>1500 (Standard MTU)</option>
-                      <option value="8972">9000 (Jumbo Frame)</option>
+                      <option value="1472" selected>1472 bytes (1500-byte IP packet)</option>
+                      <option value="8972">8972 bytes (9000-byte IP packet)</option>
                       <option value="512">512 (Small Payload)</option>
                       <option value="64">64 (Min VoIP / Small)</option>
                     </select>
@@ -4140,14 +4144,14 @@
                   <div class="flex justify-between items-center mb-1">
                     <label class="block text-xs font-semibold text-slate-300">Bandwidth Target Limit</label>
                     <div class="flex gap-1 text-[10px] font-mono">
-                      <button type="button" onclick="setBwTestLimit(0)" class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded transition border border-slate-700">Max</button>
+                      <button type="button" onclick="setBwTestLimit(0)" class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded transition border border-slate-700">Auto</button>
                       <button type="button" onclick="setBwTestLimit(50000000)" class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded transition border border-slate-700">50M</button>
                       <button type="button" onclick="setBwTestLimit(100000000)" class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded transition border border-slate-700">100M</button>
                       <button type="button" onclick="setBwTestLimit(1000000000)" class="px-1.5 py-0.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded transition border border-slate-700">1G</button>
                     </div>
                   </div>
                   <select id="bwtest-input-limit" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
-                    <option value="0" selected>Unlimited (Line Rate / Maximum)</option>
+                    <option value="0" selected>Auto (UDP uses receiver feedback)</option>
                     <option value="10000000">10 Mbps</option>
                     <option value="50000000">50 Mbps</option>
                     <option value="100000000">100 Mbps</option>
@@ -4157,17 +4161,8 @@
                   </select>
                 </div>
 
-                <!-- Packet Size & Duration -->
-                <div class="grid grid-cols-2 gap-3">
-                  <div>
-                    <label class="block text-xs font-semibold text-slate-300 mb-1">Packet Payload Size</label>
-                    <select id="bwtest-input-pktsize" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
-                      <option value="1472" selected>1500 (Standard MTU)</option>
-                      <option value="8972">9000 (Jumbo Frame)</option>
-                      <option value="512">512 (Small Payload)</option>
-                      <option value="64">64 (Min VoIP / Small)</option>
-                    </select>
-                  </div>
+                <!-- Duration -->
+                <div>
                   <div>
                     <label class="block text-xs font-semibold text-slate-300 mb-1">Duration</label>
                     <select id="bwtest-input-duration" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
@@ -4668,6 +4663,24 @@
         </section>
 
         <!-- ================= SECTION: SYSTEM LOGS ================= -->
+        <section id="section-updates" class="hidden space-y-6">
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 max-w-3xl">
+            <h2 class="text-lg font-bold text-white">Git Updates</h2>
+            <p class="text-xs text-slate-400">Set the source repository and branch for this appliance. Installation rebuilds DebTik, restarts the service and keeps the previous binaries for rollback.</p>
+            <label class="block text-xs text-slate-300">Repository URL<input id="update-repository" type="url" placeholder="https://git.example.com/team/DebTik.git" class="mt-1 w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white font-mono"></label>
+            <label class="block text-xs text-slate-300">Branch<input id="update-branch" value="master" class="mt-1 w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white font-mono"></label>
+            <label class="block text-xs text-slate-300">TLS public key pin (optional for private Git servers)<input id="update-tls-pin" placeholder="sha256//..." class="mt-1 w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white font-mono"></label>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="saveUpdateConfig()" class="bg-sky-700 text-white px-3 py-2 rounded-lg text-xs">Save source</button>
+              <button onclick="checkUpdate()" class="bg-slate-700 text-white px-3 py-2 rounded-lg text-xs">Check for updates</button>
+              <button onclick="startUpdate('install')" class="bg-emerald-700 text-white px-3 py-2 rounded-lg text-xs">Install update</button>
+              <button onclick="startUpdate('rollback')" class="bg-amber-700 text-white px-3 py-2 rounded-lg text-xs">Restore previous version</button>
+            </div>
+            <div class="text-xs font-mono text-slate-300">Installed: <span id="update-installed">—</span><br>Available: <span id="update-available">—</span><br>Status: <span id="update-state">idle</span></div>
+            <pre id="update-log" class="bg-slate-950 rounded-lg p-3 text-[11px] text-slate-300 whitespace-pre-wrap max-h-72 overflow-auto"></pre>
+          </div>
+        </section>
+
         <section id="section-logs" class="hidden space-y-6">
           <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 shadow-lg flex flex-wrap items-center justify-between gap-4">
             <div class="flex items-center gap-3">
@@ -9158,13 +9171,26 @@
       <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/40">
         <div>
           <h3 id="aerotun-modal-title" class="text-sm font-bold text-white">Add AeroTUN Interface</h3>
-          <p class="text-[11px] text-slate-400">ChaCha20-Poly1305 AEAD + Adaptive LZ4 Tunnel</p>
+          <p class="text-[11px] text-slate-400">Noise identity handshake + XChaCha20-Poly1305</p>
         </div>
         <button onclick="closeAeroTUNModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
       </div>
-      <form onsubmit="submitSaveAeroTUN(event)" class="p-6 space-y-4 text-xs font-sans">
+      <form onsubmit="submitSaveAeroTUN(event)" class="p-6 space-y-4 text-xs font-sans max-h-[80vh] overflow-y-auto">
+        <p id="aerotun-setup-hint" role="status" class="p-3 rounded-lg bg-sky-950/40 text-sky-200"></p>
         <input type="hidden" id="aerotun-modal-id">
 
+        <div class="space-y-2">
+          <label class="block text-slate-300">Protocol</label>
+          <select id="aerotun-modal-protocol" onchange="updateAeroTUNSetupHint()" class="w-full bg-slate-800 rounded p-2"><option value="3">v3 — Noise, pinned identities and forward secrecy</option><option value="2">v2 — legacy PSK protocol</option></select>
+          <label class="block text-slate-300">Local public key</label>
+          <input id="aerotun-modal-public" readonly class="w-full bg-slate-800 rounded p-2 font-mono" placeholder="Created when you save this tunnel">
+          <button type="button" onclick="copyAeroTUNPublicKey()" class="text-sky-400 underline">Copy local public key</button>
+          <label class="block text-slate-300">Pinned peer public key</label>
+          <input id="aerotun-modal-peerkey" oninput="updateAeroTUNSetupHint()" class="w-full bg-slate-800 rounded p-2 font-mono" placeholder="Public key from the other endpoint">
+          <label class="block text-slate-300">Allowed peer source prefixes (comma separated)</label>
+          <input id="aerotun-modal-allowed" class="w-full bg-slate-800 rounded p-2 font-mono" placeholder="10.99.0.2/32, 192.168.20.0/24">
+          <p class="text-xs text-slate-400">For v3, save disabled first to create a local identity. Exchange public keys through a trusted channel, then enable both endpoints. An empty PSK on edit keeps the existing key.</p>
+        </div>
         <div class="grid grid-cols-2 gap-4">
           <div>
             <label class="block font-semibold text-slate-300 mb-1.5">Interface Name *</label>
@@ -9201,24 +9227,25 @@
           <div>
             <label class="block font-semibold text-slate-300 mb-1.5">Peer Tunnel IP (Optional CIDR)</label>
             <input type="text" id="aerotun-modal-peer" placeholder="10.99.0.2/24" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500">
-            <span class="text-[10px] text-slate-400">Expected peer overlay IP</span>
+            <span class="text-[10px] text-slate-400">Adds a host route to the peer overlay IP</span>
           </div>
         </div>
 
         <div>
           <div class="flex items-center justify-between mb-1.5">
             <label class="block font-semibold text-slate-300">Pre-Shared Key (PSK) *</label>
+            <button type="button" onclick="togglePasswordVisibility('aerotun-modal-psk')" class="text-[11px] text-slate-300 underline">Show / hide PSK</button>
             <button type="button" onclick="generateAeroTUNKey()" class="text-[11px] text-sky-400 hover:text-sky-300 underline font-mono">⚡ Generate Key</button>
           </div>
-          <input type="text" id="aerotun-modal-psk" placeholder="32-byte hexadecimal pre-shared secret" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500">
-          <span class="text-[10px] text-slate-400">Both ends must use identical 256-bit symmetric key for ChaCha20-Poly1305</span>
+          <input type="password" autocomplete="new-password" id="aerotun-modal-psk" placeholder="Leave blank when editing to retain the existing key" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500">
+          <span class="text-[10px] text-slate-400">Both ends must use the same random 256-bit PSK and protocol version. V3 also requires pinned peer public keys.</span>
         </div>
 
         <div class="grid grid-cols-2 gap-4">
           <div>
             <label class="block font-semibold text-slate-300 mb-1.5">MTU</label>
             <input type="number" id="aerotun-modal-mtu" value="1420" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500">
-            <span class="text-[10px] text-slate-400">Default: 1420 bytes</span>
+            <span class="text-[10px] text-slate-400">Maximum requested MTU; reduced to fit the local underlay</span>
           </div>
           <div>
             <label class="block font-semibold text-slate-300 mb-1.5">Comment</label>
@@ -9228,7 +9255,7 @@
 
         <div class="flex flex-wrap items-center justify-between pt-2 border-t border-slate-800/80 gap-3">
           <label class="flex items-center space-x-2 text-slate-300 cursor-pointer">
-            <input type="checkbox" id="aerotun-modal-compression" checked class="rounded bg-slate-800 border-slate-700 text-sky-600">
+            <input type="checkbox" id="aerotun-modal-compression" class="rounded bg-slate-800 border-slate-700 text-sky-600">
             <span class="font-medium">Adaptive LZ4 Compression</span>
           </label>
           <label class="flex items-center space-x-2 text-slate-300 cursor-pointer">

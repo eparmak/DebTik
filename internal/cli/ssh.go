@@ -3,6 +3,7 @@ package cli
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -184,10 +185,14 @@ func (s *SSHServer) handleSession(channel ssh.Channel, requests <-chan *ssh.Requ
 		case "pty-req":
 			termWidth := 120
 			termHeight := 40
-			if len(req.Payload) >= 8 {
-				// uint32 cols, uint32 rows
-				cols := int(req.Payload[3]) | int(req.Payload[2])<<8
-				rows := int(req.Payload[7]) | int(req.Payload[6])<<8
+			var pty struct {
+				Term                      string
+				Cols, Rows, Width, Height uint32
+				Modes                     string
+			}
+			if ssh.Unmarshal(req.Payload, &pty) == nil {
+				cols := int(pty.Cols)
+				rows := int(pty.Rows)
 				if cols > 20 && rows > 5 {
 					termWidth = cols
 					termHeight = rows
@@ -198,8 +203,8 @@ func (s *SSHServer) handleSession(channel ssh.Channel, requests <-chan *ssh.Requ
 
 		case "window-change":
 			if len(req.Payload) >= 8 {
-				cols := int(req.Payload[3]) | int(req.Payload[2])<<8
-				rows := int(req.Payload[7]) | int(req.Payload[6])<<8
+				cols := int(binary.BigEndian.Uint32(req.Payload[:4]))
+				rows := int(binary.BigEndian.Uint32(req.Payload[4:8]))
 				if cols > 20 && rows > 5 {
 					term.SetSize(cols, rows)
 				}
@@ -212,20 +217,15 @@ func (s *SSHServer) handleSession(channel ssh.Channel, requests <-chan *ssh.Requ
 			return
 
 		case "exec":
-			_ = req.Reply(true, nil)
-			cmdStr := ""
-			if len(req.Payload) > 4 {
-				cmdLen := int(req.Payload[3]) | int(req.Payload[2])<<8
-				if 4+cmdLen <= len(req.Payload) {
-					cmdStr = string(req.Payload[4 : 4+cmdLen])
-				} else {
-					cmdStr = string(req.Payload[4:])
-				}
+			var command struct{ Command string }
+			if ssh.Unmarshal(req.Payload, &command) != nil {
+				_ = req.Reply(false, nil)
+				return
 			}
-			output, _ := s.executor.Execute(cmdStr, user)
+			_ = req.Reply(true, nil)
+			output, _ := s.executor.Execute(command.Command, user)
 			_, _ = channel.Write([]byte(output))
-			// Send exit status 0
-			_, _ = channel.SendRequest("exit-status", false, []byte{0, 0, 0, 0})
+			_, _ = channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{commandExitStatus(output)}))
 			return
 
 		default:

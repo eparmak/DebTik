@@ -18,7 +18,7 @@ type SessionRequest struct {
 	Port           int    `json:"port"`            // Target control port (default 2000)
 	Protocol       string `json:"protocol"`        // "udp" or "tcp"
 	Direction      string `json:"direction"`       // "tx", "rx", "both"
-	BandwidthLimit int64  `json:"bandwidth_limit"` // Target bits/sec (0 = unlimited line-rate)
+	BandwidthLimit int64  `json:"bandwidth_limit"` // Target bits/sec (0 = automatic receiver-feedback pacing for UDP)
 	PacketSize     int    `json:"packet_size"`     // Packet payload size in bytes (e.g. 1500)
 	Streams        int    `json:"streams"`         // Number of parallel worker streams (1..8)
 	Duration       int    `json:"duration"`        // Duration in seconds (0 = continuous until stopped)
@@ -26,7 +26,9 @@ type SessionRequest struct {
 
 // SessionHandshake defines the control plane message exchanged between client and server
 type SessionHandshake struct {
-	Type           string  `json:"type"`            // "request", "accept", "reject", "report", "stop"
+	UDPFeedback    string  `json:"udp_feedback,omitempty"`
+	DataFraming    string  `json:"data_framing,omitempty"`
+	Type           string  `json:"type"` // "request", "accept", "reject", "report", "stop"
 	SessionID      string  `json:"session_id"`
 	Protocol       string  `json:"protocol"`        // "udp" or "tcp"
 	Direction      string  `json:"direction"`       // "tx", "rx", "both"
@@ -44,20 +46,23 @@ type SessionHandshake struct {
 
 // LiveSample represents real-time bandwidth metrics captured at an interval (e.g. every 500ms)
 type LiveSample struct {
-	Timestamp   time.Time `json:"timestamp"`
-	ElapsedSec  float64   `json:"elapsed_sec"`
-	TxBps       int64     `json:"tx_bps"`
-	RxBps       int64     `json:"rx_bps"`
-	TxMbps      float64   `json:"tx_mbps"`
-	RxMbps      float64   `json:"rx_mbps"`
-	TxPackets   int64     `json:"tx_packets"`
-	RxPackets   int64     `json:"rx_packets"`
-	TxBytes     int64     `json:"tx_bytes"`
-	RxBytes     int64     `json:"rx_bytes"`
-	LostPackets int64     `json:"lost_packets"`
-	LossPct     float64   `json:"loss_pct"`
-	JitterMs    float64   `json:"jitter_ms"`
-	RTTMs       float64   `json:"rtt_ms"`
+	PacketSize     int       `json:"packet_size"`
+	OfferedTxMbps  float64   `json:"offered_tx_mbps"`
+	OfferedTxBytes int64     `json:"offered_tx_bytes"`
+	Timestamp      time.Time `json:"timestamp"`
+	ElapsedSec     float64   `json:"elapsed_sec"`
+	TxBps          int64     `json:"tx_bps"`
+	RxBps          int64     `json:"rx_bps"`
+	TxMbps         float64   `json:"tx_mbps"`
+	RxMbps         float64   `json:"rx_mbps"`
+	TxPackets      int64     `json:"tx_packets"`
+	RxPackets      int64     `json:"rx_packets"`
+	TxBytes        int64     `json:"tx_bytes"`
+	RxBytes        int64     `json:"rx_bytes"`
+	LostPackets    int64     `json:"lost_packets"`
+	LossPct        float64   `json:"loss_pct"`
+	JitterMs       float64   `json:"jitter_ms"`
+	RTTMs          float64   `json:"rtt_ms"`
 }
 
 // TestSummary represents the finalized results of a completed bandwidth test

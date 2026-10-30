@@ -3,6 +3,7 @@ package bwtest
 import (
 	"bufio"
 	"context"
+	crand "crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,13 +28,15 @@ type BwTestClient struct {
 	status  TestStatus
 	samples []*LiveSample
 
-	sampleCh chan LiveSample
+	subscribers               map[chan LiveSample]struct{}
+	sampleCount               uint64
+	jitterSum, peakTx, peakRx float64
 }
 
 // NewClient creates a new BwTestClient instance
 func NewClient() *BwTestClient {
 	return &BwTestClient{
-		sampleCh: make(chan LiveSample, 100),
+		subscribers: make(map[chan LiveSample]struct{}),
 	}
 }
 
@@ -45,14 +48,39 @@ func (c *BwTestClient) GetStatus() TestStatus {
 	st := c.status
 	if len(c.samples) > 0 {
 		st.CurrentSample = c.samples[len(c.samples)-1]
-		st.RecentSamples = c.samples
+		st.RecentSamples = append([]*LiveSample(nil), c.samples...)
 	}
 	return st
 }
 
-// Subscribe returns a channel of live telemetry samples
-func (c *BwTestClient) Subscribe() <-chan LiveSample {
-	return c.sampleCh
+// Subscribe gives each observer its own bounded queue. Slow observers never
+// block the data path; they can resynchronize using GetStatus.
+func (c *BwTestClient) Subscribe() (<-chan LiveSample, func()) {
+	c.mu.Lock()
+	ch := make(chan LiveSample, 16)
+	c.subscribers[ch] = struct{}{}
+	c.mu.Unlock()
+	var once sync.Once
+	return ch, func() { once.Do(func() { c.mu.Lock(); delete(c.subscribers, ch); close(ch); c.mu.Unlock() }) }
+}
+
+func (c *BwTestClient) recordSampleLocked(sample *LiveSample) {
+	c.sampleCount++
+	c.jitterSum += sample.JitterMs
+	c.peakTx = max(c.peakTx, sample.TxMbps)
+	c.peakRx = max(c.peakRx, sample.RxMbps)
+	c.samples = append(c.samples, sample)
+	if len(c.samples) > 200 {
+		c.samples = c.samples[len(c.samples)-200:]
+	}
+	c.status.ElapsedSec = sample.ElapsedSec
+	c.status.CurrentSample = sample
+	for ch := range c.subscribers {
+		select {
+		case ch <- *sample:
+		default:
+		}
+	}
 }
 
 // Stop terminates any currently active bandwidth test
@@ -87,20 +115,25 @@ func (c *BwTestClient) Run(ctx context.Context, req SessionRequest) error {
 	if req.PacketSize <= 0 {
 		req.PacketSize = 1472
 	}
+	if req.PacketSize < 64 || req.PacketSize > 65507 {
+		c.mu.Unlock()
+		return fmt.Errorf("packet size must be between 64 and 65507 bytes")
+	}
 	if req.Streams <= 0 {
 		req.Streams = 1
 	}
 	if req.Streams > 8 {
 		req.Streams = 8
 	}
-	if req.Duration <= 0 {
+	if req.Duration < 0 {
 		req.Duration = 10
 	}
 
 	testCtx, cancel := context.WithCancel(context.Background())
 	c.currentCancel = cancel
 	c.running = true
-	c.samples = make([]*LiveSample, 0, 120)
+	c.samples = make([]*LiveSample, 0, 200)
+	c.sampleCount, c.jitterSum, c.peakTx, c.peakRx = 0, 0, 0, 0
 
 	sessionID := fmt.Sprintf("bw-%d-%d", time.Now().Unix(), rand.Intn(10000))
 	c.status = TestStatus{
@@ -142,12 +175,17 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 		return
 	}
 	defer controlConn.Close()
+	stopClose := context.AfterFunc(ctx, func() { controlConn.Close() })
+	defer stopClose()
+	_ = controlConn.SetDeadline(time.Now().Add(5 * time.Second))
 
 	// If UDP, bind a local UDP socket
 	var udpConn *net.UDPConn
 	var clientUDPPort int
 	if req.Protocol == "udp" {
-		uaddr, err := net.ResolveUDPAddr("udp", ":0")
+		local := controlConn.LocalAddr().(*net.TCPAddr)
+		uaddr := &net.UDPAddr{IP: local.IP, Zone: local.Zone}
+		var err error
 		if err == nil {
 			udpConn, err = net.ListenUDP("udp", uaddr)
 		}
@@ -164,6 +202,16 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 		}
 	}
 
+	if req.Protocol == "udp" {
+		size, err := udpPayloadSize(req.PacketSize, controlConn.RemoteAddr().(*net.TCPAddr).IP)
+		if err != nil {
+			c.mu.Lock()
+			c.status.Error = err.Error()
+			c.mu.Unlock()
+			return
+		}
+		req.PacketSize = size
+	}
 	// Send handshake request
 	hs := SessionHandshake{
 		Type:           "request",
@@ -175,6 +223,11 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 		Streams:        req.Streams,
 		Duration:       req.Duration,
 		UDPPort:        clientUDPPort,
+	}
+	if req.Protocol == "tcp" {
+		hs.DataFraming = tcpFramingVersion
+	} else {
+		hs.UDPFeedback = udpFeedbackVersion
 	}
 	b, _ := json.Marshal(hs)
 	if _, err := controlConn.Write(append(b, '\n')); err != nil {
@@ -202,6 +255,29 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 		return
 	}
 
+	if req.Protocol == "tcp" && acceptResp.DataFraming != tcpFramingVersion {
+		c.mu.Lock()
+		c.status.Error = "Server does not support framed TCP bandwidth tests; upgrade both peers"
+		c.mu.Unlock()
+		return
+	}
+	if req.Protocol == "udp" {
+		if req.BandwidthLimit <= 0 && acceptResp.UDPFeedback != udpFeedbackVersion {
+			c.mu.Lock()
+			c.status.Error = "Automatic UDP tests require receiver-feedback support on both peers"
+			c.mu.Unlock()
+			return
+		}
+		if acceptResp.PacketSize >= 64 {
+			req.PacketSize = min(req.PacketSize, acceptResp.PacketSize)
+		}
+		c.mu.Lock()
+		c.status.PacketSize = req.PacketSize
+		c.mu.Unlock()
+	}
+	_ = controlConn.SetDeadline(time.Time{})
+	tcpWriter := &tcpFrameWriter{conn: controlConn}
+
 	serverUDPPort := acceptResp.UDPPort
 	if serverUDPPort <= 0 {
 		serverUDPPort = req.Port
@@ -209,35 +285,55 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 
 	// Statistics counters
 	var (
-		localTxBytes     atomic.Int64
-		localTxPackets   atomic.Int64
-		localRxBytes     atomic.Int64
-		localRxPackets   atomic.Int64
-		localLostPackets atomic.Int64
-		serverRxBytes    atomic.Int64
-		serverRxPackets  atomic.Int64
+		localTxBytes      atomic.Int64
+		localTxPackets    atomic.Int64
+		localRxBytes      atomic.Int64
+		localRxPackets    atomic.Int64
+		localLostPackets  atomic.Int64
+		serverRxBytes     atomic.Int64
+		serverRxPackets   atomic.Int64
 		serverLostPackets atomic.Int64
 
 		curJitterMs atomic.Uint64 // float64 in bits
 		jitterMu    sync.Mutex
 		jitterCalc  JitterCalculator
-		maxSeqRecv  atomic.Uint64
+		rxTracker   udpTracker
 	)
 
 	sessionHash := HashSessionID(sessionID)
+	udpPacing := newUDPPacer(req.BandwidthLimit)
+	var serverUDPAddr *net.UDPAddr
 
-	// Background worker for server feedback reports over TCP control socket
+	// One reader owns the buffered connection, including bytes prefetched
+	// during the handshake. It dispatches data frames and feedback reports.
 	go func() {
+		buf := make([]byte, tcpFrameMax)
 		for {
-			line, err := reader.ReadBytes('\n')
-			if err != nil {
-				return
+			var line []byte
+			if req.Protocol == "tcp" {
+				kind, payload, err := readTCPFrame(reader, buf)
+				if err != nil {
+					return
+				}
+				if kind == tcpFrameData {
+					localRxBytes.Add(int64(len(payload)))
+					localRxPackets.Add(1)
+					continue
+				}
+				line = payload
+			} else {
+				var err error
+				line, err = reader.ReadBytes('\n')
+				if err != nil {
+					return
+				}
 			}
 			var rep SessionHandshake
 			if err := json.Unmarshal(line, &rep); err == nil && rep.Type == "report" {
 				serverRxBytes.Store(rep.RxBytes)
 				serverRxPackets.Store(rep.RxPackets)
 				serverLostPackets.Store(rep.LostPackets)
+				udpPacing.observe(rep.RxBytes, time.Now())
 			}
 		}
 	}()
@@ -246,7 +342,7 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 
 	// UDP Data path
 	if req.Protocol == "udp" {
-		serverUDPAddr, err := net.ResolveUDPAddr("udp", fmt.Sprintf("%s:%d", req.Target, serverUDPPort))
+		serverUDPAddr, err = net.ResolveUDPAddr("udp", fmt.Sprintf("%s:%d", req.Target, serverUDPPort))
 		if err != nil {
 			c.mu.Lock()
 			c.status.Error = fmt.Sprintf("Failed to resolve server UDP address: %v", err)
@@ -254,6 +350,13 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 			return
 		}
 
+		// RX-only also sends a probe, so the server learns the real UDP tuple.
+		if _, err := udpConn.WriteToUDP(udpProbe(sessionHash), serverUDPAddr); err != nil {
+			c.mu.Lock()
+			c.status.Error = err.Error()
+			c.mu.Unlock()
+			return
+		}
 		// Transmitter (TX or Both)
 		if req.Direction == "tx" || req.Direction == "both" {
 			for s := 0; s < req.Streams; s++ {
@@ -261,8 +364,11 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 				streamID := uint8(s)
 				go func() {
 					defer wg.Done()
-					limiter := NewRateLimiter(req.BandwidthLimit / int64(req.Streams))
+
 					buf := make([]byte, req.PacketSize)
+					if _, err := crand.Read(buf); err != nil {
+						return
+					}
 					var seq uint64
 
 					hdr := PacketHeader{
@@ -281,8 +387,8 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 						default:
 						}
 
-						if limiter != nil {
-							limiter.Wait(req.PacketSize)
+						if !udpPacing.wait(ctx, req.PacketSize) {
+							return
 						}
 
 						seq++
@@ -330,7 +436,12 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 					}
 
 					hdr, err := DecodeHeader(rxBuf[:n])
-					if err != nil || hdr.SessionHash != sessionHash {
+					if err != nil || hdr.SessionHash != sessionHash || hdr.Version != ProtoVer || hdr.PacketType != PacketTypeData || int(hdr.PayloadLength) != n-HeaderSize {
+						continue
+					}
+					accepted, lost := rxTracker.accept(hdr.StreamID, hdr.Sequence)
+					localLostPackets.Store(lost)
+					if !accepted {
 						continue
 					}
 
@@ -344,15 +455,6 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 					jitterMu.Unlock()
 					curJitterMs.Store(uint64(j * 1000)) // ms * 1000
 
-					// Packet loss tracking
-					lastMax := maxSeqRecv.Load()
-					if hdr.Sequence > lastMax {
-						if lastMax > 0 && hdr.Sequence > lastMax+1 {
-							gap := int64(hdr.Sequence - lastMax - 1)
-							localLostPackets.Add(gap)
-						}
-						maxSeqRecv.Store(hdr.Sequence)
-					}
 				}
 			}()
 		}
@@ -363,6 +465,9 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 			go func() {
 				defer wg.Done()
 				chunk := make([]byte, 64*1024)
+				if _, err := crand.Read(chunk); err != nil {
+					return
+				}
 				limiter := NewRateLimiter(req.BandwidthLimit)
 
 				for {
@@ -373,45 +478,28 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 					}
 
 					if limiter != nil {
-						limiter.Wait(len(chunk))
+						if !limiter.WaitContext(ctx, len(chunk)) {
+							return
+						}
 					}
 
-					n, err := controlConn.Write(chunk)
+					n, err := tcpWriter.write(tcpFrameData, chunk)
 					if err != nil {
 						return
 					}
 					localTxBytes.Add(int64(n))
+					localTxPackets.Add(1)
 				}
 			}()
 		}
 
-		if req.Direction == "rx" || req.Direction == "both" {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				buf := make([]byte, 64*1024)
-				for {
-					select {
-					case <-ctx.Done():
-						return
-					default:
-					}
-
-					n, err := controlConn.Read(buf)
-					if err != nil {
-						return
-					}
-					localRxBytes.Add(int64(n))
-				}
-			}()
-		}
 	}
 
 	// Telemetry sampling loop (every 500ms)
 	sampleTicker := time.NewTicker(500 * time.Millisecond)
 	defer sampleTicker.Stop()
 
-	var lastTxBytes, lastRxBytes int64
+	var lastTxBytes, lastRxBytes, lastOfferedBytes int64
 	lastTime := time.Now()
 	startTime := lastTime
 
@@ -425,6 +513,9 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 	for {
 		select {
 		case <-ctx.Done():
+			if req.Protocol == "tcp" {
+				return
+			}
 			// Notify remote server to stop
 			stopMsg := SessionHandshake{Type: "stop", SessionID: sessionID}
 			sb, _ := json.Marshal(stopMsg)
@@ -432,6 +523,9 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 			return
 
 		case <-timeoutChan:
+			if req.Protocol == "tcp" {
+				return
+			}
 			stopMsg := SessionHandshake{Type: "stop", SessionID: sessionID}
 			sb, _ := json.Marshal(stopMsg)
 			_, _ = controlConn.Write(append(sb, '\n'))
@@ -448,17 +542,31 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 			var curTxBytes, curRxBytes int64
 			var curLostPackets int64
 
-			if req.Direction == "tx" {
-				curTxBytes = localTxBytes.Load()
-				curRxBytes = serverRxBytes.Load()
-				curLostPackets = serverLostPackets.Load()
-			} else if req.Direction == "rx" {
+			if req.Direction != "rx" {
+				curTxBytes = serverRxBytes.Load()
+				curLostPackets += serverLostPackets.Load()
+			}
+			if req.Direction != "tx" {
 				curRxBytes = localRxBytes.Load()
-				curLostPackets = localLostPackets.Load()
-			} else { // both
-				curTxBytes = localTxBytes.Load()
-				curRxBytes = localRxBytes.Load()
-				curLostPackets = localLostPackets.Load() + serverLostPackets.Load()
+				curLostPackets += localLostPackets.Load()
+			}
+			offered := localTxBytes.Load()
+			offeredMbps := float64((offered-lastOfferedBytes)*8) / intervalSec / 1e6
+			lastOfferedBytes = offered
+			if req.Protocol == "udp" && req.Direction != "tx" {
+				rep := SessionHandshake{Type: "report", SessionID: sessionID, RxBytes: localRxBytes.Load(), RxPackets: localRxPackets.Load(), LostPackets: localLostPackets.Load()}
+				data, _ := json.Marshal(rep)
+				_ = controlConn.SetWriteDeadline(time.Now().Add(2 * time.Second))
+				if _, err := controlConn.Write(append(data, '\n')); err != nil {
+					c.mu.Lock()
+					c.status.Error = fmt.Sprintf("Receiver feedback failed: %v", err)
+					c.mu.Unlock()
+					return
+				}
+				// Retry discovery while no reverse packet has arrived.
+				if localRxPackets.Load() == 0 {
+					_, _ = udpConn.WriteToUDP(udpProbe(sessionHash), serverUDPAddr)
+				}
 			}
 
 			deltaTx := curTxBytes - lastTxBytes
@@ -473,7 +581,13 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 			rxMbps := float64(rxBps) / 1e6
 
 			// Total packets & loss %
-			totalExpectedPkts := localRxPackets.Load() + localLostPackets.Load()
+			totalExpectedPkts := int64(0)
+			if req.Direction != "tx" {
+				totalExpectedPkts += localRxPackets.Load() + localLostPackets.Load()
+			}
+			if req.Direction != "rx" {
+				totalExpectedPkts += serverRxPackets.Load() + serverLostPackets.Load()
+			}
 			var lossPct float64
 			if totalExpectedPkts > 0 {
 				lossPct = (float64(curLostPackets) / float64(totalExpectedPkts)) * 100.0
@@ -485,13 +599,15 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 			jitter := float64(curJitterMs.Load()) / 1000.0
 
 			sample := &LiveSample{
+				PacketSize:    req.PacketSize,
+				OfferedTxMbps: offeredMbps, OfferedTxBytes: offered,
 				Timestamp:   now,
 				ElapsedSec:  elapsedSec,
 				TxBps:       txBps,
 				RxBps:       rxBps,
 				TxMbps:      txMbps,
 				RxMbps:      rxMbps,
-				TxPackets:   localTxPackets.Load(),
+				TxPackets:   serverRxPackets.Load(),
 				RxPackets:   localRxPackets.Load(),
 				TxBytes:     curTxBytes,
 				RxBytes:     curRxBytes,
@@ -501,19 +617,8 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 			}
 
 			c.mu.Lock()
-			c.samples = append(c.samples, sample)
-			if len(c.samples) > 200 {
-				c.samples = c.samples[len(c.samples)-200:]
-			}
-			c.status.ElapsedSec = elapsedSec
-			c.status.CurrentSample = sample
+			c.recordSampleLocked(sample)
 			c.mu.Unlock()
-
-			// Non-blocking publish to subscriber channel
-			select {
-			case c.sampleCh <- *sample:
-			default:
-			}
 		}
 	}
 }
@@ -523,32 +628,20 @@ func (c *BwTestClient) finalizeSummary() {
 		return
 	}
 
-	first := c.samples[0]
 	last := c.samples[len(c.samples)-1]
 	duration := last.ElapsedSec
-
-	var sumTxMbps, sumRxMbps float64
-	var peakTxMbps, peakRxMbps float64
-	var sumLossPct, sumJitter float64
-
-	for _, s := range c.samples {
-		sumTxMbps += s.TxMbps
-		sumRxMbps += s.RxMbps
-		sumLossPct += s.LossPct
-		sumJitter += s.JitterMs
-		if s.TxMbps > peakTxMbps {
-			peakTxMbps = s.TxMbps
-		}
-		if s.RxMbps > peakRxMbps {
-			peakRxMbps = s.RxMbps
-		}
+	var avgTx, avgRx, avgLoss, avgJitter float64
+	if duration > 0 {
+		avgTx = float64(last.TxBytes) * 8 / duration / 1e6
+		avgRx = float64(last.RxBytes) * 8 / duration / 1e6
 	}
-
-	count := float64(len(c.samples))
-	avgTx := sumTxMbps / count
-	avgRx := sumRxMbps / count
-	avgLoss := sumLossPct / count
-	avgJitter := sumJitter / count
+	expected := last.TxPackets + last.RxPackets + last.LostPackets
+	if expected > 0 {
+		avgLoss = float64(last.LostPackets) * 100 / float64(expected)
+	}
+	if c.sampleCount > 0 {
+		avgJitter = c.jitterSum / float64(c.sampleCount)
+	}
 
 	c.status.Summary = &TestSummary{
 		DurationSec:      duration,
@@ -558,13 +651,12 @@ func (c *BwTestClient) finalizeSummary() {
 		TotalRxBytes:     last.RxBytes,
 		AvgTxMbps:        avgTx,
 		AvgRxMbps:        avgRx,
-		PeakTxMbps:       peakTxMbps,
-		PeakRxMbps:       peakRxMbps,
+		PeakTxMbps:       c.peakTx,
+		PeakRxMbps:       c.peakRx,
 		TotalTxPackets:   last.TxPackets,
 		TotalRxPackets:   last.RxPackets,
 		TotalLostPackets: last.LostPackets,
 		AvgLossPct:       avgLoss,
 		AvgJitterMs:      avgJitter,
 	}
-	_ = first
 }

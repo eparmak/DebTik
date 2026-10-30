@@ -1,6 +1,7 @@
 package bwtest
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"hash/fnv"
@@ -123,34 +124,44 @@ func NewRateLimiter(targetBps int64) *RateLimiter {
 	}
 }
 
-// Wait paces the sender goroutine to ensure bandwidth limit is respected
-func (rl *RateLimiter) Wait(bytes int) {
+// Wait preserves the original API; cancellable workers use WaitContext.
+func (rl *RateLimiter) Wait(bytes int) { rl.WaitContext(context.Background(), bytes) }
+
+// A frame can exceed the nominal 100ms bucket capacity. Grow that bucket to at
+// least one frame; otherwise low-rate TCP tests wait forever for unreachable tokens.
+func (rl *RateLimiter) WaitContext(ctx context.Context, bytes int) bool {
 	if rl == nil || rl.bps <= 0 {
-		return
+		return ctx.Err() == nil
 	}
-	neededTokens := float64(bytes)
-	bytesPerSec := float64(rl.bps) / 8.0
-
+	needed := float64(bytes)
+	if rl.maxTokens < needed {
+		rl.maxTokens = needed
+	}
+	rate := float64(rl.bps) / 8
 	for {
+		if ctx.Err() != nil {
+			return false
+		}
 		now := time.Now()
-		elapsed := now.Sub(rl.lastCheckTime).Seconds()
+		rl.tokens += now.Sub(rl.lastCheckTime).Seconds() * rate
 		rl.lastCheckTime = now
-
-		rl.tokens += elapsed * bytesPerSec
 		if rl.tokens > rl.maxTokens {
 			rl.tokens = rl.maxTokens
 		}
-
-		if rl.tokens >= neededTokens {
-			rl.tokens -= neededTokens
-			return
+		if rl.tokens >= needed {
+			rl.tokens -= needed
+			return true
 		}
-
-		deficit := neededTokens - rl.tokens
-		sleepSec := deficit / bytesPerSec
-		if sleepSec > 0.05 {
-			sleepSec = 0.05
+		wait := time.Duration((needed - rl.tokens) / rate * float64(time.Second))
+		if wait > 50*time.Millisecond {
+			wait = 50 * time.Millisecond
 		}
-		time.Sleep(time.Duration(sleepSec * float64(time.Second)))
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return false
+		case <-timer.C:
+		}
 	}
 }

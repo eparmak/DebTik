@@ -509,6 +509,29 @@ func (c *Completer) buildCommandTree() *Node {
 	wgPeersAdd.AddChild(&Node{Name: "endpoint-address="})
 	wgPeersAdd.AddChild(&Node{Name: "endpoint-port="})
 
+	// /interface aerotun
+	aero := ifaceNode.AddChild(&Node{Name: "aerotun"})
+	names := func() []string {
+		if c.executor.vpnMgr == nil || c.executor.vpnMgr.AeroTUN == nil {
+			return nil
+		}
+		var out []string
+		for _, inst := range c.executor.vpnMgr.AeroTUN.List() {
+			out = append(out, inst.Name)
+		}
+		return out
+	}
+	aero.AddChild(&Node{Name: "print"}).AddChild(&Node{Name: "detail="})
+	aero.AddChild(&Node{Name: "genkey"})
+	for _, action := range []string{"add", "set", "remove", "enable", "disable", "start", "stop"} {
+		n := aero.AddChild(&Node{Name: action, Dynamic: names})
+		if action == "add" || action == "set" {
+			for _, param := range []string{"name=", "protocol=", "mode=", "listen-port=", "endpoint=", "local-address=", "peer-address=", "peer-public-key=", "allowed-ips=", "psk=", "mtu=", "disabled=", "compression=", "default-route=", "comment="} {
+				n.AddChild(&Node{Name: param})
+			}
+		}
+	}
+
 	// /interface eoip
 	eoipNode := ifaceNode.AddChild(&Node{Name: "eoip"})
 	addPrint(eoipNode)

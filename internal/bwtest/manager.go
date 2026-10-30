@@ -149,7 +149,7 @@ func (m *Manager) GetTestStatus() TestStatus {
 }
 
 // SubscribeClient returns a stream of real-time telemetry events
-func (m *Manager) SubscribeClient() <-chan LiveSample {
+func (m *Manager) SubscribeClient() (<-chan LiveSample, func()) {
 	return m.client.Subscribe()
 }
 

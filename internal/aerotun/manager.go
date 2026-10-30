@@ -15,14 +15,17 @@ type Manager struct {
 	mu        sync.RWMutex
 	instances map[string]TunnelInstance
 	runners   map[string]*TunnelRunner
+	errors    map[string]string
 	filePath  string
 }
 
-func NewManager() *Manager {
+func NewManager() *Manager { return NewManagerWithPath(StoragePath) }
+func NewManagerWithPath(path string) *Manager {
 	m := &Manager{
 		instances: make(map[string]TunnelInstance),
 		runners:   make(map[string]*TunnelRunner),
-		filePath:  StoragePath,
+		errors:    make(map[string]string),
+		filePath:  path,
 	}
 
 	_ = os.MkdirAll(filepath.Dir(m.filePath), 0755)
@@ -34,6 +37,7 @@ func NewManager() *Manager {
 	for id, inst := range m.instances {
 		if !inst.Disabled {
 			if err := m.startRunnerLocked(id); err != nil {
+				m.errors[id] = err.Error()
 				log.Printf("[AeroTUN] Failed to auto-start tunnel %s (%s): %v", inst.Name, id, err)
 			}
 		}
@@ -71,6 +75,15 @@ func (m *Manager) saveLocked() error {
 		// Do not persist volatile runtime counters
 		copyInst := inst
 		copyInst.Running = false
+		copyInst.Handshakes = 0
+		copyInst.Backend = ""
+		copyInst.HasPSK = false
+		copyInst.HasPrivateKey = false
+		copyInst.Connected = false
+		copyInst.LastError = ""
+		copyInst.DroppedPackets = 0
+		copyInst.AuthFailures = 0
+		copyInst.ReplayDrops = 0
 		copyInst.ActivePeerEndpoint = ""
 		copyInst.LastHandshake = ""
 		copyInst.RxBytes = 0
@@ -93,7 +106,27 @@ func (m *Manager) saveLocked() error {
 		return err
 	}
 
-	return os.WriteFile(m.filePath, data, 0600)
+	f, err := os.CreateTemp(filepath.Dir(m.filePath), ".aerotun-*.json")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if err = f.Chmod(0600); err != nil {
+		f.Close()
+		return err
+	}
+	if _, err = f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err = f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), m.filePath)
 }
 
 func (m *Manager) List() []TunnelInstance {
@@ -109,6 +142,8 @@ func (m *Manager) List() []TunnelInstance {
 			result = append(result, tele)
 		} else {
 			inst.Running = false
+			inst.Connected = false
+			inst.LastError = m.errors[id]
 			result = append(result, inst)
 		}
 	}
@@ -135,6 +170,9 @@ func (m *Manager) Get(id string) (TunnelInstance, bool) {
 		tele.Comment = inst.Comment
 		return tele, true
 	}
+	inst.Running = false
+	inst.Connected = false
+	inst.LastError = m.errors[id]
 	return inst, true
 }
 
@@ -148,31 +186,61 @@ func (m *Manager) Save(inst TunnelInstance) (TunnelInstance, error) {
 	if inst.Name == "" {
 		inst.Name = fmt.Sprintf("aerotun%d", len(m.instances))
 	}
-	if inst.MTU <= 0 {
+	if inst.MTU == 0 {
 		inst.MTU = DefaultMTU
 	}
-	if inst.Mode == "server" && inst.ListenPort <= 0 {
+	if inst.Mode == "server" && inst.ListenPort == 0 {
 		inst.ListenPort = DefaultPort
 	}
 	if inst.CreatedAt.IsZero() {
 		inst.CreatedAt = time.Now()
 	}
 
-	// If existing runner is active, stop it before applying new config
-	if runner, exists := m.runners[inst.ID]; exists && runner != nil {
+	if old, ok := m.instances[inst.ID]; ok {
+		if inst.PSK == "" {
+			inst.PSK = old.PSK
+		}
+		if inst.PrivateKey == "" {
+			inst.PrivateKey = old.PrivateKey
+			inst.PublicKey = old.PublicKey
+		}
+	}
+	if inst.Protocol == 3 && inst.PrivateKey == "" {
+		var err error
+		inst.PrivateKey, inst.PublicKey, err = GenerateIdentity()
+		if err != nil {
+			return inst, err
+		}
+	}
+	if err := validateConfig(&inst); err != nil {
+		return inst, err
+	}
+	for id, existing := range m.instances {
+		if id != inst.ID && existing.Name == inst.Name {
+			return inst, fmt.Errorf("interface name already configured: %s", inst.Name)
+		}
+	}
+	previous, existed := m.instances[inst.ID]
+	m.instances[inst.ID] = inst
+	if err := m.saveLocked(); err != nil {
+		if existed {
+			m.instances[inst.ID] = previous
+		} else {
+			delete(m.instances, inst.ID)
+		}
+		return inst, fmt.Errorf("failed to save configuration: %w", err)
+	}
+	if runner := m.runners[inst.ID]; runner != nil {
 		runner.Stop()
 		delete(m.runners, inst.ID)
 	}
-
-	m.instances[inst.ID] = inst
-	if err := m.saveLocked(); err != nil {
-		return inst, fmt.Errorf("failed to save configuration: %w", err)
-	}
+	delete(m.errors, inst.ID)
 
 	// Restart if not disabled
 	if !inst.Disabled {
 		if err := m.startRunnerLocked(inst.ID); err != nil {
-			log.Printf("[AeroTUN] Warning: saved tunnel %s but failed to start: %v", inst.Name, err)
+			m.errors[inst.ID] = err.Error()
+			return inst, fmt.Errorf("configuration saved but tunnel failed to start: %w", err)
 		}
 	}
 
@@ -192,6 +260,7 @@ func (m *Manager) Delete(id string) error {
 	}
 
 	delete(m.instances, id)
+	delete(m.errors, id)
 	return m.saveLocked()
 }
 
@@ -199,16 +268,7 @@ func (m *Manager) StartTunnel(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	inst, exists := m.instances[id]
-	if !exists {
-		return fmt.Errorf("tunnel not found: %s", id)
-	}
-
-	inst.Disabled = false
-	m.instances[id] = inst
-	_ = m.saveLocked()
-
-	return m.startRunnerLocked(id)
+	return m.toggleStateLocked(id, false)
 }
 
 func (m *Manager) StopTunnel(id string) error {
@@ -226,25 +286,29 @@ func (m *Manager) ToggleState(id string, disabled bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	return m.toggleStateLocked(id, disabled)
+}
+func (m *Manager) toggleStateLocked(id string, disabled bool) error {
 	inst, exists := m.instances[id]
 	if !exists {
 		return fmt.Errorf("tunnel not found: %s", id)
 	}
-
+	previous := inst
 	inst.Disabled = disabled
 	m.instances[id] = inst
-	_ = m.saveLocked()
-
+	if err := m.saveLocked(); err != nil {
+		m.instances[id] = previous
+		return err
+	}
 	if disabled {
-		if runner, exists := m.runners[id]; exists && runner != nil {
+		if runner := m.runners[id]; runner != nil {
 			runner.Stop()
 			delete(m.runners, id)
 		}
-	} else {
-		return m.startRunnerLocked(id)
+		delete(m.errors, id)
+		return nil
 	}
-
-	return nil
+	return m.startRunnerLocked(id)
 }
 
 func (m *Manager) startRunnerLocked(id string) error {
@@ -258,12 +322,18 @@ func (m *Manager) startRunnerLocked(id string) error {
 		delete(m.runners, id)
 	}
 
+	delete(m.errors, id)
 	runner, err := NewTunnelRunner(inst)
 	if err != nil {
+		m.errors[id] = err.Error()
 		return err
 	}
 
-	runner.Start()
+	if err := runner.Start(); err != nil {
+		runner.Stop()
+		m.errors[id] = err.Error()
+		return err
+	}
 	m.runners[id] = runner
 	return nil
 }
@@ -284,13 +354,13 @@ func (m *Manager) GetSummaryStats() SummaryStats {
 	tunnels := m.List()
 	stats := SummaryStats{
 		TotalTunnels:      len(tunnels),
-		AlgorithmCrypto:   "ChaCha20-Poly1305 AEAD",
+		AlgorithmCrypto:   "XChaCha20-Poly1305 AEAD (v3: Noise IKpsk2)",
 		AlgorithmCompress: "Adaptive LZ4 (Dynamic Threshold)",
 	}
 
 	var totalRawOut, totalWireOut uint64
 	for _, t := range tunnels {
-		if t.Running {
+		if t.Connected {
 			stats.ActiveTunnels++
 		}
 		stats.TotalRxBytes += t.RxBytes

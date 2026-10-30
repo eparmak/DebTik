@@ -74,6 +74,10 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 }
 
 func (s *Server) registerRoutes() {
+	s.mux.HandleFunc("GET /api/update/status", s.handleUpdateStatus)
+	s.mux.HandleFunc("POST /api/update/config", s.handleUpdateConfig)
+	s.mux.HandleFunc("POST /api/update/check", s.handleUpdateCheck)
+	s.mux.HandleFunc("POST /api/update/{action}", s.handleUpdateAction)
 	// API Endpoints
 	s.mux.HandleFunc("GET /api/system/status", s.handleSystemStatus)
 
@@ -463,12 +467,16 @@ func (s *Server) registerRoutes() {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// If www service is disabled, reject HTTP requests with 503
+	// HTTP and HTTPS have independent management service settings.
 	if s.servicesMgr != nil {
-		if www, ok := s.servicesMgr.GetService("www"); ok && www.Disabled {
+		service := "www"
+		if r.TLS != nil {
+			service = "www-ssl"
+		}
+		if www, ok := s.servicesMgr.GetService(service); ok && www.Disabled {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = w.Write([]byte("503 Service Unavailable: Web service is disabled via /ip service disable www\n"))
+			_, _ = fmt.Fprintf(w, "503 Service Unavailable: %s management service is disabled\n", service)
 			return
 		}
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -32,93 +33,109 @@ func main() {
 
 	// If one-shot command execution is requested:
 	if *cmdFlag != "" {
-		runOneShot(conn, *username, *password, *cmdFlag)
+		if err := runOneShot(conn, *username, *password, *cmdFlag); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		return
 	}
 
 	// Interactive Mode
-	runInteractive(conn, *username, *password)
-}
-
-func runOneShot(conn net.Conn, username, password, command string) {
-	reader := bufio.NewReader(conn)
-	// If credentials were provided, handle initial prompt
-	if username != "" && password != "" {
-		_ = autoLogin(conn, reader, username, password)
+	if err := runInteractive(conn, *username, *password); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
-
-	// Send command followed by quit
-	_, _ = fmt.Fprintf(conn, "%s\nquit\n", command)
-
-	// Read until EOF
-	_, _ = io.Copy(os.Stdout, reader)
 }
 
-func runInteractive(conn net.Conn, username, password string) {
-	fd := int(os.Stdin.Fd())
-	isTerm := terminal.IsTerminal(fd)
+func runOneShot(conn net.Conn, username, password, command string) error {
+	reader := bufio.NewReader(conn)
+	if username == "" || password == "" {
+		return fmt.Errorf("single-command mode requires -u and -p")
+	}
+	if err := autoLogin(conn, reader, username, password); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(conn, "%s\nquit\n", command); err != nil {
+		return err
+	}
+	_, err := io.Copy(os.Stdout, reader)
+	return err
+}
 
-	if isTerm {
-		oldState, err := terminal.MakeRaw(fd)
-		if err == nil {
-			defer func() {
-				_ = terminal.Restore(fd, oldState)
-			}()
+func runInteractive(conn net.Conn, username, password string) error {
+	reader := bufio.NewReader(conn)
+	if username != "" || password != "" {
+		if username == "" || password == "" {
+			return fmt.Errorf("provide both -u and -p")
+		}
+		if err := autoLogin(conn, reader, username, password); err != nil {
+			return err
 		}
 	}
-
-	// Setup clean signal handling to restore terminal on SIGINT/SIGTERM
+	fd := int(os.Stdin.Fd())
+	if terminal.IsTerminal(fd) {
+		oldState, err := terminal.MakeRaw(fd)
+		if err != nil {
+			return err
+		}
+		defer terminal.Restore(fd, oldState)
+	}
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
-	go func() {
-		<-sigChan
-		if isTerm {
-			_ = terminal.Restore(fd, nil)
-		}
-		os.Exit(0)
-	}()
-
+	defer signal.Stop(sigChan)
 	errChan := make(chan error, 2)
-
-	// Copy from Remote Server -> Local Terminal
-	go func() {
-		_, err := io.Copy(os.Stdout, conn)
-		errChan <- err
-	}()
-
-	// Copy from Local Terminal -> Remote Server
-	go func() {
-		_, err := io.Copy(conn, os.Stdin)
-		errChan <- err
-	}()
-
-	// Wait for connection to close
-	<-errChan
+	go func() { _, err := io.Copy(os.Stdout, reader); errChan <- err }()
+	go func() { _, err := io.Copy(conn, os.Stdin); errChan <- err }()
+	select {
+	case <-sigChan:
+		return nil
+	case err := <-errChan:
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		return err
+	}
 }
 
 func autoLogin(conn net.Conn, reader *bufio.Reader, username, password string) error {
-	// Read until "login: "
-	for {
-		line, err := reader.ReadString(':')
-		if err != nil {
-			return err
+	if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		return err
+	}
+	defer conn.SetDeadline(time.Time{})
+	for _, prompt := range []struct{ text, reply string }{{"login:", username}, {"password:", password}} {
+		var received strings.Builder
+		for received.Len() < 65536 {
+			ch, err := reader.ReadByte()
+			if err != nil {
+				return fmt.Errorf("authentication failed: %w", err)
+			}
+			received.WriteByte(ch)
+			if strings.HasSuffix(strings.ToLower(received.String()), prompt.text) {
+				if _, err := fmt.Fprintf(conn, "%s\n", prompt.reply); err != nil {
+					return err
+				}
+				break
+			}
 		}
-		if strings.Contains(strings.ToLower(line), "login") {
-			_, _ = fmt.Fprintf(conn, "%s\n", username)
-			break
+		if received.Len() >= 65536 {
+			return fmt.Errorf("invalid login prompt")
 		}
 	}
-
-	// Read until "Password: "
-	for {
-		line, err := reader.ReadString(':')
+	var received strings.Builder
+	for received.Len() < 65536 {
+		ch, err := reader.ReadByte()
 		if err != nil {
+			return fmt.Errorf("authentication failed: %w", err)
+		}
+		received.WriteByte(ch)
+		text := received.String()
+		if strings.Contains(strings.ToLower(text), "login failed:") {
+			return fmt.Errorf("authentication rejected")
+		}
+		if strings.HasSuffix(text, "] > ") {
+			_, err := fmt.Fprint(os.Stdout, text)
 			return err
 		}
-		if strings.Contains(strings.ToLower(line), "password") {
-			_, _ = fmt.Fprintf(conn, "%s\n", password)
-			break
-		}
 	}
-	return nil
+	return fmt.Errorf("invalid authentication response")
 }

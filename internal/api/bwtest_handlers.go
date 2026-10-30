@@ -79,7 +79,8 @@ func (s *Server) handleStreamBwTest(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
-	subCh := s.bwtestMgr.SubscribeClient()
+	subCh, unsubscribe := s.bwtestMgr.SubscribeClient()
+	defer unsubscribe()
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
 

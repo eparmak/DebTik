@@ -3,6 +3,7 @@ package bwtest
 import (
 	"bufio"
 	"context"
+	crand "crypto/rand"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -18,8 +19,13 @@ type serverSession struct {
 	id          string
 	sessionHash uint64
 	clientTCP   net.Conn
+	tcpWriter   *tcpFrameWriter
 	clientAddr  net.IP
 	clientPort  int
+	peerReady   chan struct{}
+	peerOnce    sync.Once
+	udpPacing   *udpPacer
+	rxTracker   udpTracker
 	handshake   SessionHandshake
 	cancel      context.CancelFunc
 	ctx         context.Context
@@ -31,9 +37,6 @@ type serverSession struct {
 	txPackets   atomic.Int64
 	lostPackets atomic.Int64
 	jitterMs    atomic.Uint64 // float64 bits
-
-	maxSeq     atomic.Uint64
-	seqTracker sync.Map // track recently seen sequences for loss detection
 
 	mu     sync.Mutex
 	jitter JitterCalculator
@@ -200,6 +203,7 @@ func (s *BwTestServer) acceptLoop(ctx context.Context) {
 
 func (s *BwTestServer) handleClientControl(serverCtx context.Context, conn net.Conn) {
 	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 
 	remoteTCPAddr, _ := conn.RemoteAddr().(*net.TCPAddr)
 	clientIP := net.IPv4(127, 0, 0, 1)
@@ -225,6 +229,29 @@ func (s *BwTestServer) handleClientControl(serverCtx context.Context, conn net.C
 		return
 	}
 
+	if req.Protocol == "tcp" && req.DataFraming != tcpFramingVersion {
+		b, _ := json.Marshal(SessionHandshake{Type: "reject", Message: "TCP test requires framed protocol; upgrade both peers"})
+		_, _ = conn.Write(append(b, '\n'))
+		return
+	}
+	if req.Protocol == "udp" && req.BandwidthLimit <= 0 && req.UDPFeedback != udpFeedbackVersion {
+		b, _ := json.Marshal(SessionHandshake{Type: "reject", Message: "Automatic UDP requires receiver feedback; upgrade both peers"})
+		_, _ = conn.Write(append(b, '\n'))
+		return
+	}
+	if req.Protocol == "udp" {
+		if req.PacketSize <= 0 {
+			req.PacketSize = 1472
+		}
+		size, err := udpPayloadSize(req.PacketSize, clientIP)
+		if err != nil {
+			return
+		}
+		req.PacketSize = size
+	}
+
+	_ = conn.SetReadDeadline(time.Time{})
+
 	// Session parameter sanitization
 	if req.SessionID == "" {
 		req.SessionID = fmt.Sprintf("bw-%d-%d", time.Now().UnixNano(), rand.Intn(10000))
@@ -248,18 +275,26 @@ func (s *BwTestServer) handleClientControl(serverCtx context.Context, conn net.C
 		req.Duration = 10
 	}
 
-	sessCtx, sessCancel := context.WithCancel(serverCtx)
+	var sessCtx context.Context
+	var sessCancel context.CancelFunc
 	if req.Duration > 0 {
 		sessCtx, sessCancel = context.WithTimeout(serverCtx, time.Duration(req.Duration+2)*time.Second)
+	} else {
+		sessCtx, sessCancel = context.WithCancel(serverCtx)
 	}
 	defer sessCancel()
+	stopClose := context.AfterFunc(sessCtx, func() { conn.Close() })
+	defer stopClose()
 
 	sess := &serverSession{
 		id:          req.SessionID,
 		sessionHash: HashSessionID(req.SessionID),
 		clientTCP:   conn,
+		tcpWriter:   &tcpFrameWriter{conn: conn},
 		clientAddr:  clientIP,
 		clientPort:  req.UDPPort,
+		peerReady:   make(chan struct{}),
+		udpPacing:   newUDPPacer(req.BandwidthLimit),
 		handshake:   req,
 		ctx:         sessCtx,
 		cancel:      sessCancel,
@@ -290,6 +325,12 @@ func (s *BwTestServer) handleClientControl(serverCtx context.Context, conn net.C
 		Direction: req.Direction,
 		Message:   "Ready",
 	}
+	if req.Protocol == "tcp" {
+		acceptResp.DataFraming = tcpFramingVersion
+	} else {
+		acceptResp.UDPFeedback = udpFeedbackVersion
+		acceptResp.PacketSize = req.PacketSize
+	}
 	acceptBytes, _ := json.Marshal(acceptResp)
 	if _, err := conn.Write(append(acceptBytes, '\n')); err != nil {
 		return
@@ -305,26 +346,45 @@ func (s *BwTestServer) handleClientControl(serverCtx context.Context, conn net.C
 		if req.Direction == "rx" || req.Direction == "both" {
 			go s.runServerTCPTx(sessCtx, sess)
 		}
-		if req.Direction == "tx" || req.Direction == "both" {
-			go s.runServerTCPRx(sessCtx, sess)
-		}
+
 	}
 
 	// Read control messages / reports from client until termination
 	go s.reportLoop(sessCtx, sess)
 
+	frameBuf := make([]byte, tcpFrameMax)
 	for {
-		line, err := reader.ReadBytes('\n')
-		if err != nil {
-			break
+		var line []byte
+		if req.Protocol == "tcp" {
+			kind, payload, err := readTCPFrame(reader, frameBuf)
+			if err != nil {
+				break
+			}
+			if kind == tcpFrameData {
+				sess.rxBytes.Add(int64(len(payload)))
+				sess.rxPackets.Add(1)
+				s.totalBytes.Add(int64(len(payload)))
+				continue
+			}
+			line = payload
+		} else {
+			var err error
+			line, err = reader.ReadBytes('\n')
+			if err != nil {
+				break
+			}
 		}
 		var msg SessionHandshake
 		if err := json.Unmarshal(line, &msg); err == nil {
 			if msg.Type == "stop" {
 				break
 			}
+			if msg.Type == "report" && msg.SessionID == sess.id {
+				sess.udpPacing.observe(msg.RxBytes, time.Now())
+			}
 		}
 	}
+
 }
 
 // udpReceiverLoop processes incoming UDP test packets across all active sessions
@@ -373,11 +433,33 @@ func (s *BwTestServer) udpReceiverLoop(ctx context.Context) {
 			continue
 		}
 
-		// Update remote client UDP address for reverse transmission
-		if matched.clientPort == 0 || matched.clientAddr == nil {
-			matched.clientAddr = remoteAddr.IP
-			matched.clientPort = remoteAddr.Port
+		// Learn the actual source port even for RX-only clients behind NAT.
+		// Restrict discovery to the host that owns this TCP control session.
+		if !remoteAddr.IP.Equal(matched.clientAddr) {
+			continue
 		}
+		if hdr.Version != ProtoVer {
+			continue
+		}
+		if hdr.PacketType == udpProbeType {
+			matched.mu.Lock()
+			matched.clientPort = remoteAddr.Port
+			matched.mu.Unlock()
+			matched.peerOnce.Do(func() { close(matched.peerReady) })
+			continue
+		}
+		if hdr.PacketType != PacketTypeData || int(hdr.PayloadLength) != n-HeaderSize {
+			continue
+		}
+		accepted, lost := matched.rxTracker.accept(hdr.StreamID, hdr.Sequence)
+		matched.lostPackets.Store(lost)
+		if !accepted {
+			continue
+		}
+		matched.mu.Lock()
+		matched.clientPort = remoteAddr.Port
+		matched.mu.Unlock()
+		matched.peerOnce.Do(func() { close(matched.peerReady) })
 
 		nowNano := time.Now().UnixNano()
 		matched.rxBytes.Add(int64(n))
@@ -389,49 +471,36 @@ func (s *BwTestServer) udpReceiverLoop(ctx context.Context) {
 		curJitter := matched.jitter.Update(hdr.TimestampNano, nowNano)
 		matched.mu.Unlock()
 
-		// Packet loss tracking via sequence gaps
-		lastMax := matched.maxSeq.Load()
-		if hdr.Sequence > lastMax {
-			if lastMax > 0 && hdr.Sequence > lastMax+1 {
-				gap := int64(hdr.Sequence - lastMax - 1)
-				matched.lostPackets.Add(gap)
-			}
-			matched.maxSeq.Store(hdr.Sequence)
-		}
-
 		_ = curJitter
 	}
 }
 
 // runServerUDPTx sends UDP packets from server to client (when client requested RX or Both)
 func (s *BwTestServer) runServerUDPTx(ctx context.Context, sess *serverSession) {
-	// Wait briefly for client to send first packet so we know client's UDP port, or use negotiated port
-	targetPort := sess.clientPort
-	if targetPort == 0 {
-		for i := 0; i < 20; i++ {
-			if sess.clientPort != 0 {
-				targetPort = sess.clientPort
-				break
-			}
-			time.Sleep(50 * time.Millisecond)
+	if sess.handshake.UDPFeedback == udpFeedbackVersion {
+		select {
+		case <-sess.peerReady:
+		case <-ctx.Done():
+			return
 		}
 	}
-	if targetPort == 0 {
-		targetPort = s.config.Port
+	sess.mu.Lock()
+	port := sess.clientPort
+	sess.mu.Unlock()
+	if port <= 0 {
+		return
 	}
-
-	dstUDPAddr := &net.UDPAddr{
-		IP:   sess.clientAddr,
-		Port: targetPort,
-	}
+	dstUDPAddr := &net.UDPAddr{IP: sess.clientAddr, Port: port}
 
 	pktSize := sess.handshake.PacketSize
 	if pktSize < HeaderSize {
 		pktSize = HeaderSize
 	}
 	buf := make([]byte, pktSize)
+	if _, err := crand.Read(buf); err != nil {
+		return
+	}
 
-	limiter := NewRateLimiter(sess.handshake.BandwidthLimit)
 	var seq uint64
 
 	hdr := PacketHeader{
@@ -451,8 +520,8 @@ func (s *BwTestServer) runServerUDPTx(ctx context.Context, sess *serverSession) 
 		default:
 		}
 
-		if limiter != nil {
-			limiter.Wait(pktSize)
+		if !sess.udpPacing.wait(ctx, pktSize) {
+			return
 		}
 
 		seq++
@@ -472,6 +541,9 @@ func (s *BwTestServer) runServerUDPTx(ctx context.Context, sess *serverSession) 
 // runServerTCPTx generates continuous TCP stream data to client
 func (s *BwTestServer) runServerTCPTx(ctx context.Context, sess *serverSession) {
 	chunk := make([]byte, 64*1024)
+	if _, err := crand.Read(chunk); err != nil {
+		return
+	}
 	limiter := NewRateLimiter(sess.handshake.BandwidthLimit)
 
 	for {
@@ -482,33 +554,17 @@ func (s *BwTestServer) runServerTCPTx(ctx context.Context, sess *serverSession) 
 		}
 
 		if limiter != nil {
-			limiter.Wait(len(chunk))
+			if !limiter.WaitContext(ctx, len(chunk)) {
+				return
+			}
 		}
 
-		n, err := sess.clientTCP.Write(chunk)
+		n, err := sess.tcpWriter.write(tcpFrameData, chunk)
 		if err != nil {
 			return
 		}
 		sess.txBytes.Add(int64(n))
-		s.totalBytes.Add(int64(n))
-	}
-}
-
-// runServerTCPRx reads data sent from client over TCP
-func (s *BwTestServer) runServerTCPRx(ctx context.Context, sess *serverSession) {
-	buf := make([]byte, 64*1024)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		default:
-		}
-
-		n, err := sess.clientTCP.Read(buf)
-		if err != nil {
-			return
-		}
-		sess.rxBytes.Add(int64(n))
+		sess.txPackets.Add(1)
 		s.totalBytes.Add(int64(n))
 	}
 }
@@ -532,7 +588,11 @@ func (s *BwTestServer) reportLoop(ctx context.Context, sess *serverSession) {
 			}
 			b, err := json.Marshal(report)
 			if err == nil {
-				_, _ = sess.clientTCP.Write(append(b, '\n'))
+				if sess.handshake.Protocol == "tcp" {
+					_, _ = sess.tcpWriter.write(tcpFrameControl, b)
+				} else {
+					_, _ = sess.clientTCP.Write(append(b, '\n'))
+				}
 			}
 		}
 	}

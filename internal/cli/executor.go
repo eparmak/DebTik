@@ -78,14 +78,25 @@ func NewExecutor(
 	}
 }
 
-func (e *Executor) Execute(rawCmd string, user *auth.PublicUser) (string, bool) {
+func (e *Executor) Execute(rawCmd string, user *auth.PublicUser) (output string, shouldExit bool) {
+	// A malformed command must never take down the router or its tunnels.
+	defer func() {
+		if recover() != nil {
+			logging.Log("cli,error", "Command handler panicked")
+			output = ColorRed + "Internal command error; the router is still running.\n" + ColorReset
+			shouldExit = false
+		}
+	}()
 	cmd := strings.TrimSpace(rawCmd)
 	if cmd == "" {
 		return "", false
 	}
 
 	cmd = strings.TrimPrefix(cmd, "/")
-	parts := strings.Fields(cmd)
+	parts, err := splitCommand(cmd)
+	if err != nil {
+		return ColorRed + "Syntax error: " + err.Error() + "\n" + ColorReset, false
+	}
 	if len(parts) == 0 {
 		return "", false
 	}
@@ -124,6 +135,9 @@ func (e *Executor) Execute(rawCmd string, user *auth.PublicUser) (string, bool) 
 		return e.handleRouting(parts[1:], user), false
 
 	case "tool":
+		if user == nil || user.Role == auth.RoleRead {
+			return ColorRed + "Permission denied: tools require write privileges\n" + ColorReset, false
+		}
 		return e.handleTool(parts[1:]), false
 
 	case "user":
@@ -159,7 +173,11 @@ func (e *Executor) handleLog(parts []string) string {
 		limit := 50
 		filter := ""
 
-		_, params := parseArgs(parts[1:])
+		args := parts
+		if len(args) > 0 {
+			args = args[1:]
+		}
+		_, params := parseArgs(args)
 		if lStr, ok := params["limit"]; ok {
 			if lVal, err := strconv.Atoi(lStr); err == nil && lVal > 0 {
 				limit = lVal
@@ -212,6 +230,8 @@ func (e *Executor) handleInterface(parts []string, user *auth.PublicUser) string
 
 	case "wireguard":
 		return e.handleInterfaceWireGuard(parts[1:], user)
+	case "aerotun":
+		return e.handleInterfaceAeroTUN(parts[1:], user)
 
 	case "eoip":
 		return e.handleInterfaceEoIP(parts[1:], user)
@@ -2054,14 +2074,28 @@ func (e *Executor) handleBandwidthTest(args []string) string {
 	if d, ok := params["direction"]; ok {
 		dir = d
 	}
+	switch dir {
+	case "transmit":
+		dir = "tx"
+	case "receive":
+		dir = "rx"
+	case "tx", "rx", "both":
+	default:
+		return cliError(fmt.Errorf("direction must be both, tx/transmit, or rx/receive"))
+	}
 	proto := "udp"
 	if p, ok := params["protocol"]; ok {
 		proto = p
+	}
+	if proto != "udp" && proto != "tcp" {
+		return cliError(fmt.Errorf("protocol must be udp or tcp"))
 	}
 	dur := 5 * time.Second
 	if dStr, ok := params["duration"]; ok {
 		if dVal, err := time.ParseDuration(dStr); err == nil && dVal >= time.Second {
 			dur = dVal
+		} else {
+			return cliError(fmt.Errorf("duration must be at least 1s"))
 		}
 	}
 
@@ -2072,15 +2106,28 @@ func (e *Executor) handleBandwidthTest(args []string) string {
 		Duration:  int(dur.Seconds()),
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), dur+3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dur+8*time.Second)
 	defer cancel()
 
 	if err := e.bwtestMgr.StartTest(ctx, req); err != nil {
 		return ColorRed + "Failed to initiate bandwidth test: " + err.Error() + ColorReset + "\n"
 	}
 
-	time.Sleep(dur + 500*time.Millisecond)
 	st := e.bwtestMgr.GetTestStatus()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for st.Running {
+		select {
+		case <-ctx.Done():
+			e.bwtestMgr.StopTest()
+			return cliError(fmt.Errorf("bandwidth test did not finish before the deadline; stop requested"))
+		case <-ticker.C:
+			st = e.bwtestMgr.GetTestStatus()
+		}
+	}
+	if st.Error != "" {
+		return cliError(fmt.Errorf("bandwidth test failed: %s", st.Error))
+	}
 
 	out := fmt.Sprintf("Bandwidth test to %s completed:\n", target)
 	if st.Summary != nil {
@@ -2091,8 +2138,6 @@ func (e *Executor) handleBandwidthTest(args []string) string {
 	} else if st.CurrentSample != nil {
 		out += fmt.Sprintf("  Tx Rate  : %.2f Mbps\n", st.CurrentSample.TxMbps)
 		out += fmt.Sprintf("  Rx Rate  : %.2f Mbps\n", st.CurrentSample.RxMbps)
-	} else if st.Error != "" {
-		out += fmt.Sprintf("  Error    : %s\n", st.Error)
 	} else {
 		out += "  Test finished.\n"
 	}
@@ -2283,6 +2328,7 @@ func (e *Executor) showHelp() string {
 	b.WriteString("  /interface                     - Network interface manager (print, enable, disable, set)\n")
 	b.WriteString("    /interface vlan              - VLAN virtual interfaces (print, add, remove)\n")
 	b.WriteString("    /interface bridge            - L2 Bridge and ports (print, add, remove, port)\n")
+	b.WriteString("    /interface aerotun           - Encrypted tunnels (print detail=yes, add, set, enable, disable, start, stop, remove, genkey)\n")
 	b.WriteString("    /interface wireguard         - WireGuard tunnels & peers (print, add, peers)\n")
 	b.WriteString("    /interface eoip              - Ethernet over IP GRE tunnels (print, add, remove)\n")
 	b.WriteString("    /interface vrrp              - Virtual Router Redundancy Protocol (print, add, remove)\n")

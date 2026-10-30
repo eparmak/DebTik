@@ -2,12 +2,17 @@ package aerotun
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
+	"runtime"
+	"sync"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/unix"
 )
 
 type VirtualDevice interface {
@@ -20,6 +25,9 @@ type VirtualDevice interface {
 // CreateDevice creates either a native Linux TUN device, or falls back to a high-speed
 // veth pair with AF_PACKET raw socket if running in an unprivileged container without /dev/net/tun.
 func CreateDevice(name string, mtu int, localCIDR string) (VirtualDevice, error) {
+	if _, err := net.InterfaceByName(name); err == nil {
+		return nil, fmt.Errorf("interface %s already exists", name)
+	}
 	if mtu <= 0 {
 		mtu = DefaultMTU
 	}
@@ -45,7 +53,7 @@ type nativeTun struct {
 }
 
 func createNativeTun(name string, mtu int, localCIDR string) (*nativeTun, error) {
-	fd, err := syscall.Open("/dev/net/tun", syscall.O_RDWR, 0)
+	fd, err := syscall.Open("/dev/net/tun", syscall.O_RDWR|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +67,7 @@ func createNativeTun(name string, mtu int, localCIDR string) (*nativeTun, error)
 	var ifr ifreq
 	copy(ifr.name[:], name)
 	// IFF_TUN = 0x0001, IFF_NO_PI = 0x1000
-	ifr.flags = 0x0001 | 0x1000
+	ifr.flags = 0x0001 | 0x1000 | 0x8000 // IFF_TUN_EXCL: never attach an existing device
 
 	_, _, errno := syscall.Syscall(
 		syscall.SYS_IOCTL,
@@ -73,11 +81,20 @@ func createNativeTun(name string, mtu int, localCIDR string) (*nativeTun, error)
 	}
 
 	// Configure MTU and IP
-	_ = exec.Command("ip", "link", "set", name, "mtu", fmt.Sprintf("%d", mtu)).Run()
-	_ = exec.Command("ip", "link", "set", name, "up").Run()
+	if _, err := runIP("link", "set", name, "mtu", fmt.Sprintf("%d", mtu)); err != nil {
+		_ = syscall.Close(fd)
+		return nil, err
+	}
+	if _, err := runIP("link", "set", name, "up"); err != nil {
+		_ = syscall.Close(fd)
+		return nil, err
+	}
 
 	if localCIDR != "" {
-		_ = exec.Command("ip", "addr", "add", localCIDR, "dev", name).Run()
+		if _, err := runIP("addr", "add", localCIDR, "dev", name); err != nil {
+			_ = syscall.Close(fd)
+			return nil, err
+		}
 	}
 
 	return &nativeTun{
@@ -95,9 +112,8 @@ func (t *nativeTun) Write(buf []byte) (int, error) {
 }
 
 func (t *nativeTun) Close() error {
-	err := t.file.Close()
-	_ = exec.Command("ip", "link", "delete", t.name).Run()
-	return err
+	// Non-persistent TUN interfaces disappear when the descriptor closes.
+	return t.file.Close()
 }
 
 func (t *nativeTun) Name() string {
@@ -109,13 +125,16 @@ func (t *nativeTun) Name() string {
 // ---------------------------------------------------------------------------
 
 type vethTun struct {
+	mu        sync.RWMutex
+	closed    bool
 	name      string
 	epName    string
 	sockFd    int
 	ifIndex   int
 	hwAddr    [6]byte
 	epHwAddr  [6]byte
-	packetBuf [2048]byte
+	packetBuf []byte
+	writeBuf  []byte
 }
 
 func createVethTun(name string, mtu int, localCIDR string) (*vethTun, error) {
@@ -124,9 +143,7 @@ func createVethTun(name string, mtu int, localCIDR string) (*vethTun, error) {
 		epName = epName[:15]
 	}
 
-	// Clean up any stale interfaces
-	_ = exec.Command("ip", "link", "delete", name).Run()
-	_ = exec.Command("ip", "link", "delete", epName).Run()
+	// Existing interfaces may belong to another tunnel: creation must fail safely.
 
 	// 1. Create veth pair
 	out, err := exec.Command("ip", "link", "add", name, "type", "veth", "peer", "name", epName).CombinedOutput()
@@ -135,16 +152,46 @@ func createVethTun(name string, mtu int, localCIDR string) (*vethTun, error) {
 	}
 
 	// 2. Set Point-to-Point / ARP off behavior
-	_ = exec.Command("ip", "link", "set", name, "arp", "off").Run()
-	_ = exec.Command("ip", "link", "set", epName, "arp", "off").Run()
-	_ = exec.Command("ip", "link", "set", name, "mtu", fmt.Sprintf("%d", mtu)).Run()
-	_ = exec.Command("ip", "link", "set", epName, "mtu", fmt.Sprintf("%d", mtu)).Run()
-	_ = exec.Command("ip", "link", "set", name, "up").Run()
-	_ = exec.Command("ip", "link", "set", epName, "up").Run()
+	if _, err := runIP("link", "set", name, "arp", "off"); err != nil {
+		_ = exec.Command("ip", "link", "delete", name).Run()
+		return nil, err
+	}
+	if _, err := runIP("link", "set", epName, "arp", "off"); err != nil {
+		_ = exec.Command("ip", "link", "delete", name).Run()
+		return nil, err
+	}
+	if _, err := runIP("link", "set", name, "mtu", fmt.Sprintf("%d", mtu)); err != nil {
+		_ = exec.Command("ip", "link", "delete", name).Run()
+		return nil, err
+	}
+	if _, err := runIP("link", "set", epName, "mtu", fmt.Sprintf("%d", mtu)); err != nil {
+		_ = exec.Command("ip", "link", "delete", name).Run()
+		return nil, err
+	}
+	if _, err := runIP("link", "set", name, "up"); err != nil {
+		_ = exec.Command("ip", "link", "delete", name).Run()
+		return nil, err
+	}
+	if _, err := runIP("link", "set", epName, "up"); err != nil {
+		_ = exec.Command("ip", "link", "delete", name).Run()
+		return nil, err
+	}
 
 	// 3. Assign IP to main device
 	if localCIDR != "" {
-		_ = exec.Command("ip", "addr", "add", localCIDR, "dev", name).Run()
+		if _, err := runIP("addr", "add", localCIDR, "dev", name); err != nil {
+			_ = exec.Command("ip", "link", "delete", name).Run()
+			return nil, err
+		}
+	}
+
+	// Raw sockets do not complete CHECKSUM_PARTIAL or segment GSO packets.
+	// Disable these features on both ends before any traffic can be forwarded.
+	for _, iface := range []string{name, epName} {
+		if err := disableOffloads(iface); err != nil {
+			_ = exec.Command("ip", "link", "delete", name).Run()
+			return nil, err
+		}
 	}
 
 	// 4. Get endpoint interface index
@@ -156,13 +203,16 @@ func createVethTun(name string, mtu int, localCIDR string) (*vethTun, error) {
 
 	// 5. Open AF_PACKET raw socket bound to endpoint
 	// htons(ETH_P_ALL) = 0x0300
-	const ethPAll = 0x0300
-	sockFd, err := syscall.Socket(syscall.AF_PACKET, syscall.SOCK_RAW, int(htons(syscall.ETH_P_ALL)))
+	sockFd, err := syscall.Socket(syscall.AF_PACKET, syscall.SOCK_RAW|syscall.SOCK_CLOEXEC, int(htons(syscall.ETH_P_ALL)))
 	if err != nil {
 		_ = exec.Command("ip", "link", "delete", name).Run()
 		return nil, fmt.Errorf("failed to open raw AF_PACKET socket: %w", err)
 	}
 
+	// PACKET_IGNORE_OUTGOING avoids injecting locally sent frames back into VPN.
+	_ = syscall.SetsockoptInt(sockFd, 263, 23, 1)
+	// A receive timeout lets Close reliably stop a blocked raw-socket reader.
+	_ = syscall.SetsockoptTimeval(sockFd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &syscall.Timeval{Sec: 1})
 	addr := syscall.SockaddrLinklayer{
 		Protocol: htons(syscall.ETH_P_ALL),
 		Ifindex:  epIface.Index,
@@ -174,6 +224,7 @@ func createVethTun(name string, mtu int, localCIDR string) (*vethTun, error) {
 	}
 
 	dev := &vethTun{
+		packetBuf: make([]byte, mtu+14), writeBuf: make([]byte, mtu+14),
 		name:    name,
 		epName:  epName,
 		sockFd:  sockFd,
@@ -192,9 +243,21 @@ func createVethTun(name string, mtu int, localCIDR string) (*vethTun, error) {
 
 func (v *vethTun) Read(buf []byte) (int, error) {
 	for {
-		n, _, err := syscall.Recvfrom(v.sockFd, v.packetBuf[:], 0)
+		v.mu.RLock()
+		if v.closed {
+			v.mu.RUnlock()
+			return 0, net.ErrClosed
+		}
+		n, addr, err := syscall.Recvfrom(v.sockFd, v.packetBuf[:], 0)
+		v.mu.RUnlock()
+		if errors.Is(err, syscall.EAGAIN) || errors.Is(err, syscall.EINTR) {
+			continue
+		}
 		if err != nil {
 			return 0, err
+		}
+		if ll, ok := addr.(*syscall.SockaddrLinklayer); ok && ll.Pkttype == syscall.PACKET_OUTGOING {
+			continue
 		}
 		if n <= 14 {
 			continue // Too small for ethernet frame
@@ -220,12 +283,10 @@ func (v *vethTun) Write(buf []byte) (int, error) {
 
 	// Build raw Ethernet frame to inject into endpoint
 	frameLen := 14 + len(buf)
-	var frame []byte
-	if frameLen <= len(v.packetBuf) {
-		frame = v.packetBuf[:frameLen]
-	} else {
-		frame = make([]byte, frameLen)
+	if frameLen > len(v.writeBuf) {
+		return 0, fmt.Errorf("packet exceeds configured veth MTU")
 	}
+	frame := v.writeBuf[:frameLen] // Separate reusable RX/TX storage; one writer per device.
 
 	// Dst MAC: main interface, Src MAC: endpoint
 	copy(frame[0:6], v.hwAddr[:])
@@ -246,6 +307,11 @@ func (v *vethTun) Write(buf []byte) (int, error) {
 	}
 	copy(addr.Addr[:], v.hwAddr[:])
 
+	v.mu.RLock()
+	defer v.mu.RUnlock()
+	if v.closed {
+		return 0, net.ErrClosed
+	}
 	err := syscall.Sendto(v.sockFd, frame, 0, &addr)
 	if err != nil {
 		return 0, err
@@ -254,7 +320,14 @@ func (v *vethTun) Write(buf []byte) (int, error) {
 }
 
 func (v *vethTun) Close() error {
+	v.mu.Lock()
+	if v.closed {
+		v.mu.Unlock()
+		return nil
+	}
+	v.closed = true
 	_ = syscall.Close(v.sockFd)
+	v.mu.Unlock()
 	_ = exec.Command("ip", "link", "delete", v.name).Run()
 	return nil
 }
@@ -265,4 +338,33 @@ func (v *vethTun) Name() string {
 
 func htons(n uint16) uint16 {
 	return (n<<8)&0xff00 | (n>>8)&0x00ff
+}
+
+// Linux ethtool ioctls avoid requiring an external ethtool executable in LXC.
+func disableOffloads(name string) error {
+	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(fd)
+	for _, cmd := range []uint32{0x1f, 0x24, 0x2c, 0x17} { // TSO, GSO, GRO, TX checksum
+		value := struct{ Command, Data uint32 }{Command: cmd}
+		ifr := struct {
+			Name [16]byte
+			Data unsafe.Pointer
+			Pad  [16]byte
+		}{Data: unsafe.Pointer(&value)}
+		copy(ifr.Name[:], name)
+		_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), 0x8946, uintptr(unsafe.Pointer(&ifr)))
+		var err error
+		if errno != 0 {
+			err = errno
+		}
+		runtime.KeepAlive(&value)
+		// Unsupported offloads are already unavailable on this device.
+		if err != nil && !errors.Is(err, unix.EOPNOTSUPP) {
+			return fmt.Errorf("disable offload %#x on %s: %w", cmd, name, err)
+		}
+	}
+	return nil
 }
