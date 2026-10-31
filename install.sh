@@ -30,6 +30,7 @@ install -d -m 0700 /var/lib/debtik/update
 if [[ $commit =~ ^[a-f0-9]{40}$ ]]; then printf '%s\n' "$commit" > /var/lib/debtik/update/installed_commit; fi
 install -d -m 0755 /usr/local/libexec
 install -m 0750 scripts/debtik-update /usr/local/libexec/debtik-update
+install -m 0750 scripts/release-version.py /usr/local/libexec/debtik-release-version
 install -d -m 0755 /etc/network/interfaces.d
 for name in proxmox-router debtik-cli; do
   if [[ -f /usr/local/bin/$name ]]; then cp -p "/usr/local/bin/$name" "/usr/local/bin/$name.previous"; fi
@@ -42,4 +43,5 @@ systemctl daemon-reload
 systemctl enable proxmox-router.service
 systemctl restart proxmox-router.service
 systemctl is-active --quiet proxmox-router.service
+install -m 0600 VERSION /var/lib/debtik/update/installed_version
 echo 'DebTik installed: http://<host>/ and debtik-cli'

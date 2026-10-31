@@ -17245,9 +17245,8 @@ async function loadUpdateStatus(populate = true) {
     if (!res.ok) throw new Error(await responseError(res));
     const data = await res.json();
     if (populate && document.activeElement?.id !== 'update-repository') document.getElementById('update-repository').value = data.repository || '';
-    if (populate && document.activeElement?.id !== 'update-branch') document.getElementById('update-branch').value = data.branch || 'master';
     if (populate && document.activeElement?.id !== 'update-tls-pin') document.getElementById('update-tls-pin').value = data.tls_key_pin || '';
-    document.getElementById('update-installed').textContent = data.installed_commit || 'unknown';
+    document.getElementById('update-installed').textContent = data.installed_version || 'unknown';
     document.getElementById('update-state').textContent = data.state || 'idle';
     document.getElementById('update-log').textContent = data.log || '';
   } catch (err) { showToast('Update Status', err.message, 'error'); }
@@ -17255,10 +17254,12 @@ async function loadUpdateStatus(populate = true) {
 async function saveUpdateConfig() {
   try {
     const repository = document.getElementById('update-repository').value.trim();
-    const branch = document.getElementById('update-branch').value.trim();
+    const branch = 'master';
     const tls_key_pin = document.getElementById('update-tls-pin').value.trim();
     const res = await fetch(`${API_BASE}/update/config`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({repository,branch,tls_key_pin})});
     if (!res.ok) throw new Error(await responseError(res));
+    document.getElementById('update-install-button').disabled = true;
+    document.getElementById('update-available').textContent = '—';
     showToast('Update Source Saved', 'Repository and branch saved', 'success');
     await loadUpdateStatus(false);
   } catch (err) { showToast('Update Source', err.message, 'error'); }
@@ -17268,12 +17269,13 @@ async function checkUpdate() {
     const res = await fetch(`${API_BASE}/update/check`, {method:'POST'});
     if (!res.ok) throw new Error(await responseError(res));
     const data = await res.json();
-    document.getElementById('update-available').textContent = data.available_commit;
-    showToast('Git Check', data.update_available ? 'An update is available' : 'Already at the selected commit', 'info');
+    document.getElementById('update-available').textContent = data.available_version;
+    document.getElementById('update-install-button').disabled = !data.update_available;
+    showToast('Git Check', data.update_available ? 'An update is available' : 'No newer version available', 'info');
   } catch (err) { showToast('Git Check Failed', err.message, 'error'); }
 }
 async function startUpdate(action) {
-  if (!confirm(action === 'rollback' ? 'Restore the previous version and restart DebTik?' : 'Install the selected Git branch and restart DebTik?')) return;
+  if (!confirm(action === 'rollback' ? 'Restore the previous version and restart DebTik?' : 'Install the newer release version and restart DebTik?')) return;
   try {
     const res = await fetch(`${API_BASE}/update/${action}`, {method:'POST'});
     if (!res.ok) throw new Error(await responseError(res));
