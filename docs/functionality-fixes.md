@@ -1,4 +1,4 @@
-# DebTik 1.2.0 — functionality corrections
+# DebTik 1.2.1 — functionality corrections
 
 This release addresses the 2026-10-31 functionality review. Changes were tested
 before deployment; disruptive tests use private mount and network namespaces.
@@ -70,3 +70,11 @@ Kernel integration tests use private namespaces and temporary filesystem binds:
 Public CA issuance is not triggered by tests. Renewal selection and account-key
 reuse are unit tested; actual renewal depends on the configured public domain
 and challenge connectivity.
+
+## Legacy updater environment
+
+Version 1.2.1 explicitly sets Go cache paths because transient systemd units may
+omit HOME. An existing 1.1.0 helper can fail before installing this fix with
+`module cache not found`. Such an installation needs its first upgrade started
+with HOME set, or the current helper installed once from this checkout.
+Subsequent updates use the corrected helper automatically.

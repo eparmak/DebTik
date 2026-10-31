@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 umask 077
+# Transient systemd units may omit HOME; Go needs explicit cache locations.
+export HOME=${HOME:-/root}
+export GOPATH=${GOPATH:-/var/cache/debtik/go}
+export GOCACHE=${GOCACHE:-/var/cache/debtik/go-build}
+mkdir -p "$GOPATH" "$GOCACHE"
 base=/var/lib/debtik/update
 mkdir -p "$base"
 exec 9>"$base/lock"
