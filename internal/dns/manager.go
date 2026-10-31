@@ -92,7 +92,28 @@ func (m *Manager) saveLocked() error {
 }
 
 // applyLocked renders the dnsmasq DNS configuration and updates /etc/resolv.conf.
-func (m *Manager) applyLocked() error {
+func (m *Manager) applyLocked() (result error) {
+	oldConfig, configErr := os.ReadFile(DnsmasqDNSConf)
+	oldResolver, resolverErr := os.ReadFile(SystemResolvConf)
+	wasRunning := exec.Command("systemctl", "is-active", "--quiet", "dnsmasq").Run() == nil
+	defer func() {
+		if result != nil {
+			if configErr == nil {
+				_ = os.WriteFile(DnsmasqDNSConf, oldConfig, 0644)
+			} else if os.IsNotExist(configErr) {
+				_ = os.Remove(DnsmasqDNSConf)
+			}
+			if resolverErr == nil {
+				_ = os.WriteFile(SystemResolvConf, oldResolver, 0644)
+			}
+			if wasRunning {
+				if err := exec.Command("systemctl", "restart", "dnsmasq").Run(); err != nil {
+					result = fmt.Errorf("DNS apply failed: %v; previous config restart failed: %w", result, err)
+				}
+			}
+		}
+	}()
+
 	var sb strings.Builder
 	sb.WriteString("# ==================================================================\n")
 	sb.WriteString("# Enterprise Router DNS Forwarder & Cache Configuration\n")
@@ -199,11 +220,13 @@ func (m *Manager) applyLocked() error {
 		rsb.WriteString(fmt.Sprintf("search %s\n", domain))
 	}
 
-	_ = os.WriteFile(SystemResolvConf, []byte(rsb.String()), 0644)
+	if err := os.WriteFile(SystemResolvConf, []byte(rsb.String()), 0644); err != nil {
+		return err
+	}
 
 	// Restart dnsmasq to re-read all configuration files
 	if err := exec.Command("systemctl", "restart", "dnsmasq").Run(); err != nil {
-		log.Printf("[DNS] Failed to restart dnsmasq: %v", err)
+		return fmt.Errorf("failed to restart dnsmasq: %w", err)
 	}
 
 	return nil

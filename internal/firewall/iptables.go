@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"net"
 	"os"
 	"os/exec"
 	"sort"
@@ -37,6 +38,10 @@ func ReadRuleCounters(filterRules []FilterRule, natRules []NATRule, mangleRules 
 		return nil, err
 	}
 
+	if v6, err := exec.Command("ip6tables-save", "-c").Output(); err == nil {
+		out = append(out, '\n')
+		out = append(out, v6...)
+	}
 	counters := make(map[string][2]uint64)
 	scanner := bufio.NewScanner(bytes.NewReader(out))
 
@@ -356,7 +361,7 @@ func buildNATRuleLines(r NATRule) []string {
 			if r.ToAddresses != "" {
 				target := r.ToAddresses
 				if r.ToPorts != "" {
-					target = fmt.Sprintf("%s:%s", r.ToAddresses, r.ToPorts)
+					target = net.JoinHostPort(r.ToAddresses, r.ToPorts)
 				}
 				args = append(args, fmt.Sprintf("-j SNAT --to-source %s", target))
 			} else {
@@ -366,7 +371,7 @@ func buildNATRuleLines(r NATRule) []string {
 			if r.ToAddresses != "" {
 				target := r.ToAddresses
 				if r.ToPorts != "" {
-					target = fmt.Sprintf("%s:%s", r.ToAddresses, r.ToPorts)
+					target = net.JoinHostPort(r.ToAddresses, r.ToPorts)
 				}
 				args = append(args, fmt.Sprintf("-j DNAT --to-destination %s", target))
 			}
@@ -629,11 +634,21 @@ func appendMatchCriteria(args []string, srcAddr, dstAddr, proto, srcPort, dstPor
 
 // ApplyIPTables executes `iptables-restore` with the given rule set payload
 func ApplyIPTables(payload string) error {
-	cmd := exec.Command("iptables-restore", "-c")
-	cmd.Stdin = strings.NewReader(payload)
-	out, err := cmd.CombinedOutput()
+	live, err := exec.Command("iptables-save").Output()
 	if err != nil {
-		return fmt.Errorf("failed to apply iptables: %s: %w", string(out), err)
+		return fmt.Errorf("cannot snapshot existing firewall: %w", err)
+	}
+	payload = ownedPayload(payload, string(live))
+	for _, test := range []bool{true, false} {
+		args := []string{"--noflush", "-c"}
+		if test {
+			args = append(args, "--test")
+		}
+		cmd := exec.Command("iptables-restore", args...)
+		cmd.Stdin = strings.NewReader(payload)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("iptables apply (test=%v) failed: %s: %w", test, out, err)
+		}
 	}
 	return nil
 }

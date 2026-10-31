@@ -3807,9 +3807,9 @@ async function loadFirewall(populateDropdowns = true) {
     const bGeo = document.getElementById('fw-badge-geo');
     if (bGeo) bGeo.innerText = state.geoStatus?.enabled_count || 0;
 
-    const sigFilter = (state.filterRules || []).map(r => `${r.id}:${r.chain}:${r.action}:${r.disabled}`).join(';');
-    const sigNat = (state.natRules || []).map(r => `${r.id}:${r.chain}:${r.action}:${r.disabled}`).join(';');
-    const sigMangle = (state.mangleRules || []).map(r => `${r.id}:${r.chain}:${r.action}:${r.disabled}`).join(';');
+    const sigFilter = (state.filterRules || []).map(r => JSON.stringify({...r, packets: 0, bytes: 0})).join(';');
+    const sigNat = (state.natRules || []).map(r => JSON.stringify({...r, packets: 0, bytes: 0})).join(';');
+    const sigMangle = (state.mangleRules || []).map(r => JSON.stringify({...r, packets: 0, bytes: 0})).join(';');
     const sigAddr = (state.addressLists || []).map(a => `${a.id}:${a.name}:${a.address}:${a.disabled}`).join(';');
 
     const tbodyFilter = document.getElementById('filter-table-body');
@@ -3910,7 +3910,7 @@ function renderFilterRules() {
       <td class="py-2.5 px-3 font-bold text-white">${r.chain}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.src_address, r.src_address_list, r.src_geoip)}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.dst_address, r.dst_address_list, r.dst_geoip)}</td>
-      <td class="py-2.5 px-3 text-cyan-400 uppercase">${r.protocol || 'all'}</td>
+      <td class="py-2.5 px-3 text-cyan-400 uppercase">${r.protocol || 'all'} <span class="text-[9px] text-slate-500">IPv${r.ip_version || 4}</span></td>
       <td class="py-2.5 px-3 text-amber-400">${ports || '-'}</td>
       <td class="py-2.5 px-3 text-emerald-400">${ifaces || '-'}</td>
       <td class="py-2.5 px-3">${renderActionBadge(r.action)}${actionExtra}</td>
@@ -4156,6 +4156,7 @@ function openAddFilterModal() {
   const badge = document.getElementById('fw-modal-badge');
   if (badge) badge.innerText = 'New...';
   document.getElementById('filter-modal-id').value = '';
+  document.getElementById('filter-modal-family').value = '4';
   document.getElementById('filter-modal-enabled').checked = true;
   document.getElementById('filter-modal-comment').value = '';
   document.getElementById('filter-modal-chain').value = 'forward';
@@ -4196,6 +4197,7 @@ function openEditFilterModal(id) {
   if (badge) badge.innerText = `#${r.order != null ? r.order : r.id}`;
 
   document.getElementById('filter-modal-id').value = r.id;
+  document.getElementById('filter-modal-family').value = String(r.ip_version || 4);
   document.getElementById('filter-modal-enabled').checked = !r.disabled;
   document.getElementById('filter-modal-comment').value = r.comment || '';
   document.getElementById('filter-modal-chain').value = r.chain || 'forward';
@@ -4453,6 +4455,7 @@ async function applyFilterRule(closeAfter = false) {
   }
 
   const payload = {
+    ip_version: Number(document.getElementById('filter-modal-family').value),
     id,
     chain,
     action,
@@ -4758,7 +4761,7 @@ function renderNATRules() {
       <td class="py-2.5 px-3 font-bold text-amber-400">${r.chain}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.src_address, r.src_address_list, r.src_geoip)}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.dst_address, r.dst_address_list, r.dst_geoip)}</td>
-      <td class="py-2.5 px-3 text-cyan-400 uppercase">${r.protocol || 'all'}${r.dst_port ? ':' + r.dst_port : ''}</td>
+      <td class="py-2.5 px-3 text-cyan-400 uppercase">${r.protocol || 'all'}${r.dst_port ? ':' + r.dst_port : ''} <span class="text-[9px] text-slate-500">IPv${r.ip_version || 4}</span></td>
       <td class="py-2.5 px-3 text-emerald-400">${ifaces || '-'}</td>
       <td class="py-2.5 px-3">${renderActionBadge(r.action)}</td>
       <td class="py-2.5 px-3 font-mono text-xs">${toTarget}</td>
@@ -4934,6 +4937,7 @@ function openAddNATModal() {
   const badge = document.getElementById('nat-modal-badge');
   if (badge) badge.innerText = 'New...';
   document.getElementById('nat-modal-id').value = '';
+  document.getElementById('nat-modal-family').value = '4';
   document.getElementById('nat-modal-enabled').checked = true;
   document.getElementById('nat-modal-comment').value = '';
   document.getElementById('nat-modal-chain').value = 'srcnat';
@@ -4976,6 +4980,7 @@ function openEditNATModal(id) {
   if (badge) badge.innerText = `#${r.order != null ? r.order : r.id}`;
 
   document.getElementById('nat-modal-id').value = r.id;
+  document.getElementById('nat-modal-family').value = String(r.ip_version || 4);
   document.getElementById('nat-modal-enabled').checked = !r.disabled;
   document.getElementById('nat-modal-comment').value = r.comment || '';
   document.getElementById('nat-modal-chain').value = r.chain || 'srcnat';
@@ -5148,6 +5153,7 @@ async function applyNATRule(closeAfter = false) {
   const usesPort = ['src-nat', 'dst-nat', 'netmap', 'same', 'socksify', 'endpoint-independent-nat', 'redirect', 'masquerade'].includes(action);
 
   const payload = {
+    ip_version: Number(document.getElementById('nat-modal-family').value),
     id,
     chain,
     action,
@@ -5598,6 +5604,7 @@ function openAddMangleModal() {
   const badge = document.getElementById('mangle-modal-badge');
   if (badge) badge.innerText = 'New...';
   document.getElementById('mangle-modal-id').value = '';
+  document.getElementById('mangle-modal-family').value = '4';
   document.getElementById('mangle-modal-enabled').checked = true;
   document.getElementById('mangle-modal-comment').value = '';
   document.getElementById('mangle-modal-chain').value = 'prerouting';
@@ -5642,6 +5649,7 @@ function openEditMangleModal(id) {
   if (badge) badge.innerText = `#${r.order != null ? r.order : r.id}`;
 
   document.getElementById('mangle-modal-id').value = r.id;
+  document.getElementById('mangle-modal-family').value = String(r.ip_version || 4);
   document.getElementById('mangle-modal-enabled').checked = !r.disabled;
   document.getElementById('mangle-modal-comment').value = r.comment || '';
   document.getElementById('mangle-modal-chain').value = r.chain || 'prerouting';
@@ -5862,6 +5870,7 @@ async function applyMangleRule(closeAfter = false) {
   }
 
   const payload = {
+    ip_version: Number(document.getElementById('mangle-modal-family').value),
     id,
     chain,
     action,
@@ -10859,7 +10868,7 @@ function openAddBridgeModal() {
   document.getElementById('bridge-modal-name').disabled = false;
   document.getElementById('bridge-modal-mtu').value = '1500';
   document.getElementById('bridge-modal-mac').value = '';
-  document.getElementById('bridge-modal-stp').value = 'rstp';
+  document.getElementById('bridge-modal-stp').value = 'stp';
   document.getElementById('bridge-modal-priority').value = '32768';
   document.getElementById('bridge-modal-vlanfiltering').checked = false;
   document.getElementById('bridge-modal-pvid').value = '1';
@@ -10880,7 +10889,7 @@ function openEditBridgeModal(id) {
   document.getElementById('bridge-modal-name').disabled = true;
   document.getElementById('bridge-modal-mtu').value = b.mtu || 1500;
   document.getElementById('bridge-modal-mac').value = b.mac_address || '';
-  document.getElementById('bridge-modal-stp').value = b.stp || 'rstp';
+  document.getElementById('bridge-modal-stp').value = b.stp || 'stp';
   document.getElementById('bridge-modal-priority').value = b.priority || 32768;
   document.getElementById('bridge-modal-vlanfiltering').checked = !!b.vlan_filtering;
   document.getElementById('bridge-modal-pvid').value = b.pvid || 1;
@@ -16955,6 +16964,7 @@ function renderCertificatesTable() {
         <td class="py-3 px-4 max-w-xs">${sansHtml}</td>
         <td class="py-3 px-4 whitespace-nowrap text-xs text-slate-300">
           <span>${validStr}</span> ${validBadge}
+          ${c.type === 'acme' ? `<div class="text-[10px] ${c.renewal_error ? 'text-rose-400' : 'text-slate-400'}">${c.renewal_error ? 'Renewal failed: ' + escapeHtml(c.renewal_error) : 'Automatic renewal enabled'}</div>` : ''}
           <div class="text-[10px] text-slate-500">${c.key_type || ''}</div>
         </td>
         <td class="py-3 px-4 text-right whitespace-nowrap">

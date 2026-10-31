@@ -5805,6 +5805,7 @@
         <!-- Form Content Container (Scrollable) -->
         <form id="fw-rule-form" onsubmit="event.preventDefault(); applyFilterRule(true);" class="flex-1 overflow-y-auto px-4 py-3 min-w-0 space-y-1">
           <input type="hidden" id="filter-modal-id">
+          <label class="block text-xs text-slate-300">IP family<select id="filter-modal-family" class="bg-slate-800 rounded p-2 ml-2"><option value="4">IPv4</option><option value="6">IPv6</option></select></label>
 
           <!-- TAB PANE: GENERAL -->
           <div id="fw-pane-general" class="fw-rule-pane space-y-1">
@@ -6783,6 +6784,7 @@
         <!-- Form Content Container (Scrollable) -->
         <form id="nat-rule-form" onsubmit="event.preventDefault(); applyNATRule(true);" class="flex-1 overflow-y-auto px-4 py-3 min-w-0 space-y-1">
           <input type="hidden" id="nat-modal-id">
+          <label class="block text-xs text-slate-300">IP family<select id="nat-modal-family" class="bg-slate-800 rounded p-2 ml-2"><option value="4">IPv4</option><option value="6">IPv6</option></select></label>
 
           <!-- TAB PANE: GENERAL (Screenshot 1) -->
           <div id="nat-pane-general" class="nat-rule-pane space-y-1">
@@ -7711,6 +7713,7 @@
         <!-- Form Content Container (Scrollable) -->
         <form id="mangle-rule-form" onsubmit="event.preventDefault(); applyMangleRule(true);" class="flex-1 overflow-y-auto px-4 py-3 min-w-0 space-y-1">
           <input type="hidden" id="mangle-modal-id">
+          <label class="block text-xs text-slate-300">IP family<select id="mangle-modal-family" class="bg-slate-800 rounded p-2 ml-2"><option value="4">IPv4</option><option value="6">IPv6</option></select></label>
 
           <!-- TAB PANE: GENERAL (Screenshot 1) -->
           <div id="mangle-pane-general" class="mangle-rule-pane space-y-1">
@@ -11389,8 +11392,8 @@
           <div>
             <label class="block font-semibold text-slate-300 mb-1.5">STP Protocol</label>
             <select id="bridge-modal-stp" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
-              <option value="rstp" selected>RSTP (Rapid STP - Recommended)</option>
-              <option value="stp">STP (IEEE 802.1D)</option>
+              <option value="rstp">RSTP (requires mstpd)</option>
+              <option value="stp" selected>STP (IEEE 802.1D)</option>
               <option value="none">none (Disable STP)</option>
             </select>
           </div>
@@ -11497,8 +11500,8 @@
             <span class="text-white font-semibold">MAC Learning</span>
           </label>
           <label class="flex items-center space-x-2 cursor-pointer">
-            <input type="checkbox" id="bridge-port-modal-ingressfiltering" class="rounded bg-slate-800 border-slate-700 text-sky-500">
-            <span class="text-white font-semibold">Ingress Filtering</span>
+            <input type="checkbox" id="bridge-port-modal-ingressfiltering" disabled class="rounded bg-slate-800 border-slate-700 text-sky-500">
+            <span class="text-white font-semibold">Ingress filtering (controlled by bridge VLAN filtering)</span>
           </label>
         </div>
 

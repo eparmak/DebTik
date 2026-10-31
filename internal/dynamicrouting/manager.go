@@ -664,7 +664,7 @@ func (m *Manager) applyBirdConfig() error {
 	// Live reload without packet loss
 	reloadOut, reloadErr := birdcExec("configure")
 	if reloadErr != nil {
-		log.Printf("[DynamicRouting] birdc configure notice: %s", string(reloadOut))
+		return fmt.Errorf("BIRD reload failed: %s: %w", string(reloadOut), reloadErr)
 	}
 
 	return nil
@@ -957,12 +957,21 @@ func (m *Manager) ListOSPFInstances() []OSPFInstance {
 	defer m.mu.RUnlock()
 
 	out, err := birdcExec("show protocols")
-	birdUp := err == nil && strings.Contains(string(out), "OSPF") && strings.Contains(string(out), "up")
+	protocols := map[string]bool{}
+	if err == nil {
+		for _, line := range strings.Split(string(out), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) >= 4 && fields[1] == "OSPF" {
+				protocols[fields[0]] = fields[3] == "up"
+			}
+		}
+	}
 
 	res := make([]OSPFInstance, len(m.config.OSPFInstances))
 	for i, inst := range m.config.OSPFInstances {
 		instCopy := inst
-		if birdUp && !inst.Disabled {
+		instCopy.Running = false
+		if protocols[sanitizeIdentifier("ospf", inst.Name)] && !inst.Disabled {
 			instCopy.Running = true
 		}
 		res[i] = instCopy

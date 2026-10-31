@@ -83,14 +83,20 @@ func (m *RoutingManager) load() {
 func (m *RoutingManager) save() error {
 	_ = os.MkdirAll("/etc/proxmox-router/routing", 0755)
 
-	if d, err := json.MarshalIndent(m.staticRoutes, "", "  "); err == nil {
-		_ = os.WriteFile(StaticRoutesStorePath, d, 0600)
+	if data, err := json.MarshalIndent(m.staticRoutes, "", "  "); err != nil {
+		return err
+	} else if err = os.WriteFile(StaticRoutesStorePath, data, 0600); err != nil {
+		return err
 	}
-	if d, err := json.MarshalIndent(m.policyRules, "", "  "); err == nil {
-		_ = os.WriteFile(PolicyRulesStorePath, d, 0600)
+	if data, err := json.MarshalIndent(m.policyRules, "", "  "); err != nil {
+		return err
+	} else if err = os.WriteFile(PolicyRulesStorePath, data, 0600); err != nil {
+		return err
 	}
-	if d, err := json.MarshalIndent(m.customTables, "", "  "); err == nil {
-		_ = os.WriteFile(CustomTablesStorePath, d, 0600)
+	if data, err := json.MarshalIndent(m.customTables, "", "  "); err != nil {
+		return err
+	} else if err = os.WriteFile(CustomTablesStorePath, data, 0600); err != nil {
+		return err
 	}
 	return nil
 }
@@ -193,7 +199,7 @@ func (m *RoutingManager) syncAllRoutesWorker() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.cleanRogueDefaultRoutes()
+	// Unmanaged routes belong to DHCP, the host or other routing daemons.
 
 	liveRoutes, err := netlink.RouteList(nil, netlink.FAMILY_V4)
 	if err != nil {
@@ -232,14 +238,16 @@ func (m *RoutingManager) syncAllRoutesWorker() {
 			seen[k] = true
 			if !kernelRouteGroups[k] {
 				log.Printf("[RouteSync] Missing kernel route %s table %s (id %d) metric %d -> Restoring", normDst, r.RoutingTable, tableID, r.Distance)
-				_ = m.syncRouteGroupToKernel(r.DstAddress, r.RoutingTable, r.Distance)
+				if err := m.syncRouteGroupToKernel(r.DstAddress, r.RoutingTable, r.Distance); err != nil {
+					log.Printf("route synchronization failed: %v", err)
+				}
 			}
 		}
 	}
 }
 
 func (m *RoutingManager) applyAll() {
-	m.cleanRogueDefaultRoutes()
+	// Unmanaged routes belong to DHCP, the host or other routing daemons.
 
 	// Apply all static routes grouped by (dst, table, distance) for ECMP
 	type groupKey struct {
@@ -512,9 +520,21 @@ func (m *RoutingManager) ListRoutes() []RouteItem {
 	return liveRoutes
 }
 
-func (m *RoutingManager) SaveRoute(r RouteItem) error {
+func (m *RoutingManager) SaveRoute(r RouteItem) (err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	before := append([]RouteItem(nil), m.staticRoutes...)
+	dirty, applied := false, false
+	defer func() {
+		if err != nil && dirty {
+			m.staticRoutes = before
+			if applied {
+				_ = m.syncRouteGroupToKernel(r.DstAddress, r.RoutingTable, r.Distance)
+			}
+			m.applyAll()
+			_ = m.save()
+		}
+	}()
 
 	if r.DstAddress == "" {
 		return fmt.Errorf("destination address is required")
@@ -525,6 +545,10 @@ func (m *RoutingManager) SaveRoute(r RouteItem) error {
 	if r.RoutingTable == "" {
 		r.RoutingTable = "main"
 	}
+	if _, _, parseErr := net.ParseCIDR(r.DstAddress); parseErr != nil && net.ParseIP(r.DstAddress) == nil {
+		return fmt.Errorf("invalid destination: %s", r.DstAddress)
+	}
+	dirty = true
 	r.Static = true
 
 	// 1. If old route details are provided from edit modal, remove old route first
@@ -617,16 +641,23 @@ func (m *RoutingManager) SaveRoute(r RouteItem) error {
 		}
 	}
 
-	_ = m.save()
+	if saveErr := m.save(); saveErr != nil {
+		return saveErr
+	}
 
-	_ = m.syncRouteGroupToKernel(r.DstAddress, r.RoutingTable, r.Distance)
+	if err := m.syncRouteGroupToKernel(r.DstAddress, r.RoutingTable, r.Distance); err != nil {
+		return err
+	}
+	applied = true
 	if r.OldDstAddress != "" {
 		oldDist := 0
 		if r.OldDistance != nil {
 			oldDist = *r.OldDistance
 		}
 		if r.OldDstAddress != r.DstAddress || r.OldRoutingTable != r.RoutingTable || oldDist != r.Distance {
-			_ = m.syncRouteGroupToKernel(r.OldDstAddress, r.OldRoutingTable, oldDist)
+			if err := m.syncRouteGroupToKernel(r.OldDstAddress, r.OldRoutingTable, oldDist); err != nil {
+				return err
+			}
 		}
 	}
 

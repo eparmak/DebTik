@@ -33,6 +33,7 @@ type ServiceHook func(serviceName string, port int, disabled bool) error
 
 type Manager struct {
 	mu       sync.RWMutex
+	applyMu  sync.Mutex
 	filePath string
 	services map[string]Service
 	hooks    map[string]ServiceHook
@@ -189,8 +190,15 @@ func (m *Manager) GetService(name string) (Service, bool) {
 }
 
 func (m *Manager) SetServiceState(name string, disabled bool) error {
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	locked := true
+	defer func() {
+		if locked {
+			m.mu.Unlock()
+		}
+	}()
 
 	key := normalizeServiceName(name)
 	svc, ok := m.services[key]
@@ -198,28 +206,48 @@ func (m *Manager) SetServiceState(name string, disabled bool) error {
 		return fmt.Errorf("service %q not found", name)
 	}
 
+	previous := svc
 	svc.Disabled = disabled
 	m.services[key] = svc
 
 	if err := m.saveLocked(); err != nil {
+		m.services[key] = previous
 		return err
 	}
 
 	logging.Log("system,info", "Service %s state changed: disabled=%t", key, disabled)
 
 	// Trigger hook if registered
-	if hook, exists := m.hooks[key]; exists {
-		go func() {
-			_ = hook(key, svc.Port, svc.Disabled)
-		}()
+	hook := m.hooks[key]
+	m.mu.Unlock()
+	locked = false
+	if hook != nil {
+		if err := hook(key, svc.Port, svc.Disabled); err != nil {
+			m.mu.Lock()
+			m.services[key] = previous
+			saveErr := m.saveLocked()
+			m.mu.Unlock()
+			_ = hook(key, previous.Port, previous.Disabled)
+			if saveErr != nil {
+				return fmt.Errorf("service apply failed: %v; rollback save failed: %w", err, saveErr)
+			}
+			return err
+		}
 	}
 
 	return nil
 }
 
 func (m *Manager) SetService(name string, port int, disabled bool, certificate ...string) error {
+	m.applyMu.Lock()
+	defer m.applyMu.Unlock()
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	locked := true
+	defer func() {
+		if locked {
+			m.mu.Unlock()
+		}
+	}()
 
 	key := normalizeServiceName(name)
 	svc, ok := m.services[key]
@@ -227,6 +255,7 @@ func (m *Manager) SetService(name string, port int, disabled bool, certificate .
 		return fmt.Errorf("service %q not found", name)
 	}
 
+	previous := svc
 	if port > 0 && port < 65536 {
 		svc.Port = port
 	}
@@ -237,44 +266,36 @@ func (m *Manager) SetService(name string, port int, disabled bool, certificate .
 	m.services[key] = svc
 
 	if err := m.saveLocked(); err != nil {
+		m.services[key] = previous
 		return err
 	}
 
 	logging.Log("system,info", "Service %s updated: port=%d, disabled=%t, certificate=%s", key, svc.Port, svc.Disabled, svc.Certificate)
 
-	if hook, exists := m.hooks[key]; exists {
-		go func() {
-			_ = hook(key, svc.Port, svc.Disabled)
-		}()
+	hook := m.hooks[key]
+	m.mu.Unlock()
+	locked = false
+	if hook != nil {
+		if err := hook(key, svc.Port, svc.Disabled); err != nil {
+			m.mu.Lock()
+			m.services[key] = previous
+			saveErr := m.saveLocked()
+			m.mu.Unlock()
+			_ = hook(key, previous.Port, previous.Disabled)
+			if saveErr != nil {
+				return fmt.Errorf("service apply failed: %v; rollback save failed: %w", err, saveErr)
+			}
+			return err
+		}
 	}
 
 	return nil
 }
 
-func (m *Manager) SetServiceCertificate(name string, certName string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	key := normalizeServiceName(name)
-	svc, ok := m.services[key]
+func (m *Manager) SetServiceCertificate(name, certName string) error {
+	svc, ok := m.GetService(name)
 	if !ok {
-		return fmt.Errorf("service %q not found", name)
+		return fmt.Errorf("service not found: %s", name)
 	}
-
-	svc.Certificate = certName
-	m.services[key] = svc
-
-	if err := m.saveLocked(); err != nil {
-		return err
-	}
-
-	logging.Log("system,info", "Service %s certificate set to %q", key, certName)
-
-	if hook, exists := m.hooks[key]; exists {
-		go func() {
-			_ = hook(key, svc.Port, svc.Disabled)
-		}()
-	}
-
-	return nil
+	return m.SetService(name, svc.Port, svc.Disabled, certName)
 }

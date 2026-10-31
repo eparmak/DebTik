@@ -19,7 +19,7 @@ fs.mkdirSync(root,{recursive:true});
     await page.locator('#login-submit-btn').click();
     await page.waitForFunction(() => state.currentUser !== null);
     await page.evaluate(() => fetchData(false));
-    const tabs = ['dashboard','interfaces','bridge','firewall','routes','bgp','ospf','routing-filters','ppp','eoip','aerotun','pppoe','wireguard','ipsec','l2tp','pptp','dhcp-client','dhcp-server','vrrp','tools','bwtest','settings','users','certificates','services','logs'];
+    const tabs = ['dashboard','interfaces','bridge','firewall','routes','bgp','ospf','routing-filters','ppp','eoip','aerotun','pppoe','wireguard','ipsec','l2tp','pptp','dhcp-client','dhcp-server','vrrp','tools','bwtest','settings','users','certificates','services','updates','logs'];
     for(const tab of tabs) {
       await page.evaluate(async tab => { navigate(tab); await fetchData(false); }, tab);
       await page.waitForTimeout(200);

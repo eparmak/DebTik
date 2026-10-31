@@ -696,7 +696,10 @@ func (s *Server) handleAddInterfaceIP(w http.ResponseWriter, r *http.Request) {
 
 	// Persist to Debian network configuration
 	if s.persistMgr != nil {
-		_, _ = s.persistMgr.SaveDebianConfig()
+		if _, err := s.persistMgr.SaveDebianConfig(); err != nil {
+			writeError(w, 500, "Live change applied but persistence failed: "+err.Error())
+			return
+		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "name": name, "ip": req.IP})
@@ -722,7 +725,10 @@ func (s *Server) handleDeleteInterfaceIP(w http.ResponseWriter, r *http.Request)
 
 	// Persist to Debian network configuration
 	if s.persistMgr != nil {
-		_, _ = s.persistMgr.SaveDebianConfig()
+		if _, err := s.persistMgr.SaveDebianConfig(); err != nil {
+			writeError(w, 500, "Live change applied but persistence failed: "+err.Error())
+			return
+		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "name": name, "ip": req.IP})
@@ -739,11 +745,20 @@ func (s *Server) handleSetInterfaceMetadata(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	previous := s.metaMgr.Get(name)
 	if err := s.metaMgr.Set(name, req.Role, req.Description); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
+	if s.fwMgr != nil {
+		if err := s.fwMgr.Reapply(); err != nil {
+			_ = s.metaMgr.Set(name, previous.Role, previous.Description)
+			_ = s.fwMgr.Reapply()
+			writeError(w, 500, "Interface role update rolled back: "+err.Error())
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "name": name, "role": req.Role, "description": req.Description})
 }
 
@@ -833,7 +848,10 @@ func (s *Server) handleRenameInterface(w http.ResponseWriter, r *http.Request) {
 		s.vpnMgr.RenameInterface(name, targetName)
 	}
 	if s.persistMgr != nil {
-		_, _ = s.persistMgr.SaveDebianConfig()
+		if _, err := s.persistMgr.SaveDebianConfig(); err != nil {
+			writeError(w, 500, "Live change applied but persistence failed: "+err.Error())
+			return
+		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{

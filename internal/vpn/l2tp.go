@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
+	"syscall"
 
 	"github.com/vishvananda/netlink"
 )
@@ -103,12 +103,10 @@ func (m *L2TPManager) Save(inst L2TPInstance) error {
 	}
 
 	if !inst.Disabled {
-		go m.connectInstance(inst.Name)
+		return m.connectInstance(inst.Name)
 	} else {
-		go m.disconnectInstance(inst.Name)
+		return m.disconnectInstance(inst.Name)
 	}
-
-	return nil
 }
 
 func (m *L2TPManager) Delete(name string) error {
@@ -125,7 +123,9 @@ func (m *L2TPManager) Delete(name string) error {
 	}
 	m.instances = updated
 
-	_ = m.save()
+	if err := m.save(); err != nil {
+		return err
+	}
 	return m.regenerateXl2tpdConf()
 }
 
@@ -136,13 +136,14 @@ func (m *L2TPManager) SetEnabled(name string, enabled bool) error {
 	for i, inst := range m.instances {
 		if inst.Name == name {
 			m.instances[i].Disabled = !enabled
-			_ = m.save()
-			if enabled {
-				go m.connectInstance(name)
-			} else {
-				go m.disconnectInstance(name)
+			if err := m.save(); err != nil {
+				return err
 			}
-			return nil
+			if enabled {
+				return m.connectInstance(name)
+			} else {
+				return m.disconnectInstance(name)
+			}
 		}
 	}
 	return fmt.Errorf("instance %q not found", name)
@@ -246,32 +247,23 @@ func (m *L2TPManager) regenerateXl2tpdConf() error {
 		return err
 	}
 
-	_ = exec.Command("systemctl", "restart", "xl2tpd").Run()
-	return nil
-}
-
-func (m *L2TPManager) connectInstance(name string) error {
-	time.Sleep(300 * time.Millisecond)
-	if _, err := os.Stat(L2TPControlFIFO); err == nil {
-		f, err := os.OpenFile(L2TPControlFIFO, os.O_WRONLY, 0600)
-		if err == nil {
-			_, _ = f.WriteString(fmt.Sprintf("c %s\n", name))
-			_ = f.Close()
-		}
+	if err := exec.Command("systemctl", "restart", "xl2tpd").Run(); err != nil {
+		return err
 	}
 	return nil
 }
 
-func (m *L2TPManager) disconnectInstance(name string) error {
-	if _, err := os.Stat(L2TPControlFIFO); err == nil {
-		f, err := os.OpenFile(L2TPControlFIFO, os.O_WRONLY, 0600)
-		if err == nil {
-			_, _ = f.WriteString(fmt.Sprintf("d %s\n", name))
-			_ = f.Close()
-		}
+func writeL2TPControl(command, name string) error {
+	f, err := os.OpenFile(L2TPControlFIFO, os.O_WRONLY|syscall.O_NONBLOCK, 0600)
+	if err != nil {
+		return fmt.Errorf("L2TP control unavailable: %w", err)
 	}
-	return nil
+	defer f.Close()
+	_, err = fmt.Fprintf(f, "%s %s\n", command, name)
+	return err
 }
+func (m *L2TPManager) connectInstance(name string) error    { return writeL2TPControl("c", name) }
+func (m *L2TPManager) disconnectInstance(name string) error { return writeL2TPControl("d", name) }
 
 func (m *L2TPManager) refreshRuntimeStatus() {
 	psOut, _ := exec.Command("ps", "-ef").Output()

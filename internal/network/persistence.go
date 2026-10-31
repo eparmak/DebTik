@@ -2,6 +2,7 @@ package network
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,23 +75,44 @@ func (p *PersistenceManager) GenerateDebianConfig() (string, error) {
 			}
 		}
 
+		if len(v.IPv6) > 0 {
+			sb.WriteString(fmt.Sprintf("iface %s inet6 static\n    address %s\n", v.Name, v.IPv6[0]))
+			for _, ip := range v.IPv6[1:] {
+				sb.WriteString(fmt.Sprintf("    up ip -6 addr add %s dev %s\n    down ip -6 addr del %s dev %s\n", ip, v.Name, ip, v.Name))
+			}
+		}
 		sb.WriteString("\n")
 	}
-
 	return sb.String(), nil
 }
 
-// EnsureSourceInclude ensures that /etc/network/interfaces contains loopback and "source /etc/network/interfaces.d/*"
-// while removing duplicate interface stanzas that are managed inside interfaces.d/.
+// EnsureSourceInclude preserves all existing host configuration.
 func (p *PersistenceManager) EnsureSourceInclude() error {
-	cleanContent := `# The loopback network interface
-auto lo
-iface lo inet loopback
-
-# Include extra interface configurations managed by DebTik / Proxmox Router
-source /etc/network/interfaces.d/*
-`
-	return os.WriteFile(DebianInterfacesPath, []byte(cleanContent), 0644)
+	data, err := os.ReadFile(DebianInterfacesPath)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	content := string(data)
+	if p.netMgr != nil && p.netMgr.metadata != nil {
+		content = withManagedAddresses(content, p.netMgr.metadata.GetAllWithIPs())
+	}
+	return os.WriteFile(DebianInterfacesPath, []byte(withSourceInclude(content)), 0644)
+}
+func withSourceInclude(data string) string {
+	for _, line := range strings.Split(data, "\n") {
+		fields := strings.Fields(strings.SplitN(line, "#", 2)[0])
+		if len(fields) >= 2 && fields[0] == "source" {
+			for _, pattern := range fields[1:] {
+				if pattern == "/etc/network/interfaces.d/*" {
+					return data
+				}
+			}
+		}
+	}
+	if data != "" && !strings.HasSuffix(data, "\n") {
+		data += "\n"
+	}
+	return data + "\n# DebTik managed snippets\nsource /etc/network/interfaces.d/*\n"
 }
 
 func isDynamicOrVirtualInterface(name string) bool {
@@ -98,7 +120,7 @@ func isDynamicOrVirtualInterface(name string) bool {
 	return strings.HasPrefix(lower, "eoip-") ||
 		strings.HasPrefix(lower, "wgx-") ||
 		strings.HasPrefix(lower, "wg") ||
-		strings.HasPrefix(lower, "aerotun-") ||
+		strings.HasPrefix(lower, "aerotun") ||
 		strings.HasPrefix(lower, "ppp") ||
 		strings.HasPrefix(lower, "gre")
 }
@@ -106,6 +128,8 @@ func isDynamicOrVirtualInterface(name string) bool {
 // GenerateInterfacesConfig creates /etc/network/interfaces.d/interfaces.cfg for regular interfaces
 func (p *PersistenceManager) GenerateInterfacesConfig() (string, error) {
 	ifacesWithIPs := p.netMgr.metadata.GetAllWithIPs()
+	mainData, _ := os.ReadFile(DebianInterfacesPath)
+	existing := declaredInterfaces(string(mainData))
 	var sb strings.Builder
 	sb.WriteString("# ====================================================\n")
 	sb.WriteString("# Proxmox Router Appliance - Interface IP Configuration\n")
@@ -119,17 +143,31 @@ func (p *PersistenceManager) GenerateInterfacesConfig() (string, error) {
 	}
 
 	for ifaceName, ips := range ifacesWithIPs {
-		if len(ips) == 0 || strings.HasPrefix(ifaceName, "vlan") || strings.Contains(ifaceName, ".") || isDynamicOrVirtualInterface(ifaceName) {
+		if existing[ifaceName] || len(ips) == 0 || strings.HasPrefix(ifaceName, "vlan") || strings.Contains(ifaceName, ".") || isDynamicOrVirtualInterface(ifaceName) {
 			continue // Skip VLANs (handled in vlans.cfg) and daemon-managed virtual/tunnel interfaces
 		}
 		sb.WriteString(fmt.Sprintf("# --- Interface %s ---\n", ifaceName))
 		sb.WriteString(fmt.Sprintf("auto %s\n", ifaceName))
-		sb.WriteString(fmt.Sprintf("iface %s inet static\n", ifaceName))
-		sb.WriteString(fmt.Sprintf("    address %s\n", ips[0]))
-		for i := 1; i < len(ips); i++ {
-			sb.WriteString(fmt.Sprintf("    up ip addr add %s dev %s || true\n", ips[i], ifaceName))
-			sb.WriteString(fmt.Sprintf("    down ip addr del %s dev %s || true\n", ips[i], ifaceName))
+		for _, family := range []string{"inet", "inet6"} {
+			var addresses []string
+			for _, cidr := range ips {
+				ip, _, err := net.ParseCIDR(cidr)
+				if err != nil {
+					return "", err
+				}
+				if (ip.To4() != nil) == (family == "inet") {
+					addresses = append(addresses, cidr)
+				}
+			}
+			if len(addresses) == 0 {
+				continue
+			}
+			sb.WriteString(fmt.Sprintf("iface %s %s static\n    address %s\n", ifaceName, family, addresses[0]))
+			for _, ip := range addresses[1:] {
+				sb.WriteString(fmt.Sprintf("    up ip addr replace %s dev %s\n    down ip addr del %s dev %s\n", ip, ifaceName, ip, ifaceName))
+			}
 		}
+
 		sb.WriteString("\n")
 	}
 
@@ -153,10 +191,64 @@ func (p *PersistenceManager) SaveDebianConfig() (string, error) {
 	}
 
 	ifaceCfg, err := p.GenerateInterfacesConfig()
-	if err == nil {
-		_ = os.WriteFile(DebianIfacesCfgPath, []byte(ifaceCfg), 0644)
+	if err != nil {
+		return "", err
 	}
-
-	_ = p.EnsureSourceInclude()
+	if err = os.WriteFile(DebianIfacesCfgPath, []byte(ifaceCfg), 0644); err != nil {
+		return "", err
+	}
+	if err = p.EnsureSourceInclude(); err != nil {
+		return "", err
+	}
 	return cfg, nil
+}
+
+func declaredInterfaces(data string) map[string]bool {
+	result := map[string]bool{}
+	for _, line := range strings.Split(data, "\n") {
+		f := strings.Fields(line)
+		if len(f) >= 4 && f[0] == "iface" {
+			result[f[1]] = true
+		}
+	}
+	return result
+}
+func withManagedAddresses(data string, addresses map[string][]string) string {
+	var clean []string
+	skip := false
+	for _, line := range strings.Split(data, "\n") {
+		if strings.TrimSpace(line) == "# BEGIN DEBTIK ADDRESSES" {
+			skip = true
+			continue
+		}
+		if strings.TrimSpace(line) == "# END DEBTIK ADDRESSES" {
+			skip = false
+			continue
+		}
+		if !skip {
+			clean = append(clean, line)
+		}
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, line := range clean {
+		out = append(out, line)
+		f := strings.Fields(line)
+		if len(f) < 4 || f[0] != "iface" || seen[f[1]] || isDynamicOrVirtualInterface(f[1]) {
+			continue
+		}
+		name := f[1]
+		seen[name] = true
+		if len(addresses[name]) == 0 {
+			continue
+		}
+		out = append(out, "    # BEGIN DEBTIK ADDRESSES")
+		for _, cidr := range addresses[name] {
+			if _, _, err := net.ParseCIDR(cidr); err == nil {
+				out = append(out, fmt.Sprintf("    up ip addr replace %s dev %s", cidr, name), fmt.Sprintf("    down ip addr del %s dev %s", cidr, name))
+			}
+		}
+		out = append(out, "    # END DEBTIK ADDRESSES")
+	}
+	return strings.Join(out, "\n")
 }

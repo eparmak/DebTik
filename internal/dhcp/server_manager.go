@@ -145,7 +145,24 @@ func (sm *ServerManager) saveLocked() error {
 	return os.WriteFile(sm.storePath, data, 0644)
 }
 
-func (sm *ServerManager) applyDnsmasqConfigLocked() error {
+func (sm *ServerManager) applyDnsmasqConfigLocked() (result error) {
+	old, readErr := os.ReadFile(sm.confPath)
+	wasRunning := exec.Command("systemctl", "is-active", "--quiet", "dnsmasq").Run() == nil
+	defer func() {
+		if result != nil {
+			if readErr == nil {
+				_ = os.WriteFile(sm.confPath, old, 0644)
+			} else if os.IsNotExist(readErr) {
+				_ = os.Remove(sm.confPath)
+			}
+			if wasRunning {
+				if err := exec.Command("systemctl", "restart", "dnsmasq").Run(); err != nil {
+					result = fmt.Errorf("DHCP apply failed: %v; rollback restart failed: %w", result, err)
+				}
+			}
+		}
+	}()
+
 	var sb strings.Builder
 	sb.WriteString("# ==================================================================\n")
 	sb.WriteString("# Enterprise DHCP Server Configuration\n")
@@ -362,12 +379,14 @@ func (sm *ServerManager) applyDnsmasqConfigLocked() error {
 	if activeServerCount > 0 {
 		out, err := exec.Command("systemctl", "restart", "dnsmasq").CombinedOutput()
 		if err != nil {
-			log.Printf("[DHCPServer] Failed to restart dnsmasq: %v, output: %s", err, string(out))
+			return fmt.Errorf("failed to restart dnsmasq: %s: %w", string(out), err)
 		} else {
 			log.Printf("[DHCPServer] dnsmasq restarted successfully with %d active DHCP server(s)", activeServerCount)
 		}
 	} else {
-		_ = exec.Command("systemctl", "reload", "dnsmasq").Run()
+		if err := exec.Command("systemctl", "reload", "dnsmasq").Run(); err != nil {
+			return err
+		}
 	}
 
 	return nil

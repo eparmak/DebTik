@@ -43,20 +43,23 @@ const (
 )
 
 type CertificateInfo struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	CommonName  string    `json:"common_name"`
-	SANs        []string  `json:"sans"`
-	IsCA        bool      `json:"is_ca"`
-	Issuer      string    `json:"issuer"`
-	KeyType     string    `json:"key_type"`
-	ValidFrom   time.Time `json:"valid_from"`
-	ValidTo     time.Time `json:"valid_to"`
-	Fingerprint string    `json:"fingerprint"`
-	CertPath    string    `json:"cert_path"`
-	KeyPath     string    `json:"key_path"`
-	Type        string    `json:"type"`
-	Comment     string    `json:"comment,omitempty"`
+	ACMERequest      *LetsEncryptRequest `json:"acme_request,omitempty"`
+	RenewalError     string              `json:"renewal_error,omitempty"`
+	LastRenewAttempt time.Time           `json:"last_renew_attempt,omitempty"`
+	ID               string              `json:"id"`
+	Name             string              `json:"name"`
+	CommonName       string              `json:"common_name"`
+	SANs             []string            `json:"sans"`
+	IsCA             bool                `json:"is_ca"`
+	Issuer           string              `json:"issuer"`
+	KeyType          string              `json:"key_type"`
+	ValidFrom        time.Time           `json:"valid_from"`
+	ValidTo          time.Time           `json:"valid_to"`
+	Fingerprint      string              `json:"fingerprint"`
+	CertPath         string              `json:"cert_path"`
+	KeyPath          string              `json:"key_path"`
+	Type             string              `json:"type"`
+	Comment          string              `json:"comment,omitempty"`
 }
 
 type CreateCARequest struct {
@@ -90,6 +93,7 @@ type ImportCertRequest struct {
 }
 
 type LetsEncryptRequest struct {
+	renew   bool
 	Name    string `json:"name"`
 	Domain  string `json:"domain"`
 	Email   string `json:"email"`
@@ -104,6 +108,8 @@ type CertManager struct {
 	certs       map[string]*CertificateInfo
 	challenges  map[string]string // token -> keyAuth
 	challengeMu sync.RWMutex
+	renewMu     sync.Mutex
+	accountMu   sync.Mutex
 }
 
 func NewCertManager(customDir string) (*CertManager, error) {
@@ -665,7 +671,7 @@ func (cm *CertManager) IssueLetsEncrypt(ctx context.Context, req LetsEncryptRequ
 	}
 
 	cm.mu.Lock()
-	if _, exists := cm.certs[strings.ToLower(name)]; exists {
+	if old, exists := cm.certs[strings.ToLower(name)]; exists && (!req.renew || old.Type != TypeACME) {
 		cm.mu.Unlock()
 		return nil, fmt.Errorf("certificate %q already exists", name)
 	}
@@ -674,7 +680,7 @@ func (cm *CertManager) IssueLetsEncrypt(ctx context.Context, req LetsEncryptRequ
 	logging.Log("certs,info", "Starting Let's Encrypt order for domain %s (Staging=%t)", domain, req.Staging)
 
 	// Generate ACME account key
-	accountKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	accountKey, err := cm.acmeAccountKey(req.Staging)
 	if err != nil {
 		return nil, fmt.Errorf("failed generating ACME account key: %w", err)
 	}
@@ -811,7 +817,11 @@ func (cm *CertManager) IssueLetsEncrypt(ctx context.Context, req LetsEncryptRequ
 		issuer = "Let's Encrypt (Staging)"
 	}
 
+	requestCopy := req
+	requestCopy.Name = name
+	requestCopy.renew = false
 	info := &CertificateInfo{
+		ACMERequest: &requestCopy,
 		ID:          fmt.Sprintf("cert-%d", time.Now().UnixNano()),
 		Name:        name,
 		CommonName:  domain,

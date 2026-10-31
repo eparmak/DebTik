@@ -1,7 +1,8 @@
 package firewall
 
 import (
-	"os/exec"
+	"fmt"
+	"net"
 	"strings"
 )
 
@@ -26,29 +27,27 @@ func SyncAddressLists(entries []AddressListEntry, referencedLists ...string) err
 		}
 	}
 
-	// Clean up any mk_ sets that no longer exist or are now empty (ignoring mk_geo_ sets managed by GeoIP)
-	if out, err := exec.Command("ipset", "list", "-name").Output(); err == nil {
-		lines := strings.Split(string(out), "\n")
-		for _, line := range lines {
-			line = strings.TrimSpace(line)
-			if strings.HasPrefix(line, "mk_") && !strings.HasPrefix(line, "mk_geo_") {
-				name := strings.TrimPrefix(line, "mk_")
-				if _, ok := listMap[name]; !ok {
-					_ = exec.Command("ipset", "flush", line).Run()
-					_ = exec.Command("ipset", "destroy", line).Run()
-				}
+	for name, addrs := range listMap {
+		var v4, v6 []string
+		for _, address := range addrs {
+			ip := net.ParseIP(address)
+			if ip == nil {
+				ip, _, _ = net.ParseCIDR(address)
+			}
+			if ip == nil {
+				return fmt.Errorf("invalid address: %s", address)
+			}
+			if ip.To4() != nil {
+				v4 = append(v4, address)
+			} else {
+				v6 = append(v6, address)
 			}
 		}
-	}
-
-	for name, addrs := range listMap {
-		setName := "mk_" + strings.ReplaceAll(name, " ", "_")
-		// Create set if not exists
-		_ = exec.Command("ipset", "create", setName, "hash:net", "-exist").Run()
-		_ = exec.Command("ipset", "flush", setName).Run()
-
-		for _, a := range addrs {
-			_ = exec.Command("ipset", "add", setName, a, "-exist").Run()
+		if err := replaceSet(GetIPSetName(name), "inet", v4); err != nil {
+			return err
+		}
+		if err := replaceSet(GetIPSetName(name)+"_v6", "inet6", v6); err != nil {
+			return err
 		}
 	}
 

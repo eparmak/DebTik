@@ -114,12 +114,10 @@ func (m *PPPoEManager) Save(inst PPPoEInstance) error {
 
 	// Auto-connect if enabled and not disabled
 	if !inst.Disabled {
-		go m.connectInstance(inst.Name)
+		return m.connectInstance(inst.Name)
 	} else {
-		go m.disconnectInstance(inst.Name)
+		return m.disconnectInstance(inst.Name)
 	}
-
-	return nil
 }
 
 func (m *PPPoEManager) Delete(name string) error {
@@ -146,13 +144,14 @@ func (m *PPPoEManager) SetEnabled(name string, enabled bool) error {
 	for i, inst := range m.instances {
 		if inst.Name == name {
 			m.instances[i].Disabled = !enabled
-			_ = m.save()
-			if enabled {
-				go m.connectInstance(name)
-			} else {
-				go m.disconnectInstance(name)
+			if err := m.save(); err != nil {
+				return err
 			}
-			return nil
+			if enabled {
+				return m.connectInstance(name)
+			} else {
+				return m.disconnectInstance(name)
+			}
 		}
 	}
 	return fmt.Errorf("instance %q not found", name)
@@ -275,7 +274,9 @@ func (m *PPPoEManager) RenameInterface(oldName, newName string) {
 		}
 	}
 	if changed {
-		_ = m.save()
+		if err := m.save(); err != nil {
+			return
+		}
 	}
 }
 

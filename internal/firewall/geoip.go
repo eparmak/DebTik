@@ -73,7 +73,9 @@ func NewGeoIPManager() *GeoIPManager {
 			if _, err := os.Stat(zonePath); os.IsNotExist(err) {
 				_, _ = m.SyncCountryZone(code)
 			} else {
-				_ = m.ApplyCountryIPSet(code)
+				if err := m.ApplyCountryIPSet(code); err != nil {
+					fmt.Fprintf(os.Stderr, "GeoIP restore failed for %s: %v\n", code, err)
+				}
 			}
 		}
 	}()
@@ -377,7 +379,9 @@ func (m *GeoIPManager) SyncCountryZone(code string) (int, error) {
 	m.mu.RUnlock()
 
 	if enabled {
-		_ = m.ApplyCountryIPSet(code)
+		if err := m.ApplyCountryIPSet(code); err != nil {
+			return 0, err
+		}
 	}
 
 	return count, nil
@@ -396,26 +400,19 @@ func (m *GeoIPManager) ApplyCountryIPSet(code string) error {
 
 	setName := "mk_geo_" + code
 
-	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("create %s hash:net maxelem 262144 -exist\n", setName))
-	sb.WriteString(fmt.Sprintf("flush %s\n", setName))
-
+	var addresses []string
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line != "" && !strings.HasPrefix(line, "#") {
-			sb.WriteString(fmt.Sprintf("add %s %s -exist\n", setName, line))
+			addresses = append(addresses, line)
 		}
 	}
-
-	cmd := exec.Command("ipset", "restore")
-	cmd.Stdin = strings.NewReader(sb.String())
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("ipset restore failed for %s: %s: %w", code, string(out), err)
+	if err := scanner.Err(); err != nil {
+		return err
 	}
+	return replaceSet(setName, "inet", addresses)
 
-	return nil
 }
 
 // ApplyAllEnabledSets ensures all enabled countries are present in kernel ipset
@@ -430,7 +427,9 @@ func (m *GeoIPManager) ApplyAllEnabledSets() error {
 	m.mu.RUnlock()
 
 	for _, code := range enabled {
-		_ = m.ApplyCountryIPSet(code)
+		if err := m.ApplyCountryIPSet(code); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -524,30 +523,26 @@ func (m *GeoIPManager) EnsureCountryOrPreset(code string) error {
 
 	if len(targetCodes) > 0 {
 		setName := "mk_geo_" + code
-		var sb strings.Builder
-		sb.WriteString(fmt.Sprintf("create %s hash:net maxelem 262144 -exist\n", setName))
-		sb.WriteString(fmt.Sprintf("flush %s\n", setName))
-
-		for _, tc := range targetCodes {
-			zoneFile := filepath.Join(GeoIPZonesDir, strings.ToLower(tc)+".zone")
+		var addresses []string
+		for _, country := range targetCodes {
+			zoneFile := filepath.Join(GeoIPZonesDir, strings.ToLower(country)+".zone")
 			if _, err := os.Stat(zoneFile); os.IsNotExist(err) {
-				_, _ = m.SyncCountryZone(tc)
-			}
-			if f, err := os.Open(zoneFile); err == nil {
-				scanner := bufio.NewScanner(f)
-				for scanner.Scan() {
-					line := strings.TrimSpace(scanner.Text())
-					if line != "" && !strings.HasPrefix(line, "#") {
-						sb.WriteString(fmt.Sprintf("add %s %s -exist\n", setName, line))
-					}
+				if _, err = m.SyncCountryZone(country); err != nil {
+					return err
 				}
-				f.Close()
+			}
+			data, err := os.ReadFile(zoneFile)
+			if err != nil {
+				return err
+			}
+			for _, line := range strings.Split(string(data), "\n") {
+				line = strings.TrimSpace(line)
+				if line != "" && !strings.HasPrefix(line, "#") {
+					addresses = append(addresses, line)
+				}
 			}
 		}
-
-		cmd := exec.Command("ipset", "restore")
-		cmd.Stdin = strings.NewReader(sb.String())
-		return cmd.Run()
+		return replaceSet(setName, "inet", addresses)
 	}
 
 	// Single country

@@ -36,6 +36,9 @@ func NewWireGuardManager() *WireGuardManager {
 	// Autostart all enabled WireGuard interfaces
 	for _, iface := range m.interfaces {
 		if !iface.Disabled {
+			if link, err := netlink.LinkByName(iface.Name); err == nil && link.Type() == "wireguard" {
+				continue
+			}
 			name := iface.Name
 			go func(n string) {
 				_ = m.startWGInterface(n)
@@ -100,11 +103,15 @@ func (m *WireGuardManager) load() {
 
 func (m *WireGuardManager) save() error {
 	_ = os.MkdirAll(filepath.Dir(WGInterfacesStorePath), 0755)
-	if data, err := json.MarshalIndent(m.interfaces, "", "  "); err == nil {
-		_ = os.WriteFile(WGInterfacesStorePath, data, 0600)
+	if data, err := json.MarshalIndent(m.interfaces, "", "  "); err != nil {
+		return err
+	} else if err = os.WriteFile(WGInterfacesStorePath, data, 0600); err != nil {
+		return err
 	}
-	if data, err := json.MarshalIndent(m.peers, "", "  "); err == nil {
-		_ = os.WriteFile(WGPeersStorePath, data, 0600)
+	if data, err := json.MarshalIndent(m.peers, "", "  "); err != nil {
+		return err
+	} else if err = os.WriteFile(WGPeersStorePath, data, 0600); err != nil {
+		return err
 	}
 	return nil
 }
@@ -176,18 +183,35 @@ func (m *WireGuardManager) SaveInterface(req SaveWireGuardInterfaceRequest) erro
 		req.MTU = 1420
 	}
 
+	var old *WireGuardInterface
+	for i := range m.interfaces {
+		if m.interfaces[i].Name == req.Name || (req.OrigName != "" && m.interfaces[i].Name == req.OrigName) {
+			copy := m.interfaces[i]
+			old = &copy
+			break
+		}
+	}
+	if req.PrivateKey == "" && old != nil {
+		req.PrivateKey = old.PrivateKey
+		req.PublicKey = old.PublicKey
+	}
 	// Auto generate or derive public key
 	if req.PrivateKey != "" {
 		pub, err := m.CalcPublicKey(req.PrivateKey)
-		if err == nil && pub != "" {
-			req.PublicKey = pub
+		if err != nil {
+			return err
 		}
+		if pub == "" {
+			return fmt.Errorf("invalid private key")
+		}
+		req.PublicKey = pub
 	} else {
 		priv, pub, err := m.GenerateKeyPair()
-		if err == nil {
-			req.PrivateKey = priv
-			req.PublicKey = pub
+		if err != nil {
+			return err
 		}
+		req.PrivateKey = priv
+		req.PublicKey = pub
 	}
 
 	// Support interface renaming: clean up old interface if renamed
@@ -224,16 +248,20 @@ func (m *WireGuardManager) SaveInterface(req SaveWireGuardInterfaceRequest) erro
 		m.interfaces = append(m.interfaces, req.WireGuardInterface)
 	}
 
-	_ = m.save()
-	_ = m.generateWGConfigFile(req.Name)
-
-	if !req.Disabled {
-		go m.startWGInterface(req.Name)
-	} else {
-		go m.stopWGInterface(req.Name)
+	if err := m.save(); err != nil {
+		return err
+	}
+	if err := m.generateWGConfigFile(req.Name); err != nil {
+		return err
 	}
 
-	return nil
+	if old != nil && old.Name == req.Name && old.Disabled == req.Disabled && old.PrivateKey == req.PrivateKey && old.ListenPort == req.ListenPort && old.Address == req.Address && old.MTU == req.MTU {
+		return nil
+	}
+	if !req.Disabled {
+		return m.startWGInterface(req.Name)
+	}
+	return m.stopWGInterface(req.Name)
 }
 
 func (m *WireGuardManager) DeleteInterface(name string) error {
@@ -270,13 +298,14 @@ func (m *WireGuardManager) SetInterfaceEnabled(name string, enabled bool) error 
 	for i, iface := range m.interfaces {
 		if iface.Name == name {
 			m.interfaces[i].Disabled = !enabled
-			_ = m.save()
-			if enabled {
-				go m.startWGInterface(name)
-			} else {
-				go m.stopWGInterface(name)
+			if err := m.save(); err != nil {
+				return err
 			}
-			return nil
+			if enabled {
+				return m.startWGInterface(name)
+			} else {
+				return m.stopWGInterface(name)
+			}
 		}
 	}
 	return fmt.Errorf("interface %q not found", name)
@@ -295,7 +324,9 @@ func (m *WireGuardManager) StopInterface(name string) error {
 }
 
 func (m *WireGuardManager) startWGInterface(name string) error {
-	_ = m.generateWGConfigFile(name)
+	if err := m.generateWGConfigFile(name); err != nil {
+		return err
+	}
 	_ = exec.Command("wg-quick", "down", name).Run()
 
 	cmd := exec.Command("wg-quick", "up", name)
@@ -308,8 +339,16 @@ func (m *WireGuardManager) startWGInterface(name string) error {
 
 func (m *WireGuardManager) stopWGInterface(name string) error {
 	_ = exec.Command("systemctl", "disable", fmt.Sprintf("wg-quick@%s", name)).Run()
+	if _, err := netlink.LinkByName(name); err != nil {
+		if _, absent := err.(netlink.LinkNotFoundError); absent {
+			return nil
+		}
+		return err
+	}
 	cmd := exec.Command("wg-quick", "down", name)
-	_ = cmd.Run()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("failed to stop %s: %s: %w", name, out, err)
+	}
 	return nil
 }
 
@@ -420,7 +459,9 @@ func (m *WireGuardManager) SavePeer(req SaveWireGuardPeerRequest) error {
 		}
 		// Remove old peer from runtime
 		if _, err := netlink.LinkByName(oldIface); err == nil {
-			_ = exec.Command("wg", "set", oldIface, "peer", req.OrigPublicKey, "remove").Run()
+			if out, err := exec.Command("wg", "set", oldIface, "peer", req.OrigPublicKey, "remove").CombinedOutput(); err != nil {
+				return fmt.Errorf("wg command failed: %s: %w", out, err)
+			}
 		}
 
 		// Remove old peer entry
@@ -441,6 +482,12 @@ func (m *WireGuardManager) SavePeer(req SaveWireGuardPeerRequest) error {
 	req.WireGuardPeer.EndpointAddress = req.EndpointAddress
 	req.WireGuardPeer.EndpointPort = req.EndpointPort
 
+	clearEndpoint := false
+	for _, old := range m.peers {
+		if old.Interface == req.Interface && old.PublicKey == req.PublicKey && old.EndpointAddress != "" && req.EndpointAddress == "" {
+			clearEndpoint = true
+		}
+	}
 	found := false
 	for i, existing := range m.peers {
 		if existing.PublicKey == req.PublicKey && existing.Interface == req.Interface {
@@ -453,29 +500,36 @@ func (m *WireGuardManager) SavePeer(req SaveWireGuardPeerRequest) error {
 		m.peers = append(m.peers, req.WireGuardPeer)
 	}
 
-	_ = m.save()
-	_ = m.generateWGConfigFile(req.Interface)
+	if err := m.save(); err != nil {
+		return err
+	}
+	if err := m.generateWGConfigFile(req.Interface); err != nil {
+		return err
+	}
 
 	// Apply dynamically to kernel if running
 	if _, err := netlink.LinkByName(req.Interface); err == nil {
 		if req.Disabled {
-			_ = exec.Command("wg", "set", req.Interface, "peer", req.PublicKey, "remove").Run()
-		} else {
-			args := []string{"set", req.Interface, "peer", req.PublicKey}
-			if len(req.AllowedIPs) > 0 {
-				args = append(args, "allowed-ips", strings.Join(req.AllowedIPs, ","))
+			if out, err := exec.Command("wg", "set", req.Interface, "peer", req.PublicKey, "remove").CombinedOutput(); err != nil {
+				return fmt.Errorf("wg command failed: %s: %w", out, err)
 			}
+		} else {
+			if clearEndpoint {
+				if out, err := exec.Command("wg", "set", req.Interface, "peer", req.PublicKey, "remove").CombinedOutput(); err != nil {
+					return fmt.Errorf("clear WireGuard endpoint: %s: %w", out, err)
+				}
+			}
+			args := []string{"set", req.Interface, "peer", req.PublicKey}
+			args = append(args, "allowed-ips", strings.Join(req.AllowedIPs, ","))
 			if req.EndpointAddress != "" {
 				ep := req.EndpointAddress
 				if req.EndpointPort > 0 {
-					ep = fmt.Sprintf("%s:%d", req.EndpointAddress, req.EndpointPort)
+					ep = net.JoinHostPort(req.EndpointAddress, strconv.Itoa(req.EndpointPort))
 				}
 				args = append(args, "endpoint", ep)
 			}
-			if req.PersistentKeepalive > 0 {
-				args = append(args, "persistent-keepalive", strconv.Itoa(req.PersistentKeepalive))
-			}
-			if req.PresharedKey != "" {
+			args = append(args, "persistent-keepalive", strconv.Itoa(req.PersistentKeepalive))
+			if true {
 				pskFile, err := os.CreateTemp("", "wg-psk-*")
 				if err == nil {
 					_, _ = pskFile.WriteString(req.PresharedKey)
@@ -484,7 +538,9 @@ func (m *WireGuardManager) SavePeer(req SaveWireGuardPeerRequest) error {
 					defer os.Remove(pskFile.Name())
 				}
 			}
-			_ = exec.Command("wg", args...).Run()
+			if out, err := exec.Command("wg", args...).CombinedOutput(); err != nil {
+				return fmt.Errorf("wg set failed: %s: %w", out, err)
+			}
 		}
 	}
 
@@ -507,12 +563,16 @@ func (m *WireGuardManager) SetPeerEnabled(ifaceName, pubKey string, enabled bool
 		return fmt.Errorf("peer with public key %s not found on interface %s", pubKey, ifaceName)
 	}
 
-	_ = m.save()
+	if err := m.save(); err != nil {
+		return err
+	}
 	_ = m.generateWGConfigFile(ifaceName)
 
 	if _, err := netlink.LinkByName(ifaceName); err == nil {
 		if !enabled {
-			_ = exec.Command("wg", "set", ifaceName, "peer", pubKey, "remove").Run()
+			if out, err := exec.Command("wg", "set", ifaceName, "peer", pubKey, "remove").CombinedOutput(); err != nil {
+				return fmt.Errorf("wg command failed: %s: %w", out, err)
+			}
 		} else {
 			for _, p := range m.peers {
 				if p.Interface == ifaceName && p.PublicKey == pubKey {
@@ -524,7 +584,7 @@ func (m *WireGuardManager) SetPeerEnabled(ifaceName, pubKey string, enabled bool
 					if epHost != "" {
 						ep := epHost
 						if epPort > 0 {
-							ep = fmt.Sprintf("%s:%d", epHost, epPort)
+							ep = net.JoinHostPort(epHost, strconv.Itoa(epPort))
 						}
 						args = append(args, "endpoint", ep)
 					}
@@ -540,7 +600,9 @@ func (m *WireGuardManager) SetPeerEnabled(ifaceName, pubKey string, enabled bool
 							defer os.Remove(pskFile.Name())
 						}
 					}
-					_ = exec.Command("wg", args...).Run()
+					if out, err := exec.Command("wg", args...).CombinedOutput(); err != nil {
+						return fmt.Errorf("wg command failed: %s: %w", out, err)
+					}
 					break
 				}
 			}
@@ -562,12 +624,16 @@ func (m *WireGuardManager) DeletePeer(ifaceName, pubKey string) error {
 	}
 	m.peers = updated
 
-	_ = m.save()
+	if err := m.save(); err != nil {
+		return err
+	}
 	_ = m.generateWGConfigFile(ifaceName)
 
 	// Remove from runtime
 	if _, err := netlink.LinkByName(ifaceName); err == nil {
-		_ = exec.Command("wg", "set", ifaceName, "peer", pubKey, "remove").Run()
+		if out, err := exec.Command("wg", "set", ifaceName, "peer", pubKey, "remove").CombinedOutput(); err != nil {
+			return fmt.Errorf("wg command failed: %s: %w", out, err)
+		}
 	}
 	return nil
 }
@@ -615,7 +681,7 @@ func (m *WireGuardManager) generateWGConfigFile(ifaceName string) error {
 			if epHost != "" {
 				ep := epHost
 				if epPort > 0 {
-					ep = fmt.Sprintf("%s:%d", epHost, epPort)
+					ep = net.JoinHostPort(epHost, strconv.Itoa(epPort))
 				}
 				sb.WriteString(fmt.Sprintf("Endpoint = %s\n", ep))
 			}

@@ -308,8 +308,12 @@ func (m *IPSecManager) generateSwanctlConfig() error {
 		return err
 	}
 
-	_ = exec.Command("systemctl", "start", "strongswan").Run()
-	_ = exec.Command("swanctl", "--load-all").Run()
+	if err := exec.Command("systemctl", "start", "strongswan").Run(); err != nil {
+		return err
+	}
+	if out, err := exec.Command("swanctl", "--load-all").CombinedOutput(); err != nil {
+		return fmt.Errorf("swanctl load failed: %s: %w", out, err)
+	}
 
 	return nil
 }
@@ -334,9 +338,16 @@ func sanitizeConnName(raw string) string {
 func (m *IPSecManager) StartTunnel(name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.startTunnelLocked(name)
+}
+func (m *IPSecManager) startTunnelLocked(name string) error {
 
-	_ = exec.Command("systemctl", "start", "strongswan").Run()
-	_ = exec.Command("swanctl", "--load-all").Run()
+	if err := exec.Command("systemctl", "start", "strongswan").Run(); err != nil {
+		return err
+	}
+	if out, err := exec.Command("swanctl", "--load-all").CombinedOutput(); err != nil {
+		return fmt.Errorf("swanctl load failed: %s: %w", out, err)
+	}
 
 	var p2Name string
 	for _, c := range m.config.Connections {
@@ -362,6 +373,9 @@ func (m *IPSecManager) StartTunnel(name string) error {
 func (m *IPSecManager) StopTunnel(name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.stopTunnelLocked(name)
+}
+func (m *IPSecManager) stopTunnelLocked(name string) error {
 
 	var p2Name string
 	for _, c := range m.config.Connections {
@@ -387,13 +401,14 @@ func (m *IPSecManager) SetEnabled(name string, enabled bool) error {
 	for i, c := range m.config.Connections {
 		if c.Name == name {
 			m.config.Connections[i].Disabled = !enabled
-			_ = m.save()
-			if enabled {
-				go m.StartTunnel(name)
-			} else {
-				go m.StopTunnel(name)
+			if err := m.save(); err != nil {
+				return err
 			}
-			return nil
+			if enabled {
+				return m.startTunnelLocked(name)
+			} else {
+				return m.stopTunnelLocked(name)
+			}
 		}
 	}
 	return fmt.Errorf("connection %q not found", name)
