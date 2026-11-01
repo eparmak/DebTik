@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestOwnedPayloadPreservesForeignRulesAndPolicies(t *testing.T) {
@@ -144,6 +145,15 @@ func TestProductionFirewallMigration(t *testing.T) {
 	restore("iptables-restore", fixture+"/iptables.save")
 	restore("ip6tables-restore", fixture+"/ip6tables.save")
 	m := NewFirewallManager()
+	select {
+	case <-m.GeoIP().restoreDone:
+	case <-time.After(30 * time.Second):
+		t.Fatal("GeoIP restore did not finish")
+	}
+	if last := m.GeoIP().GetStatus()["last_error"]; last != "" {
+		t.Fatal("production GeoIP restore failed", last)
+	}
+
 	if err := m.Reapply(); err != nil {
 		t.Fatal("production migration failed", err)
 	}

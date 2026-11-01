@@ -34,23 +34,25 @@ type GeoIPConfig struct {
 
 // GeoIPManager handles country IP databases, ipset sync, and auto-update scheduling
 type GeoIPManager struct {
-	mu         sync.RWMutex
-	config     GeoIPConfig
-	countries  map[string]*GeoCountryInfo
-	timer      *time.Timer
-	stopCh     chan struct{}
-	isUpdating bool
-	lastError  string
-	referenced func(string) bool
-	syncMu     sync.Mutex
+	mu          sync.RWMutex
+	config      GeoIPConfig
+	countries   map[string]*GeoCountryInfo
+	timer       *time.Timer
+	stopCh      chan struct{}
+	restoreDone chan struct{}
+	isUpdating  bool
+	lastError   string
+	referenced  func(string) bool
+	syncMu      sync.Mutex
 }
 
 func NewGeoIPManager() *GeoIPManager {
 	_ = os.MkdirAll(GeoIPZonesDir, 0755)
 
 	m := &GeoIPManager{
-		countries: make(map[string]*GeoCountryInfo),
-		stopCh:    make(chan struct{}),
+		countries:   make(map[string]*GeoCountryInfo),
+		stopCh:      make(chan struct{}),
+		restoreDone: make(chan struct{}),
 	}
 
 	// 1. Initialize country metadata
@@ -68,6 +70,7 @@ func NewGeoIPManager() *GeoIPManager {
 
 	// Restore cached enabled countries without hiding a failed restore.
 	go func() {
+		defer close(m.restoreDone)
 		m.mu.RLock()
 		var enabled []string
 		for code, c := range m.countries {
@@ -255,6 +258,15 @@ func (m *GeoIPManager) GetStatus() map[string]any {
 		}
 	}
 
+	restoring := false
+	if m.restoreDone != nil {
+		select {
+		case <-m.restoreDone:
+		default:
+			restoring = true
+		}
+	}
+
 	return map[string]any{
 		"auto_update":       m.config.AutoUpdate,
 		"interval_hours":    m.config.IntervalHours,
@@ -264,6 +276,7 @@ func (m *GeoIPManager) GetStatus() map[string]any {
 		"enabled_count":     enabledCount,
 		"total_subnets":     totalSubnets,
 		"is_updating":       m.isUpdating,
+		"is_restoring":      restoring,
 		"last_error":        m.lastError,
 	}
 }

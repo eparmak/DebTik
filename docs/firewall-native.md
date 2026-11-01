@@ -89,3 +89,8 @@ Verification covers real private kernel namespaces, rollback, both IP families,
 packet/counter behavior, dynamic expiration/preservation, GeoIP in-use guards,
 request validation, browser form submissions, legacy/custom-chain handling and
 XSS regression. Production firewall edits are not used for destructive tests.
+
+Version 1.3.1 also restores existing country sets whose creation limits differ
+from the current defaults, using atomic swap without recreating the existing
+set. Startup exposes `is_restoring`; migration verification waits for all
+country restores and checks `last_error` before declaring success.
