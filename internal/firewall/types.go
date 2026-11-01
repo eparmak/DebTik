@@ -2,7 +2,7 @@ package firewall
 
 import "time"
 
-// FilterRule represents a MikroTik-style /ip firewall filter rule
+// FilterRule represents a Linux firewall filter rule
 type FilterRule struct {
 	IPVersion       int      `json:"ip_version,omitempty"`
 	ID              string   `json:"id"`
@@ -32,7 +32,7 @@ type FilterRule struct {
 	Packets         uint64   `json:"packets"`
 	Bytes           uint64   `json:"bytes"`
 
-	// Extended WebFig / WinBox v4 properties
+	// Extended Linux firewall match properties
 	AnyPort            string   `json:"any_port,omitempty"`
 	InInterfaceList    string   `json:"in_interface_list,omitempty"`
 	OutInterfaceList   string   `json:"out_interface_list,omitempty"`
@@ -77,7 +77,7 @@ type FilterRule struct {
 	AddressListTimeout string `json:"address_list_timeout,omitempty"`
 }
 
-// NATRule represents a MikroTik-style /ip firewall nat rule
+// NATRule represents a Linux NAT rule
 type NATRule struct {
 	IPVersion      int    `json:"ip_version,omitempty"`
 	ID             string `json:"id"`
@@ -102,7 +102,7 @@ type NATRule struct {
 	Packets        uint64 `json:"packets"`
 	Bytes          uint64 `json:"bytes"`
 
-	// Extended WebFig / WinBox v4 properties
+	// Extended Linux firewall match properties
 	AnyPort          string `json:"any_port,omitempty"`
 	InInterfaceList  string `json:"in_interface_list,omitempty"`
 	OutInterfaceList string `json:"out_interface_list,omitempty"`
@@ -149,7 +149,7 @@ type NATRule struct {
 	AddressListTimeout string `json:"address_list_timeout,omitempty"`
 }
 
-// MangleRule represents a MikroTik-style /ip firewall mangle rule
+// MangleRule represents a Linux mangle rule
 type MangleRule struct {
 	IPVersion         int      `json:"ip_version,omitempty"`
 	ID                string   `json:"id"`
@@ -165,7 +165,7 @@ type MangleRule struct {
 	NewPriority       string   `json:"new_priority,omitempty"`
 	Route             string   `json:"route,omitempty"`
 	SniffTarget       string   `json:"sniff_target,omitempty"`
-	Passthrough       bool     `json:"passthrough"` // default true in MikroTik
+	Passthrough       bool     `json:"passthrough"` // continue evaluating rules after this action
 	SrcAddress        string   `json:"src_address,omitempty"`
 	DstAddress        string   `json:"dst_address,omitempty"`
 	Protocol          string   `json:"protocol,omitempty"`
@@ -185,7 +185,7 @@ type MangleRule struct {
 	Packets           uint64   `json:"packets"`
 	Bytes             uint64   `json:"bytes"`
 
-	// Extended WebFig / WinBox v4 properties
+	// Extended Linux firewall match properties
 	AnyPort            string   `json:"any_port,omitempty"`
 	InInterfaceList    string   `json:"in_interface_list,omitempty"`
 	OutInterfaceList   string   `json:"out_interface_list,omitempty"`
@@ -228,6 +228,7 @@ type MangleRule struct {
 	Limit           string `json:"limit,omitempty"`
 	DstLimit        string `json:"dst_limit,omitempty"`
 	Time            string `json:"time,omitempty"`
+	Days            string `json:"days,omitempty"`
 	PSD             string `json:"psd,omitempty"`
 
 	// Action tab extended
@@ -238,8 +239,10 @@ type MangleRule struct {
 	AddressListTimeout string `json:"address_list_timeout,omitempty"`
 }
 
-// AddressListEntry represents a MikroTik /ip firewall address-list entry
+// AddressListEntry represents a static firewall address-list entry
 type AddressListEntry struct {
+	Dynamic  bool   `json:"dynamic,omitempty"`
+	Timeout  int    `json:"timeout,omitempty"`
 	ID       string `json:"id"`
 	Name     string `json:"name"`    // list name, e.g. "LAN_Subnets", "Blocked"
 	Address  string `json:"address"` // IP or CIDR, e.g. "192.168.1.0/24"
@@ -260,6 +263,11 @@ type GeoCountryInfo struct {
 
 // ActiveConnection represents an active flow from /proc/net/nf_conntrack / conntrack table
 type ActiveConnection struct {
+	IPVersion       int    `json:"ip_version"`
+	Zone            int    `json:"zone"`
+	ICMPID          *int   `json:"icmp_id,omitempty"`
+	ICMPType        *int   `json:"icmp_type,omitempty"`
+	ICMPCode        *int   `json:"icmp_code,omitempty"`
 	ID              string `json:"id"`
 	Protocol        string `json:"protocol"`
 	SrcAddress      string `json:"src_address"`
@@ -280,11 +288,14 @@ type ActiveConnection struct {
 
 // FirewallSummary contains total rule and connection counts
 type FirewallSummary struct {
-	FilterRulesCount  int `json:"filter_rules_count"`
-	NATRulesCount     int `json:"nat_rules_count"`
-	MangleRulesCount  int `json:"mangle_rules_count"`
-	AddressListsCount int `json:"address_lists_count"`
-	GeoCountriesCount int `json:"geo_countries_count"`
-	GeoSubnetsCount   int `json:"geo_subnets_count"`
-	ActiveConnections int `json:"active_connections"`
+	ConnectionsError  string `json:"connections_error,omitempty"`
+	Applied           bool   `json:"applied"`
+	LastError         string `json:"last_error,omitempty"`
+	FilterRulesCount  int    `json:"filter_rules_count"`
+	NATRulesCount     int    `json:"nat_rules_count"`
+	MangleRulesCount  int    `json:"mangle_rules_count"`
+	AddressListsCount int    `json:"address_lists_count"`
+	GeoCountriesCount int    `json:"geo_countries_count"`
+	GeoSubnetsCount   int    `json:"geo_subnets_count"`
+	ActiveConnections int    `json:"active_connections"`
 }

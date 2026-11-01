@@ -7,7 +7,7 @@ version without installing anything. Debian 13, systemd and root are required.
 
 | Feature | Debian packages |
 | --- | --- |
-| Shell and system management | bash, coreutils, grep, gawk, sed, findutils, util-linux, systemd, procps, tzdata |
+| Shell and system management | bash, coreutils, grep, gawk, sed, findutils, util-linux, systemd, procps, kmod, tzdata |
 | Downloads, Git, SSH repositories and helpers | ca-certificates, curl, git, openssh-client, tar, python3, openssl |
 | Interfaces, bridges and firewall | iproute2, bridge-utils, iptables, ipset, conntrack |
 | WireGuard | wireguard-tools |
@@ -60,7 +60,7 @@ on an existing installation; the updater does not run apt automatically.
 
 The dependency installation and command check were exercised on the existing
 AMD64 appliance. RSTP daemon/control integration was verified using a real bridge
-in an isolated network namespace. All 42 runtime packages and the source-build
+in an isolated network namespace. All 43 runtime packages and the source-build
 tools were checked against Debian 13 ARM64 package metadata. The server and CLI
 are cross-built for ARM64; a complete fresh ARM64 installation remains a separate
 end-to-end deployment check.

@@ -31,12 +31,18 @@ func (s *Server) handleListFilterRules(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSaveFilterRule(w http.ResponseWriter, r *http.Request) {
 	var rule firewall.FilterRule
-	if err := json.NewDecoder(r.Body).Decode(&rule); err != nil {
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&rule); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 	if rule.ID == "" {
 		rule.ID = fmt.Sprintf("filter-%d", time.Now().UnixNano())
+	}
+	if err := firewall.ValidateRule("filter", rule); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
 	}
 	if err := s.fwMgr.SaveFilterRule(rule); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -88,12 +94,18 @@ func (s *Server) handleListNATRules(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSaveNATRule(w http.ResponseWriter, r *http.Request) {
 	var rule firewall.NATRule
-	if err := json.NewDecoder(r.Body).Decode(&rule); err != nil {
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&rule); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 	if rule.ID == "" {
 		rule.ID = fmt.Sprintf("nat-%d", time.Now().UnixNano())
+	}
+	if err := firewall.ValidateRule("nat", rule); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
 	}
 	if err := s.fwMgr.SaveNATRule(rule); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -145,12 +157,18 @@ func (s *Server) handleListMangleRules(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSaveMangleRule(w http.ResponseWriter, r *http.Request) {
 	var rule firewall.MangleRule
-	if err := json.NewDecoder(r.Body).Decode(&rule); err != nil {
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&rule); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 	if rule.ID == "" {
 		rule.ID = fmt.Sprintf("mangle-%d", time.Now().UnixNano())
+	}
+	if err := firewall.ValidateRule("mangle", rule); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
 	}
 	if err := s.fwMgr.SaveMangleRule(rule); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -327,18 +345,16 @@ func (s *Server) handleListConnections(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleKillConnection(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Protocol string `json:"protocol"`
-		Src      string `json:"src"`
-		Sport    int    `json:"sport"`
-		Dst      string `json:"dst"`
-		Dport    int    `json:"dport"`
-	}
+	var req firewall.ConnectionSelector
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if err := firewall.KillConnection(req.Protocol, req.Src, req.Sport, req.Dst, req.Dport); err != nil {
+	if err := firewall.ValidateConnectionSelector(req); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if err := firewall.KillFlow(req); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -429,4 +445,15 @@ func (s *Server) handleSaveRoutingTable(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "name": table.Name})
+}
+
+func (s *Server) handleFirewallCapabilities(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, firewall.Capabilities())
+}
+func (s *Server) handleResetRuleCounters(w http.ResponseWriter, r *http.Request) {
+	if err := s.fwMgr.ResetRuleCounters(r.PathValue("kind"), r.PathValue("id")); err != nil {
+		writeError(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"success": true})
 }

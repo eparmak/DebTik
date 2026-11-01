@@ -95,6 +95,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/routing/tables", s.handleSaveRoutingTable)
 
 	// Firewall Endpoints (/ip firewall)
+	s.mux.HandleFunc("GET /api/firewall/capabilities", s.handleFirewallCapabilities)
+	s.mux.HandleFunc("POST /api/firewall/{kind}/{id}/reset-counters", s.handleResetRuleCounters)
 	s.mux.HandleFunc("GET /api/firewall/summary", s.handleFirewallSummary)
 	s.mux.HandleFunc("POST /api/firewall/reset-counters", s.handleResetFirewallCounters)
 

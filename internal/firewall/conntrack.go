@@ -4,146 +4,215 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"net"
 	"os/exec"
 	"strconv"
 	"strings"
 )
 
-// ListActiveConnections executes `conntrack -L -o extended` and parses the output
 func ListActiveConnections() ([]ActiveConnection, error) {
-	cmd := exec.Command("conntrack", "-L", "-o", "extended")
-	out, err := cmd.Output()
-	if err != nil {
-		// If conntrack is empty or fails, return empty slice
-		return make([]ActiveConnection, 0), nil
-	}
-
 	var conns []ActiveConnection
-	scanner := bufio.NewScanner(bytes.NewReader(out))
-
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "conntrack") {
-			continue
+	for _, family := range []string{"ipv4", "ipv6"} {
+		out, err := exec.Command("conntrack", "-L", "-f", family, "-o", "extended").CombinedOutput()
+		if err != nil {
+			return nil, fmt.Errorf("cannot read %s connection tracking: %s: %w", family, out, err)
 		}
-
-		conn := parseConntrackLine(line)
-		if conn.Protocol != "" && conn.SrcAddress != "" {
-			conns = append(conns, conn)
+		scanner := bufio.NewScanner(bytes.NewReader(out))
+		scanner.Buffer(make([]byte, 4096), 1024*1024)
+		for scanner.Scan() {
+			c := parseConntrackLine(scanner.Text())
+			if c.Protocol != "" && c.SrcAddress != "" {
+				conns = append(conns, c)
+			}
+		}
+		if err := scanner.Err(); err != nil {
+			return nil, err
 		}
 	}
-
 	if conns == nil {
-		conns = make([]ActiveConnection, 0)
+		conns = []ActiveConnection{}
 	}
 	return conns, nil
 }
-
 func parseConntrackLine(line string) ActiveConnection {
-	var conn ActiveConnection
+	var c ActiveConnection
 	fields := strings.Fields(line)
 	if len(fields) < 4 {
-		return conn
+		return c
 	}
-
-	// Detect protocol
-	protocol := ""
-	timeout := 0
-	state := ""
-
-	var srcList []string
-	var dstList []string
-	var sportList []int
-	var dportList []int
-
-	for i, f := range fields {
-		if f == "tcp" || f == "udp" || f == "icmp" || f == "gre" || f == "esp" {
-			protocol = strings.ToUpper(f)
-		} else if strings.HasPrefix(f, "src=") {
-			srcList = append(srcList, strings.TrimPrefix(f, "src="))
-		} else if strings.HasPrefix(f, "dst=") {
-			dstList = append(dstList, strings.TrimPrefix(f, "dst="))
-		} else if strings.HasPrefix(f, "sport=") {
-			p, _ := strconv.Atoi(strings.TrimPrefix(f, "sport="))
-			sportList = append(sportList, p)
-		} else if strings.HasPrefix(f, "dport=") {
-			p, _ := strconv.Atoi(strings.TrimPrefix(f, "dport="))
-			dportList = append(dportList, p)
-		} else if strings.HasPrefix(f, "mark=") {
-			conn.ConnectionMark = strings.TrimPrefix(f, "mark=")
-		} else if f == "[ASSURED]" {
-			conn.Assured = true
-		} else if i > 1 && timeout == 0 {
-			if t, err := strconv.Atoi(f); err == nil && t > 0 {
-				timeout = t
+	start := 0
+	c.IPVersion = 4
+	if fields[0] == "ipv4" || fields[0] == "ipv6" {
+		if fields[0] == "ipv6" {
+			c.IPVersion = 6
+		}
+		start = 2
+	}
+	if len(fields) <= start+2 {
+		return c
+	}
+	c.Protocol = strings.ToUpper(fields[start])
+	if c.Protocol == "ICMPV6" || c.Protocol == "IPV6-ICMP" {
+		c.Protocol = "ICMPV6"
+	}
+	c.Timeout, _ = strconv.Atoi(fields[start+2])
+	var src, dst []string
+	var sport, dport []int
+	for _, field := range fields[start+3:] {
+		kv := strings.SplitN(field, "=", 2)
+		if len(kv) == 2 {
+			n, _ := strconv.Atoi(kv[1])
+			switch kv[0] {
+			case "src":
+				src = append(src, kv[1])
+			case "dst":
+				dst = append(dst, kv[1])
+			case "sport":
+				sport = append(sport, n)
+			case "dport":
+				dport = append(dport, n)
+			case "mark":
+				c.ConnectionMark = kv[1]
+			case "zone":
+				c.Zone = n
+			case "bytes":
+				v, _ := strconv.ParseUint(kv[1], 10, 64)
+				c.Bytes += v
+			case "packets":
+				v, _ := strconv.ParseUint(kv[1], 10, 64)
+				c.Packets += v
+			case "id":
+				if c.ICMPID == nil {
+					value := n
+					c.ICMPID = &value
+				}
+			case "type":
+				if c.ICMPType == nil {
+					value := n
+					c.ICMPType = &value
+				}
+			case "code":
+				if c.ICMPCode == nil {
+					value := n
+					c.ICMPCode = &value
+				}
 			}
+			continue
 		}
-		if f == "ESTABLISHED" || f == "TIME_WAIT" || f == "CLOSE_WAIT" || f == "FIN_WAIT" || f == "SYN_SENT" || f == "SYN_RECV" {
-			state = f
+		if field == "[ASSURED]" {
+			c.Assured = true
+		}
+		switch field {
+		case "ESTABLISHED", "TIME_WAIT", "CLOSE_WAIT", "FIN_WAIT", "SYN_SENT", "SYN_RECV", "CLOSE", "LAST_ACK", "LISTEN":
+			c.TCPState = field
 		}
 	}
-
-	conn.Protocol = protocol
-	conn.Timeout = timeout
-	conn.TCPState = state
-	if conn.TCPState == "" {
-		conn.TCPState = protocol
+	if len(src) > 0 {
+		c.SrcAddress = src[0]
 	}
-
-	if len(srcList) > 0 {
-		conn.SrcAddress = srcList[0]
+	if len(src) > 1 {
+		c.ReplySrcAddress = src[1]
 	}
-	if len(dstList) > 0 {
-		conn.DstAddress = dstList[0]
+	if len(dst) > 0 {
+		c.DstAddress = dst[0]
 	}
-	if len(sportList) > 0 {
-		conn.SrcPort = sportList[0]
+	if len(dst) > 1 {
+		c.ReplyDstAddress = dst[1]
 	}
-	if len(dportList) > 0 {
-		conn.DstPort = dportList[0]
+	if len(sport) > 0 {
+		c.SrcPort = sport[0]
 	}
-
-	// Reply pair
-	if len(srcList) > 1 {
-		conn.ReplySrcAddress = srcList[1]
+	if len(sport) > 1 {
+		c.ReplySrcPort = sport[1]
 	}
-	if len(dstList) > 1 {
-		conn.ReplyDstAddress = dstList[1]
+	if len(dport) > 0 {
+		c.DstPort = dport[0]
 	}
-	if len(sportList) > 1 {
-		conn.ReplySrcPort = sportList[1]
+	if len(dport) > 1 {
+		c.ReplyDstPort = dport[1]
 	}
-	if len(dportList) > 1 {
-		conn.ReplyDstPort = dportList[1]
+	if c.TCPState == "" {
+		c.TCPState = c.Protocol
 	}
-
-	conn.ID = fmt.Sprintf("%s-%s:%d-%s:%d", conn.Protocol, conn.SrcAddress, conn.SrcPort, conn.DstAddress, conn.DstPort)
-	return conn
+	c.ID = fmt.Sprintf("%d-%d-%s-%s:%d-%s:%d", c.IPVersion, c.Zone, c.Protocol, c.SrcAddress, c.SrcPort, c.DstAddress, c.DstPort)
+	if c.ICMPID != nil && c.ICMPType != nil && c.ICMPCode != nil {
+		c.ID += fmt.Sprintf("-%d-%d-%d", *c.ICMPID, *c.ICMPType, *c.ICMPCode)
+	}
+	return c
 }
 
-// KillConnection deletes a specific conntrack flow
-func KillConnection(protocol, src string, sport int, dst string, dport int) error {
-	args := []string{"-D"}
-	if protocol != "" {
-		args = append(args, "-p", strings.ToLower(protocol))
-	}
-	if src != "" {
-		args = append(args, "-s", src)
-	}
-	if dst != "" {
-		args = append(args, "-d", dst)
-	}
-	if sport > 0 {
-		args = append(args, "--sport", strconv.Itoa(sport))
-	}
-	if dport > 0 {
-		args = append(args, "--dport", strconv.Itoa(dport))
-	}
+type ConnectionSelector struct {
+	Protocol  string `json:"protocol"`
+	Src       string `json:"src"`
+	Sport     int    `json:"sport"`
+	Dst       string `json:"dst"`
+	Dport     int    `json:"dport"`
+	IPVersion int    `json:"ip_version"`
+	Zone      int    `json:"zone"`
+	ICMPID    *int   `json:"icmp_id"`
+	ICMPType  *int   `json:"icmp_type"`
+	ICMPCode  *int   `json:"icmp_code"`
+}
 
-	cmd := exec.Command("conntrack", args...)
-	out, err := cmd.CombinedOutput()
+func connectionDeleteArgs(s ConnectionSelector) ([]string, error) {
+	src, dst := net.ParseIP(s.Src), net.ParseIP(s.Dst)
+	if src == nil || dst == nil || (src.To4() == nil) != (dst.To4() == nil) {
+		return nil, fmt.Errorf("a complete source/destination IP tuple is required")
+	}
+	family := "ipv4"
+	version := 4
+	if src.To4() == nil {
+		family = "ipv6"
+		version = 6
+	}
+	if s.IPVersion != 0 && s.IPVersion != version {
+		return nil, fmt.Errorf("IP family does not match the addresses")
+	}
+	if s.Zone < 0 || s.Zone > 65535 {
+		return nil, fmt.Errorf("invalid connection zone")
+	}
+	proto := strings.ToLower(s.Protocol)
+	if proto == "ipv6-icmp" {
+		proto = "icmpv6"
+	}
+	args := []string{"-D", "-f", family, "-p", proto, "-s", src.String(), "-d", dst.String(), "--zone", strconv.Itoa(s.Zone)}
+	switch proto {
+	case "tcp", "udp", "sctp", "dccp":
+		if s.Sport < 1 || s.Sport > 65535 || s.Dport < 1 || s.Dport > 65535 {
+			return nil, fmt.Errorf("both source and destination ports are required")
+		}
+		args = append(args, "--sport", strconv.Itoa(s.Sport), "--dport", strconv.Itoa(s.Dport))
+	case "icmp", "icmpv6":
+		if (proto == "icmpv6") != (version == 6) {
+			return nil, fmt.Errorf("ICMP family mismatch")
+		}
+		if s.ICMPID == nil || s.ICMPType == nil || s.ICMPCode == nil || *s.ICMPID < 0 || *s.ICMPID > 65535 || *s.ICMPType < 0 || *s.ICMPType > 255 || *s.ICMPCode < 0 || *s.ICMPCode > 255 {
+			return nil, fmt.Errorf("ICMP ID, type and code are required")
+		}
+		prefix := "--" + proto
+		args = append(args, prefix+"-id", strconv.Itoa(*s.ICMPID), prefix+"-type", strconv.Itoa(*s.ICMPType), prefix+"-code", strconv.Itoa(*s.ICMPCode))
+	case "gre", "esp", "ah":
+		return nil, fmt.Errorf("deleting %s requires protocol-specific selectors and is not supported", proto)
+	default:
+		return nil, fmt.Errorf("unsupported connection protocol")
+	}
+	return args, nil
+}
+func KillFlow(s ConnectionSelector) error {
+	args, err := connectionDeleteArgs(s)
 	if err != nil {
-		return fmt.Errorf("failed to terminate connection: %s: %w", string(out), err)
+		return err
+	}
+	out, err := exec.Command("conntrack", args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("failed to terminate connection: %s: %w", out, err)
 	}
 	return nil
+}
+func KillConnection(protocol, src string, sport int, dst string, dport int) error {
+	return KillFlow(ConnectionSelector{Protocol: protocol, Src: src, Sport: sport, Dst: dst, Dport: dport})
+}
+func ValidateConnectionSelector(s ConnectionSelector) error {
+	_, err := connectionDeleteArgs(s)
+	return err
 }

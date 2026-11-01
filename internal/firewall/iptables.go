@@ -19,7 +19,7 @@ func MarkNameToID(name string) int {
 	if name == "" {
 		return 0
 	}
-	if id, err := strconv.Atoi(name); err == nil && id > 0 {
+	if id, err := strconv.Atoi(name); err == nil && id >= 0 {
 		return id
 	}
 	h := fnv.New32a()
@@ -90,6 +90,9 @@ func resolveInterfaceList(listName string) []string {
 	if err != nil {
 		return nil
 	}
+	return resolveRoles(data, listName)
+}
+func resolveRoles(data []byte, listName string) []string {
 	var meta struct {
 		Interfaces map[string]struct {
 			Role string `json:"role"`
@@ -158,6 +161,9 @@ func BuildIPTablesRestore(filterRules []FilterRule, natRules []NATRule, mangleRu
 	// Custom user chains in mangle
 	userMangleChains := make(map[string]bool)
 	for _, r := range mangleRules {
+		if r.Disabled {
+			continue
+		}
 		ch := strings.ToUpper(r.Chain)
 		if ch != "PREROUTING" && ch != "POSTROUTING" && ch != "INPUT" && ch != "OUTPUT" && ch != "FORWARD" && ch != "" {
 			if !userMangleChains[ch] {
@@ -195,6 +201,9 @@ func BuildIPTablesRestore(filterRules []FilterRule, natRules []NATRule, mangleRu
 
 	userNATChains := make(map[string]bool)
 	for _, r := range natRules {
+		if r.Disabled {
+			continue
+		}
 		ch := strings.ToUpper(r.Chain)
 		if ch != "PREROUTING" && ch != "POSTROUTING" && ch != "OUTPUT" && ch != "INPUT" && ch != "SRCNAT" && ch != "DSTNAT" && ch != "" {
 			if !userNATChains[ch] {
@@ -231,6 +240,9 @@ func BuildIPTablesRestore(filterRules []FilterRule, natRules []NATRule, mangleRu
 
 	userFilterChains := make(map[string]bool)
 	for _, r := range filterRules {
+		if r.Disabled {
+			continue
+		}
 		ch := strings.ToUpper(r.Chain)
 		if ch != "INPUT" && ch != "FORWARD" && ch != "OUTPUT" && ch != "" {
 			if !userFilterChains[ch] {
@@ -263,6 +275,7 @@ func BuildIPTablesRestore(filterRules []FilterRule, natRules []NATRule, mangleRu
 }
 
 func buildFilterRuleLines(r FilterRule) []string {
+	r.Protocol = inferProtocol(values(r))
 	combos := getInterfaceCombinations(r.InInterface, r.InInterfaceList, r.OutInterface, r.OutInterfaceList)
 	if len(combos) == 0 {
 		return nil
@@ -282,6 +295,8 @@ func buildFilterRuleLines(r FilterRule) []string {
 
 		// Match criteria
 		args = appendMatchCriteria(args, r.SrcAddress, r.DstAddress, r.Protocol, r.SrcPort, r.DstPort, inIface, outIface, r.ConnectionState, r.ConnectionMark, r.RoutingMark, r.SrcAddressList, r.DstAddressList, r.SrcGeoIP, r.DstGeoIP)
+
+		args = appendAdvanced(args, r)
 
 		// Comment ID for counters mapping & user comment
 		args = append(args, fmt.Sprintf("-m comment --comment \"id:%s\"", r.ID))
@@ -307,30 +322,36 @@ func buildFilterRuleLines(r FilterRule) []string {
 		case "log":
 			args = append(args, "-j LOG")
 			if r.LogPrefix != "" {
-				args = append(args, fmt.Sprintf("--log-prefix \"%s: \"", r.LogPrefix))
+				args = append(args, "--log-prefix "+quote(r.LogPrefix))
 			}
 		case "add-src-to-address-list":
 			if r.AddressList != "" {
-				args = append(args, fmt.Sprintf("-j SET --add-set %s src", GetIPSetName(r.AddressList)))
+				args = append(args, fmt.Sprintf("-j SET --add-set %s src", GetDynamicIPSetName(r.AddressList)))
+				if seconds, _ := timeoutSeconds(r.AddressListTimeout); seconds > 0 {
+					args = append(args, fmt.Sprintf("--timeout %d", seconds))
+				}
 			}
 		case "add-dst-to-address-list":
 			if r.AddressList != "" {
-				args = append(args, fmt.Sprintf("-j SET --add-set %s dst", GetIPSetName(r.AddressList)))
+				args = append(args, fmt.Sprintf("-j SET --add-set %s dst", GetDynamicIPSetName(r.AddressList)))
+				if seconds, _ := timeoutSeconds(r.AddressListTimeout); seconds > 0 {
+					args = append(args, fmt.Sprintf("--timeout %d", seconds))
+				}
 			}
 		case "passthrough":
-			// in iptables, passthrough continues evaluation
-			continue
+			// A rule without a target counts matching packets and continues.
 		default:
-			args = append(args, "-j ACCEPT")
+			continue
 		}
 
 		lines = append(lines, strings.Join(args, " "))
 	}
 
-	return lines
+	return decorateRuleLines("filter", r, lines)
 }
 
 func buildNATRuleLines(r NATRule) []string {
+	r.Protocol = inferProtocol(values(r))
 	combos := getInterfaceCombinations(r.InInterface, r.InInterfaceList, r.OutInterface, r.OutInterfaceList)
 	if len(combos) == 0 {
 		return nil
@@ -350,13 +371,17 @@ func buildNATRuleLines(r NATRule) []string {
 		var args []string
 		args = append(args, fmt.Sprintf("-A %s", chain))
 
-		args = appendMatchCriteria(args, r.SrcAddress, r.DstAddress, r.Protocol, r.SrcPort, r.DstPort, inIface, outIface, nil, "", "", r.SrcAddressList, r.DstAddressList, r.SrcGeoIP, r.DstGeoIP)
+		args = appendMatchCriteria(args, r.SrcAddress, r.DstAddress, r.Protocol, r.SrcPort, r.DstPort, inIface, outIface, nil, r.ConnectionMark, r.RoutingMark, r.SrcAddressList, r.DstAddressList, r.SrcGeoIP, r.DstGeoIP)
+		args = appendAdvanced(args, r)
 		args = append(args, fmt.Sprintf("-m comment --comment \"id:%s\"", r.ID))
 
 		act := strings.ToLower(r.Action)
 		switch act {
 		case "masquerade":
 			args = append(args, "-j MASQUERADE")
+			if r.ToPorts != "" {
+				args = append(args, "--to-ports "+r.ToPorts)
+			}
 		case "src-nat":
 			if r.ToAddresses != "" {
 				target := r.ToAddresses
@@ -388,31 +413,41 @@ func buildNATRuleLines(r NATRule) []string {
 		case "log":
 			args = append(args, "-j LOG")
 			if r.LogPrefix != "" {
-				args = append(args, fmt.Sprintf("--log-prefix \"%s: \"", r.LogPrefix))
+				args = append(args, "--log-prefix "+quote(r.LogPrefix))
 			}
 		case "add-src-to-address-list":
 			if r.AddressList != "" {
-				args = append(args, fmt.Sprintf("-j SET --add-set %s src", GetIPSetName(r.AddressList)))
+				args = append(args, fmt.Sprintf("-j SET --add-set %s src", GetDynamicIPSetName(r.AddressList)))
+				if seconds, _ := timeoutSeconds(r.AddressListTimeout); seconds > 0 {
+					args = append(args, fmt.Sprintf("--timeout %d", seconds))
+				}
 			}
 		case "add-dst-to-address-list":
 			if r.AddressList != "" {
-				args = append(args, fmt.Sprintf("-j SET --add-set %s dst", GetIPSetName(r.AddressList)))
+				args = append(args, fmt.Sprintf("-j SET --add-set %s dst", GetDynamicIPSetName(r.AddressList)))
+				if seconds, _ := timeoutSeconds(r.AddressListTimeout); seconds > 0 {
+					args = append(args, fmt.Sprintf("--timeout %d", seconds))
+				}
 			}
 		case "accept":
 			args = append(args, "-j ACCEPT")
 		case "return":
 			args = append(args, "-j RETURN")
+		case "netmap":
+			args = append(args, "-j NETMAP --to "+r.ToAddresses)
+		case "passthrough":
 		default:
-			args = append(args, "-j MASQUERADE")
+			continue
 		}
 
 		lines = append(lines, strings.Join(args, " "))
 	}
 
-	return lines
+	return decorateRuleLines("nat", r, lines)
 }
 
 func buildMangleRuleLines(r MangleRule) []string {
+	r.Protocol = inferProtocol(values(r))
 	combos := getInterfaceCombinations(r.InInterface, r.InInterfaceList, r.OutInterface, r.OutInterfaceList)
 	if len(combos) == 0 {
 		return nil
@@ -431,6 +466,7 @@ func buildMangleRuleLines(r MangleRule) []string {
 		args = append(args, fmt.Sprintf("-A %s", chain))
 
 		args = appendMatchCriteria(args, r.SrcAddress, r.DstAddress, r.Protocol, r.SrcPort, r.DstPort, inIface, outIface, r.ConnectionState, r.ConnectionMark, r.RoutingMark, r.SrcAddressList, r.DstAddressList, r.SrcGeoIP, r.DstGeoIP)
+		args = appendAdvanced(args, r)
 		args = append(args, fmt.Sprintf("-m comment --comment \"id:%s\"", r.ID))
 
 		act := strings.ToLower(r.Action)
@@ -451,24 +487,31 @@ func buildMangleRuleLines(r MangleRule) []string {
 				args = append(args, fmt.Sprintf("-j MARK --set-mark %d", markID))
 			}
 		case "change-mss":
-			args = append(args, "-p tcp --tcp-flags SYN,RST SYN -j TCPMSS")
+			if r.TCPFlags == "" {
+				args = append(args, "--tcp-flags SYN,RST SYN")
+			}
+			args = append(args, "-j TCPMSS")
 			if r.NewMSS == "clamp-to-pmtu" || r.NewMSS == "" {
 				args = append(args, "--clamp-mss-to-pmtu")
 			} else {
 				args = append(args, fmt.Sprintf("--set-mss %s", r.NewMSS))
 			}
 		case "set-dscp", "change-dscp":
-			if r.NewDSCP > 0 {
+			if r.NewDSCP >= 0 {
 				args = append(args, fmt.Sprintf("-j DSCP --set-dscp %d", r.NewDSCP))
 			}
 		case "change-ttl":
 			if r.NewTTL != "" {
+				module, flag := "TTL", "ttl"
+				if r.IPVersion == 6 {
+					module, flag = "HL", "hl"
+				}
 				if strings.HasPrefix(r.NewTTL, "+") {
-					args = append(args, fmt.Sprintf("-j TTL --ttl-inc %s", strings.TrimPrefix(r.NewTTL, "+")))
+					args = append(args, fmt.Sprintf("-j %s --%s-inc %s", module, flag, strings.TrimPrefix(r.NewTTL, "+")))
 				} else if strings.HasPrefix(r.NewTTL, "-") {
-					args = append(args, fmt.Sprintf("-j TTL --ttl-dec %s", strings.TrimPrefix(r.NewTTL, "-")))
+					args = append(args, fmt.Sprintf("-j %s --%s-dec %s", module, flag, strings.TrimPrefix(r.NewTTL, "-")))
 				} else {
-					args = append(args, fmt.Sprintf("-j TTL --ttl-set %s", r.NewTTL))
+					args = append(args, fmt.Sprintf("-j %s --%s-set %s", module, flag, r.NewTTL))
 				}
 			}
 		case "set-priority":
@@ -484,22 +527,27 @@ func buildMangleRuleLines(r MangleRule) []string {
 		case "log":
 			args = append(args, "-j LOG")
 			if r.LogPrefix != "" {
-				args = append(args, fmt.Sprintf("--log-prefix \"%s: \"", r.LogPrefix))
+				args = append(args, "--log-prefix "+quote(r.LogPrefix))
 			}
 		case "add-src-to-address-list":
 			if r.AddressList != "" {
-				args = append(args, fmt.Sprintf("-j SET --add-set %s src", GetIPSetName(r.AddressList)))
+				args = append(args, fmt.Sprintf("-j SET --add-set %s src", GetDynamicIPSetName(r.AddressList)))
+				if seconds, _ := timeoutSeconds(r.AddressListTimeout); seconds > 0 {
+					args = append(args, fmt.Sprintf("--timeout %d", seconds))
+				}
 			}
 		case "add-dst-to-address-list":
 			if r.AddressList != "" {
-				args = append(args, fmt.Sprintf("-j SET --add-set %s dst", GetIPSetName(r.AddressList)))
+				args = append(args, fmt.Sprintf("-j SET --add-set %s dst", GetDynamicIPSetName(r.AddressList)))
+				if seconds, _ := timeoutSeconds(r.AddressListTimeout); seconds > 0 {
+					args = append(args, fmt.Sprintf("--timeout %d", seconds))
+				}
 			}
 		case "accept":
 			args = append(args, "-j ACCEPT")
 		case "return":
 			args = append(args, "-j RETURN")
-		case "clear-df", "strip-ipv4-options", "route", "sniff-pc", "sniff-tzsp", "passthrough":
-			continue
+		case "passthrough":
 		default:
 			continue
 		}
@@ -507,7 +555,7 @@ func buildMangleRuleLines(r MangleRule) []string {
 		lines = append(lines, strings.Join(args, " "))
 	}
 
-	return lines
+	return decorateRuleLines("mangle", r, lines)
 }
 
 func appendMatchCriteria(args []string, srcAddr, dstAddr, proto, srcPort, dstPort, inIface, outIface string, ctStates []string, connMark, routingMark, srcList, dstList, srcGeoIP, dstGeoIP string) []string {
@@ -527,27 +575,32 @@ func appendMatchCriteria(args []string, srcAddr, dstAddr, proto, srcPort, dstPor
 		}
 	}
 
-	effectiveProto := strings.ToLower(proto)
+	protoInvert, protoName := plain(strings.ToLower(proto))
+	effectiveProto := protoName
 	if effectiveProto != "" && effectiveProto != "all" {
-		args = append(args, fmt.Sprintf("-p %s", effectiveProto))
+		args = append(args, fmt.Sprintf("%s-p %s", protoInvert, effectiveProto))
 	} else if srcPort != "" || dstPort != "" {
 		effectiveProto = "tcp"
 		args = append(args, "-p tcp")
 	}
 
 	if srcPort != "" && (effectiveProto == "tcp" || effectiveProto == "udp") {
-		if strings.Contains(srcPort, ",") {
-			args = append(args, fmt.Sprintf("-m multiport --sports %s", srcPort))
+		inv, normalized := plain(srcPort)
+		normalized = portValue(normalized)
+		if strings.Contains(normalized, ",") {
+			args = append(args, fmt.Sprintf("-m multiport %s--sports %s", inv, normalized))
 		} else {
-			args = append(args, fmt.Sprintf("--sport %s", srcPort))
+			args = append(args, fmt.Sprintf("%s--sport %s", inv, normalized))
 		}
 	}
 
 	if dstPort != "" && (effectiveProto == "tcp" || effectiveProto == "udp") {
-		if strings.Contains(dstPort, ",") {
-			args = append(args, fmt.Sprintf("-m multiport --dports %s", dstPort))
+		inv, normalized := plain(dstPort)
+		normalized = portValue(normalized)
+		if strings.Contains(normalized, ",") {
+			args = append(args, fmt.Sprintf("-m multiport %s--dports %s", inv, normalized))
 		} else {
-			args = append(args, fmt.Sprintf("--dport %s", dstPort))
+			args = append(args, fmt.Sprintf("%s--dport %s", inv, normalized))
 		}
 	}
 
@@ -576,13 +629,15 @@ func appendMatchCriteria(args []string, srcAddr, dstAddr, proto, srcPort, dstPor
 	}
 
 	if connMark != "" {
-		markID := MarkNameToID(connMark)
-		args = append(args, fmt.Sprintf("-m connmark --mark %d", markID))
+		inv, name := plain(connMark)
+		markID := MarkNameToID(name)
+		args = append(args, fmt.Sprintf("-m connmark %s--mark %d", inv, markID))
 	}
 
 	if routingMark != "" {
-		markID := MarkNameToID(routingMark)
-		args = append(args, fmt.Sprintf("-m mark --mark %d", markID))
+		inv, name := plain(routingMark)
+		markID := MarkNameToID(name)
+		args = append(args, fmt.Sprintf("-m mark %s--mark %d", inv, markID))
 	}
 
 	if srcList != "" {
@@ -634,7 +689,7 @@ func appendMatchCriteria(args []string, srcAddr, dstAddr, proto, srcPort, dstPor
 
 // ApplyIPTables executes `iptables-restore` with the given rule set payload
 func ApplyIPTables(payload string) error {
-	live, err := exec.Command("iptables-save").Output()
+	live, err := exec.Command("iptables-save", "-c").Output()
 	if err != nil {
 		return fmt.Errorf("cannot snapshot existing firewall: %w", err)
 	}

@@ -7,12 +7,17 @@ import (
 
 func TestBuildNATRuleLines_InterfaceList(t *testing.T) {
 	rule := NATRule{
-		ID:               "nat-test-1",
-		Order:            1,
-		Chain:            "srcnat",
-		Action:           "masquerade",
-		OutInterfaceList: "WAN",
-		Disabled:         false,
+		ID:           "nat-test-1",
+		Order:        1,
+		Chain:        "srcnat",
+		Action:       "masquerade",
+		OutInterface: "wan0",
+		Disabled:     false,
+	}
+
+	resolved := resolveRoles([]byte(`{"interfaces":{"wan0":{"role":"WAN"},"lan0":{"role":"LAN"}}}`), "WAN")
+	if len(resolved) != 1 || resolved[0] != "wan0" {
+		t.Fatal(resolved)
 	}
 
 	lines := buildNATRuleLines(rule)

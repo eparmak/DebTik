@@ -8,6 +8,21 @@ import (
 )
 
 func ApplyDualStack(filters []FilterRule, nats []NATRule, mangles []MangleRule) error {
+	for _, r := range filters {
+		if err := validateRule("filter", r); err != nil {
+			return err
+		}
+	}
+	for _, r := range nats {
+		if err := validateRule("nat", r); err != nil {
+			return err
+		}
+	}
+	for _, r := range mangles {
+		if err := validateRule("mangle", r); err != nil {
+			return err
+		}
+	}
 	var f4, f6 []FilterRule
 	var n4, n6 []NATRule
 	var m4, m6 []MangleRule
@@ -71,7 +86,7 @@ func ApplyDualStack(filters []FilterRule, nats []NATRule, mangles []MangleRule) 
 	}
 	// Validate all families before applying either one.
 	for i := range families {
-		live, err := exec.Command(families[i].binary + "-save").Output()
+		live, err := exec.Command(families[i].binary+"-save", "-c").Output()
 		if err != nil {
 			return err
 		}

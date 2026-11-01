@@ -3,8 +3,10 @@ package firewall
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -38,6 +40,9 @@ type GeoIPManager struct {
 	timer      *time.Timer
 	stopCh     chan struct{}
 	isUpdating bool
+	lastError  string
+	referenced func(string) bool
+	syncMu     sync.Mutex
 }
 
 func NewGeoIPManager() *GeoIPManager {
@@ -61,22 +66,32 @@ func NewGeoIPManager() *GeoIPManager {
 	// 3. Scan cached zone files
 	m.scanCachedZones()
 
-	// 4. Pre-download / sync initial enabled countries if missing
+	// Restore cached enabled countries without hiding a failed restore.
 	go func() {
 		m.mu.RLock()
-		enabled := make([]string, len(m.config.EnabledCountries))
-		copy(enabled, m.config.EnabledCountries)
-		m.mu.RUnlock()
-
-		for _, code := range enabled {
-			zonePath := filepath.Join(GeoIPZonesDir, strings.ToLower(code)+".zone")
-			if _, err := os.Stat(zonePath); os.IsNotExist(err) {
-				_, _ = m.SyncCountryZone(code)
-			} else {
-				if err := m.ApplyCountryIPSet(code); err != nil {
-					fmt.Fprintf(os.Stderr, "GeoIP restore failed for %s: %v\n", code, err)
-				}
+		var enabled []string
+		for code, c := range m.countries {
+			if c.Enabled {
+				enabled = append(enabled, code)
 			}
+		}
+		m.mu.RUnlock()
+		var failures []error
+		for _, code := range enabled {
+			zone := filepath.Join(GeoIPZonesDir, strings.ToLower(code)+".zone")
+			if _, err := os.Stat(zone); os.IsNotExist(err) {
+				if _, err = m.SyncCountryZone(code); err != nil {
+					failures = append(failures, fmt.Errorf("%s: %w", code, err))
+				}
+			} else if err := m.ApplyCountryIPSet(code); err != nil {
+				failures = append(failures, fmt.Errorf("%s: %w", code, err))
+			}
+		}
+		if err := errors.Join(failures...); err != nil {
+			m.mu.Lock()
+			m.lastError = err.Error()
+			m.mu.Unlock()
+			fmt.Fprintf(os.Stderr, "GeoIP restore: %v\n", err)
 		}
 	}()
 
@@ -94,7 +109,11 @@ func (m *GeoIPManager) loadConfig() {
 	}
 
 	if data, err := os.ReadFile(GeoIPConfigFile); err == nil {
-		_ = json.Unmarshal(data, &m.config)
+		if err := json.Unmarshal(data, &m.config); err != nil {
+			m.lastError = "Invalid GeoIP configuration: " + err.Error()
+			m.config.AutoUpdate = false
+			m.config.EnabledCountries = nil
+		}
 	}
 
 	if m.config.IntervalHours <= 0 {
@@ -110,7 +129,9 @@ func (m *GeoIPManager) loadConfig() {
 }
 
 func (m *GeoIPManager) saveConfig() error {
-	_ = os.MkdirAll(GeoIPDir, 0755)
+	if err := os.MkdirAll(GeoIPDir, 0755); err != nil {
+		return err
+	}
 
 	m.config.EnabledCountries = make([]string, 0)
 	for code, c := range m.countries {
@@ -124,7 +145,7 @@ func (m *GeoIPManager) saveConfig() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(GeoIPConfigFile, data, 0644)
+	return writeAtomic(GeoIPConfigFile, data)
 }
 
 func (m *GeoIPManager) scanCachedZones() {
@@ -243,49 +264,75 @@ func (m *GeoIPManager) GetStatus() map[string]any {
 		"enabled_count":     enabledCount,
 		"total_subnets":     totalSubnets,
 		"is_updating":       m.isUpdating,
+		"last_error":        m.lastError,
 	}
 }
 
-func (m *GeoIPManager) SetConfig(autoUpdate bool, intervalHours int) error {
+func (m *GeoIPManager) SetConfig(auto bool, hours int) error {
 	m.mu.Lock()
-	if intervalHours <= 0 {
-		intervalHours = 24
+	old := m.config
+	if hours < 1 || hours > 8760 {
+		m.mu.Unlock()
+		return fmt.Errorf("interval must be 1–8760 hours")
 	}
-	m.config.AutoUpdate = autoUpdate
-	m.config.IntervalHours = intervalHours
-	_ = m.saveConfig()
+	m.config.AutoUpdate = auto
+	m.config.IntervalHours = hours
+	if err := m.saveConfig(); err != nil {
+		m.config = old
+		m.mu.Unlock()
+		return err
+	}
 	m.mu.Unlock()
-
 	m.startScheduler()
 	return nil
 }
-
 func (m *GeoIPManager) ToggleCountry(code string, enable bool) error {
 	code = strings.ToUpper(code)
-
-	m.mu.Lock()
-	c, ok := m.countries[code]
+	m.mu.RLock()
+	_, ok := m.countries[code]
+	m.mu.RUnlock()
 	if !ok {
-		m.mu.Unlock()
-		return fmt.Errorf("country %q not found", code)
+		return fmt.Errorf("unknown country %q", code)
 	}
-	c.Enabled = enable
-	_ = m.saveConfig()
-	m.mu.Unlock()
-
+	if !enable && m.referenced != nil && m.referenced(code) {
+		return fmt.Errorf("country %s is used by an active firewall rule; change that rule first", code)
+	}
 	if enable {
-		zoneFile := filepath.Join(GeoIPZonesDir, strings.ToLower(code)+".zone")
-		if _, err := os.Stat(zoneFile); os.IsNotExist(err) {
-			_, err = m.SyncCountryZone(code)
+		if _, err := os.Stat(filepath.Join(GeoIPZonesDir, strings.ToLower(code)+".zone")); os.IsNotExist(err) {
+			if _, err = m.SyncCountryZone(code); err != nil {
+				return err
+			}
+		}
+		if err := m.ApplyCountryIPSet(code); err != nil {
 			return err
 		}
-		return m.ApplyCountryIPSet(code)
+	} else {
+		name := GetGeoIPSetName(code)
+		if output, err := exec.Command("ipset", "list", name, "-terse").CombinedOutput(); err == nil {
+			if err := runIPSet("destroy", name); err != nil {
+				return fmt.Errorf("GeoIP set is referenced; it was preserved: %w", err)
+			}
+		} else if !strings.Contains(string(output), "does not exist") {
+			return fmt.Errorf("cannot inspect GeoIP set: %s: %w", output, err)
+		}
 	}
-
-	// Disable -> destroy ipset
-	setName := "mk_geo_" + code
-	_ = exec.Command("ipset", "flush", setName).Run()
-	_ = exec.Command("ipset", "destroy", setName).Run()
+	m.mu.Lock()
+	c := m.countries[code]
+	old := c.Enabled
+	oldConfig := m.config
+	c.Enabled = enable
+	if err := m.saveConfig(); err != nil {
+		c.Enabled = old
+		m.config = oldConfig
+		m.mu.Unlock()
+		if !enable && old {
+			if restoreErr := m.ApplyCountryIPSet(code); restoreErr != nil {
+				return fmt.Errorf("persist: %v; restore set: %w", err, restoreErr)
+			}
+		}
+		return err
+	}
+	m.mu.Unlock()
 	return nil
 }
 
@@ -318,15 +365,39 @@ func (m *GeoIPManager) BatchToggle(preset string, enable bool, customCodes []str
 		targetCodes = customCodes
 	}
 
-	for _, code := range targetCodes {
-		_ = m.ToggleCountry(code, enable)
+	if len(targetCodes) == 0 && strings.ToUpper(preset) != "NONE" {
+		return fmt.Errorf("no countries selected or unknown preset")
 	}
-
-	return nil
+	for _, code := range targetCodes {
+		m.mu.RLock()
+		_, ok := m.countries[strings.ToUpper(code)]
+		m.mu.RUnlock()
+		if !ok {
+			return fmt.Errorf("unknown country %q", code)
+		}
+		if !enable && m.referenced != nil && m.referenced(strings.ToUpper(code)) {
+			return fmt.Errorf("country %s is used by an active firewall rule", code)
+		}
+	}
+	var failures []error
+	for _, code := range targetCodes {
+		if err := m.ToggleCountry(code, enable); err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", code, err))
+		}
+	}
+	return errors.Join(failures...)
 }
 
 // SyncCountryZone downloads the country zone file from ipdeny and refreshes ipset
 func (m *GeoIPManager) SyncCountryZone(code string) (int, error) {
+	m.syncMu.Lock()
+	defer m.syncMu.Unlock()
+	m.mu.RLock()
+	_, valid := m.countries[strings.ToUpper(code)]
+	m.mu.RUnlock()
+	if !valid {
+		return 0, fmt.Errorf("unknown country %q", code)
+	}
 	code = strings.ToUpper(code)
 	url := fmt.Sprintf("https://www.ipdeny.com/ipblocks/data/countries/%s.zone", strings.ToLower(code))
 
@@ -348,21 +419,49 @@ func (m *GeoIPManager) SyncCountryZone(code string) (int, error) {
 	}
 
 	zoneFile := filepath.Join(GeoIPZonesDir, strings.ToLower(code)+".zone")
-	tmpFile := zoneFile + ".tmp"
-
-	out, err := os.Create(tmpFile)
+	out, err := os.CreateTemp(GeoIPZonesDir, ".zone-*")
+	tmpFile := ""
+	if out != nil {
+		tmpFile = out.Name()
+	}
+	defer os.Remove(tmpFile)
 	if err != nil {
 		return 0, err
 	}
 
-	if _, err := io.Copy(out, resp.Body); err != nil {
+	if _, err := io.Copy(out, io.LimitReader(resp.Body, 32*1024*1024+1)); err != nil {
 		out.Close()
 		_ = os.Remove(tmpFile)
 		return 0, err
 	}
-	out.Close()
-
-	_ = os.Rename(tmpFile, zoneFile)
+	if err := out.Close(); err != nil {
+		return 0, err
+	}
+	data, err := os.ReadFile(tmpFile)
+	if err != nil {
+		return 0, err
+	}
+	if len(data) > 32*1024*1024 {
+		return 0, fmt.Errorf("GeoIP download too large")
+	}
+	countValid := 0
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		ip, _, e := net.ParseCIDR(line)
+		if e != nil || ip.To4() == nil {
+			return 0, fmt.Errorf("invalid IPv4 CIDR in country download")
+		}
+		countValid++
+	}
+	if countValid == 0 {
+		return 0, fmt.Errorf("empty country download")
+	}
+	if err := os.Rename(tmpFile, zoneFile); err != nil {
+		return 0, err
+	}
 
 	count, _ := countLines(zoneFile)
 
@@ -389,6 +488,12 @@ func (m *GeoIPManager) SyncCountryZone(code string) (int, error) {
 
 // ApplyCountryIPSet uses high-speed `ipset restore` to load the country's subnets
 func (m *GeoIPManager) ApplyCountryIPSet(code string) error {
+	m.mu.RLock()
+	_, valid := m.countries[strings.ToUpper(code)]
+	m.mu.RUnlock()
+	if !valid {
+		return fmt.Errorf("unknown country %q", code)
+	}
 	code = strings.ToUpper(code)
 	zoneFile := filepath.Join(GeoIPZonesDir, strings.ToLower(code)+".zone")
 
@@ -442,37 +547,46 @@ func (m *GeoIPManager) UpdateNow() error {
 		return fmt.Errorf("update already in progress")
 	}
 	m.isUpdating = true
+	m.lastError = ""
+	var enabled []string
+	for code, c := range m.countries {
+		if c.Enabled {
+			enabled = append(enabled, code)
+		}
+	}
 	m.mu.Unlock()
-
 	go func() {
-		defer func() {
-			m.mu.Lock()
-			m.isUpdating = false
-			m.config.LastUpdated = time.Now()
-			m.config.NextUpdate = time.Now().Add(time.Duration(m.config.IntervalHours) * time.Hour)
-			_ = m.saveConfig()
-			m.mu.Unlock()
-		}()
-
-		m.mu.RLock()
-		var enabled []string
-		for code, c := range m.countries {
-			if c.Enabled {
-				enabled = append(enabled, code)
+		var failures []error
+		for _, code := range enabled {
+			if _, err := m.SyncCountryZone(code); err != nil {
+				failures = append(failures, fmt.Errorf("%s: %w", code, err))
 			}
 		}
-		m.mu.RUnlock()
-
-		for _, code := range enabled {
-			_, _ = m.SyncCountryZone(code)
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.isUpdating = false
+		m.config.NextUpdate = time.Now().Add(time.Duration(m.config.IntervalHours) * time.Hour)
+		if len(failures) == 0 {
+			m.config.LastUpdated = time.Now()
+		}
+		if err := m.saveConfig(); err != nil {
+			failures = append(failures, err)
+		}
+		if err := errors.Join(failures...); err != nil {
+			m.lastError = err.Error()
 		}
 	}()
-
 	return nil
 }
 
 // GetCountrySubnets returns first N subnets from cached zone file for preview
 func (m *GeoIPManager) GetCountrySubnets(code string, limit int) []string {
+	m.mu.RLock()
+	_, valid := m.countries[strings.ToUpper(code)]
+	m.mu.RUnlock()
+	if !valid {
+		return nil
+	}
 	code = strings.ToUpper(code)
 	zoneFile := filepath.Join(GeoIPZonesDir, strings.ToLower(code)+".zone")
 
@@ -556,7 +670,10 @@ func (m *GeoIPManager) EnsureCountryOrPreset(code string) error {
 	m.mu.Lock()
 	if c, ok := m.countries[code]; ok {
 		c.Enabled = true
-		_ = m.saveConfig()
+		if err := m.saveConfig(); err != nil {
+			m.mu.Unlock()
+			return err
+		}
 	}
 	m.mu.Unlock()
 

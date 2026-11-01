@@ -92,14 +92,14 @@ func TestFirewallFailedSaveRollsBack(t *testing.T) {
 	if err := SyncAddressLists([]AddressListEntry{{Name: "test", Address: "192.0.2.0/24"}, {Name: "test", Address: "2001:db8::/32"}}, "test"); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("ipset", "list", "mk_test_v6").CombinedOutput()
+	out, err := exec.Command("ipset", "list", staticIPSetName("test")+"_v6").CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "2001:db8::/32") {
 		t.Fatal(string(out), err)
 	}
 	if err := SyncAddressLists([]AddressListEntry{{Name: "test", Address: "invalid-address"}}, "test"); err == nil {
 		t.Fatal("invalid list address accepted")
 	}
-	out, err = exec.Command("ipset", "list", "mk_test").CombinedOutput()
+	out, err = exec.Command("ipset", "list", staticIPSetName("test")).CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "192.0.2.0/24") {
 		t.Fatal("failed list update destroyed old set", string(out), err)
 	}

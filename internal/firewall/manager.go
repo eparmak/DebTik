@@ -2,7 +2,9 @@ package firewall
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"strings"
@@ -20,6 +22,8 @@ const (
 type FirewallManager struct {
 	mu           sync.Mutex
 	committed    []byte
+	lastError    string
+	applied      bool
 	filterRules  []FilterRule
 	natRules     []NATRule
 	mangleRules  []MangleRule
@@ -35,20 +39,36 @@ func NewFirewallManager() *FirewallManager {
 		addressLists: make([]AddressListEntry, 0),
 		geoIPMgr:     NewGeoIPManager(),
 	}
-	m.load()
+	m.geoIPMgr.referenced = m.geoReferenced
+	loadErr := m.load()
 	m.remember()
-
-	// If clean installation and no rules exist, initialize default sensible router rules (like RouterOS default firewall)
-	if len(m.filterRules) == 0 || len(m.natRules) == 0 {
-		m.initDefaultRules()
+	if loadErr != nil {
+		m.lastError = loadErr.Error()
+		log.Printf("Firewall configuration not loaded: %v", loadErr)
+		return m
 	}
-
-	_ = m.Apply()
+	// Defaults are installed only once, never because a user intentionally saved
+	// an empty list or deleted all rules.
+	fresh := true
+	for _, path := range []string{FilterStorePath, NATStorePath, MangleStorePath, AddressListsStorePath} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			fresh = false
+		}
+	}
+	if fresh {
+		if err := m.initDefaultRules(); err != nil {
+			m.lastError = err.Error()
+			return m
+		}
+	}
+	if err := m.Apply(); err != nil {
+		log.Printf("Firewall not applied: %v", err)
+	}
 	m.remember()
 	return m
 }
 
-func (m *FirewallManager) initDefaultRules() {
+func (m *FirewallManager) initDefaultRules() error {
 	if len(m.natRules) == 0 {
 		// Default Masquerade NAT only on WAN
 		m.natRules = append(m.natRules, NATRule{
@@ -85,35 +105,36 @@ func (m *FirewallManager) initDefaultRules() {
 		})
 	}
 
-	_ = m.save()
+	return m.save()
 }
 
-func (m *FirewallManager) load() {
-	if data, err := os.ReadFile(FilterStorePath); err == nil {
-		_ = json.Unmarshal(data, &m.filterRules)
+func (m *FirewallManager) load() error {
+	var failures []error
+	for path, target := range map[string]any{FilterStorePath: &m.filterRules, NATStorePath: &m.natRules, MangleStorePath: &m.mangleRules, AddressListsStorePath: &m.addressLists} {
+		data, err := os.ReadFile(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err == nil {
+			err = json.Unmarshal(data, target)
+		}
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", path, err))
+		}
 	}
-	if data, err := os.ReadFile(NATStorePath); err == nil {
-		_ = json.Unmarshal(data, &m.natRules)
-	}
-	if data, err := os.ReadFile(MangleStorePath); err == nil {
-		_ = json.Unmarshal(data, &m.mangleRules)
-	}
-	if data, err := os.ReadFile(AddressListsStorePath); err == nil {
-		_ = json.Unmarshal(data, &m.addressLists)
-	}
-
 	if m.filterRules == nil {
-		m.filterRules = make([]FilterRule, 0)
+		m.filterRules = []FilterRule{}
 	}
 	if m.natRules == nil {
-		m.natRules = make([]NATRule, 0)
+		m.natRules = []NATRule{}
 	}
 	if m.mangleRules == nil {
-		m.mangleRules = make([]MangleRule, 0)
+		m.mangleRules = []MangleRule{}
 	}
 	if m.addressLists == nil {
-		m.addressLists = make([]AddressListEntry, 0)
+		m.addressLists = []AddressListEntry{}
 	}
+	return errors.Join(failures...)
 }
 
 func (m *FirewallManager) snapshot() []byte {
@@ -134,29 +155,15 @@ func (m *FirewallManager) save() error {
 	if err := os.MkdirAll("/etc/proxmox-router/firewall", 0755); err != nil {
 		return err
 	}
+	files := map[string][]byte{}
 	for path, value := range map[string]any{FilterStorePath: m.filterRules, NATStorePath: m.natRules, MangleStorePath: m.mangleRules, AddressListsStorePath: m.addressLists} {
 		data, err := json.MarshalIndent(value, "", "  ")
 		if err != nil {
 			return err
 		}
-		f, err := os.CreateTemp("/etc/proxmox-router/firewall", ".config-*")
-		if err != nil {
-			return err
-		}
-		_, err = f.Write(data)
-		closeErr := f.Close()
-		if err == nil {
-			err = closeErr
-		}
-		if err == nil {
-			err = os.Rename(f.Name(), path)
-		}
-		_ = os.Remove(f.Name())
-		if err != nil {
-			return err
-		}
+		files[path] = data
 	}
-	return nil
+	return saveFileGroup(files)
 }
 func (m *FirewallManager) commitChange() error {
 	before := append([]byte(nil), m.committed...)
@@ -169,7 +176,9 @@ func (m *FirewallManager) commitChange() error {
 		rollbackErr := m.Apply()
 		saveErr := m.save()
 		if rollbackErr != nil || saveErr != nil {
-			return fmt.Errorf("firewall change failed: %v; rollback apply: %v; rollback save: %v", err, rollbackErr, saveErr)
+			m.lastError = fmt.Sprintf("firewall change failed: %v; rollback apply: %v; rollback save: %v", err, rollbackErr, saveErr)
+			m.applied = false
+			return errors.New(m.lastError)
 		}
 		return err
 	}
@@ -179,7 +188,30 @@ func (m *FirewallManager) commitChange() error {
 func (m *FirewallManager) Reapply() error { m.mu.Lock(); defer m.mu.Unlock(); return m.Apply() }
 
 // Apply re-synchronizes AddressLists & GeoIP sets with ipset and applies iptables
-func (m *FirewallManager) Apply() error {
+func (m *FirewallManager) Apply() (result error) {
+	defer func() {
+		m.applied = result == nil
+		m.lastError = ""
+		if result != nil {
+			m.lastError = result.Error()
+		}
+	}()
+	for _, r := range m.filterRules {
+		if err := validateRule("filter", r); err != nil {
+			return err
+		}
+	}
+	for _, r := range m.natRules {
+		if err := validateRule("nat", r); err != nil {
+			return err
+		}
+	}
+	for _, r := range m.mangleRules {
+		if err := validateRule("mangle", r); err != nil {
+			return err
+		}
+	}
+
 	// Sync GeoIP country sets
 	if m.geoIPMgr != nil {
 
@@ -275,7 +307,11 @@ func (m *FirewallManager) Apply() error {
 		return err
 	}
 
-	return ApplyDualStack(m.filterRules, m.natRules, m.mangleRules)
+	if err := ApplyDualStack(m.filterRules, m.natRules, m.mangleRules); err != nil {
+		return err
+	}
+	collectUnusedAddressLists(m.addressLists, refLists)
+	return nil
 }
 
 func (m *FirewallManager) GeoIP() *GeoIPManager {
@@ -599,10 +635,13 @@ func (m *FirewallManager) ListAddressLists() []AddressListEntry {
 
 	res := make([]AddressListEntry, len(m.addressLists))
 	copy(res, m.addressLists)
-	return res
+	return append(res, m.dynamicEntries()...)
 }
 
 func (m *FirewallManager) SaveAddressListEntry(e AddressListEntry) error {
+	if e.Dynamic || e.Timeout != 0 {
+		return fmt.Errorf("dynamic entries are managed by packet rules")
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -626,6 +665,11 @@ func (m *FirewallManager) SaveAddressListEntry(e AddressListEntry) error {
 }
 
 func (m *FirewallManager) DeleteAddressListEntry(id string) error {
+	if strings.HasPrefix(id, "dynamic-") {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return deleteDynamicEntry(id)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -684,7 +728,11 @@ func (m *FirewallManager) GetSummary() FirewallSummary {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	conns, _ := ListActiveConnections()
+	conns, connErr := ListActiveConnections()
+	connectionError := ""
+	if connErr != nil {
+		connectionError = connErr.Error()
+	}
 
 	geoCount := 0
 	geoSubnets := 0
@@ -706,6 +754,8 @@ func (m *FirewallManager) GetSummary() FirewallSummary {
 		GeoCountriesCount: geoCount,
 		GeoSubnetsCount:   geoSubnets,
 		ActiveConnections: len(conns),
+		ConnectionsError:  connectionError,
+		Applied:           m.applied, LastError: m.lastError,
 	}
 }
 
@@ -746,7 +796,9 @@ func (m *FirewallManager) RenameInterface(oldName, newName string) {
 		}
 	}
 	if changed {
-		_ = m.save()
-		_ = m.Apply()
+		if err := m.commitChange(); err != nil {
+			m.lastError = err.Error()
+			log.Printf("Firewall rename failed: %v", err)
+		}
 	}
 }
