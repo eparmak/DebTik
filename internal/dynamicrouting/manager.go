@@ -185,8 +185,58 @@ func sanitizeIdentifier(prefix, raw string) string {
 	return res
 }
 
-// applyBirdConfig generates /etc/bird/bird.conf and live reloads BIRD daemon
-func (m *Manager) applyBirdConfig() error {
+// formatInterfaceTargets formats interface names and network prefixes for BIRD 2 interface pattern
+func formatInterfaceTargets(ifaceNames, netPrefixes string) string {
+	var targets []string
+	if ifaceNames != "" {
+		for _, raw := range strings.Split(ifaceNames, ",") {
+			item := strings.TrimSpace(raw)
+			if item != "" {
+				if item == "*" {
+					targets = append(targets, "\"*\"")
+				} else if strings.HasPrefix(item, "\"") && strings.HasSuffix(item, "\"") {
+					targets = append(targets, item)
+				} else {
+					targets = append(targets, fmt.Sprintf("%q", item))
+				}
+			}
+		}
+	}
+	if netPrefixes != "" {
+		for _, raw := range strings.Split(netPrefixes, ",") {
+			item := strings.TrimSpace(raw)
+			if item != "" {
+				targets = append(targets, item)
+			}
+		}
+	}
+	if len(targets) == 0 {
+		return "\"*\""
+	}
+	return strings.Join(targets, ", ")
+}
+
+// ipInSubnets returns true if ipStr is contained in any comma-separated subnet in networksStr
+func ipInSubnets(ipStr, networksStr string) bool {
+	ip := net.ParseIP(strings.TrimSpace(ipStr))
+	if ip == nil {
+		return false
+	}
+	for _, raw := range strings.Split(networksStr, ",") {
+		cidr := strings.TrimSpace(raw)
+		if cidr == "" {
+			continue
+		}
+		_, ipNet, err := net.ParseCIDR(cidr)
+		if err == nil && ipNet.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// generateBirdConfig creates candidate bird.conf text from current configuration
+func (m *Manager) generateBirdConfig() string {
 	var sb strings.Builder
 
 	routerID := "192.168.131.56"
@@ -487,15 +537,25 @@ func (m *Manager) applyBirdConfig() error {
 	// OSPFv2 Protocols (RouterOS v7 Multi-Instance OSPF)
 	ospfInstances := m.config.OSPFInstances
 	if len(ospfInstances) == 0 {
+		legacy := m.config.OSPFInstance
+		instRouterID := legacy.RouterID
+		if instRouterID == "" {
+			instRouterID = routerID
+		}
 		ospfInstances = []OSPFInstance{
 			{
-				ID:           "ospf-inst-default",
-				Name:         "Default",
-				Version:      2,
-				VRF:          "main",
-				RouterID:     routerID,
-				RoutingTable: "main",
-				Enabled:      true,
+				ID:                    "ospf-inst-default",
+				Name:                  "Default",
+				Version:               2,
+				VRF:                   "main",
+				RouterID:              instRouterID,
+				RoutingTable:          "main",
+				Enabled:               legacy.Enabled,
+				Disabled:              legacy.Disabled,
+				RedistributeConnected: legacy.RedistributeConnected,
+				RedistributeStatic:    legacy.RedistributeStatic,
+				RedistributeBGP:       legacy.RedistributeBGP,
+				DefaultMetric:         legacy.DefaultMetric,
 			},
 		}
 	}
@@ -512,21 +572,33 @@ func (m *Manager) applyBirdConfig() error {
 
 		instProtoName := sanitizeIdentifier("ospf", inst.Name)
 		sb.WriteString(fmt.Sprintf("protocol ospf v%d %s {\n", inst.Version, instProtoName))
+		if inst.VRF != "" && inst.VRF != "main" && inst.VRF != "default" {
+			sb.WriteString(fmt.Sprintf("    vrf %s;\n", inst.VRF))
+		}
 		sb.WriteString(fmt.Sprintf("    router id %s;\n", instRouterID))
 		sb.WriteString("    ipv4 {\n")
+		if inst.RoutingTable != "" && inst.RoutingTable != "main" {
+			sb.WriteString(fmt.Sprintf("        table %s;\n", inst.RoutingTable))
+		}
 		sb.WriteString("        import filter { krt_metric = 110; accept; };\n")
 
 		var ospfExports []string
-		ospfExports = append(ospfExports, "RTS_STATIC", "RTS_INHERIT")
-		if inst.RedistributeConnected || m.config.OSPFInstance.RedistributeConnected {
+		if inst.RedistributeStatic {
+			ospfExports = append(ospfExports, "RTS_STATIC", "RTS_INHERIT")
+		}
+		if inst.RedistributeConnected {
 			ospfExports = append(ospfExports, "RTS_DEVICE")
 		}
-		if inst.RedistributeBGP || m.config.OSPFInstance.RedistributeBGP {
+		if inst.RedistributeBGP {
 			ospfExports = append(ospfExports, "RTS_BGP")
 		}
 
 		if len(ospfExports) > 0 {
-			sb.WriteString(fmt.Sprintf("        export where source ~ [ %s ];\n", strings.Join(ospfExports, ", ")))
+			if inst.DefaultMetric > 0 {
+				sb.WriteString(fmt.Sprintf("        export filter {\n            if source ~ [ %s ] then {\n                ospf_metric1 = %d;\n                accept;\n            }\n            reject;\n        };\n", strings.Join(ospfExports, ", "), inst.DefaultMetric))
+			} else {
+				sb.WriteString(fmt.Sprintf("        export where source ~ [ %s ];\n", strings.Join(ospfExports, ", ")))
+			}
 		} else {
 			sb.WriteString("        export none;\n")
 		}
@@ -564,6 +636,12 @@ func (m *Manager) applyBirdConfig() error {
 			} else if area.AreaType == "nssa" {
 				sb.WriteString("        nssa;\n")
 			}
+			if area.DefaultCost > 0 {
+				sb.WriteString(fmt.Sprintf("        default cost %d;\n", area.DefaultCost))
+			}
+			if area.NoSummaries {
+				sb.WriteString("        summary no;\n")
+			}
 
 			// Area ranges (stubnet)
 			for _, ar := range m.config.OSPFAreaRanges {
@@ -573,14 +651,33 @@ func (m *Manager) applyBirdConfig() error {
 				if strings.EqualFold(ar.Area, area.Name) || strings.EqualFold(ar.Area, area.AreaID) || ar.Area == "" {
 					prefix := strings.TrimSpace(ar.Prefix)
 					if prefix != "" {
+						var stubnetOpts []string
 						if ar.Cost > 0 {
-							sb.WriteString(fmt.Sprintf("        stubnet %s { cost %d; };\n", prefix, ar.Cost))
+							stubnetOpts = append(stubnetOpts, fmt.Sprintf("cost %d;", ar.Cost))
+						}
+						if !ar.Advertise {
+							stubnetOpts = append(stubnetOpts, "hidden;")
+						}
+						if len(stubnetOpts) > 0 {
+							sb.WriteString(fmt.Sprintf("        stubnet %s { %s };\n", prefix, strings.Join(stubnetOpts, " ")))
 						} else {
 							sb.WriteString(fmt.Sprintf("        stubnet %s;\n", prefix))
 						}
 					}
 				}
 			}
+
+			// Collect active static neighbors for this area
+			var areaNbrs []OSPFStaticNeighbor
+			for _, nbr := range m.config.OSPFStaticNbrs {
+				if nbr.Disabled {
+					continue
+				}
+				if strings.EqualFold(nbr.Area, area.Name) || strings.EqualFold(nbr.Area, area.AreaID) || (nbr.Area == "" && (strings.EqualFold(area.Name, "Default") || area.AreaID == "0.0.0.0")) {
+					areaNbrs = append(areaNbrs, nbr)
+				}
+			}
+			usedNbrIDs := make(map[string]bool)
 
 			// Interface templates matching this area
 			for _, iface := range m.config.OSPFInterfaces {
@@ -600,16 +697,7 @@ func (m *Manager) applyBirdConfig() error {
 					netName = strings.TrimSpace(iface.Network)
 				}
 
-				var target string
-				if ifaceName != "" && netName != "" {
-					target = fmt.Sprintf("\"%s\", %s", ifaceName, netName)
-				} else if ifaceName != "" {
-					target = fmt.Sprintf("\"%s\"", ifaceName)
-				} else if netName != "" {
-					target = netName
-				} else {
-					target = "\"*\""
-				}
+				target := formatInterfaceTargets(ifaceName, netName)
 
 				sb.WriteString(fmt.Sprintf("        interface %s {\n", target))
 				if iface.Cost > 0 {
@@ -625,14 +713,19 @@ func (m *Manager) applyBirdConfig() error {
 					sb.WriteString(fmt.Sprintf("            dead %d;\n", iface.DeadInterval))
 				}
 
+				netType := strings.ToLower(strings.TrimSpace(iface.NetworkType))
 				if iface.Passive {
 					sb.WriteString("            stub;\n")
 				} else {
-					netType := strings.ToLower(strings.TrimSpace(iface.NetworkType))
-					if netType == "ptp" || netType == "point-to-point" {
+					switch netType {
+					case "ptp", "point-to-point":
 						sb.WriteString("            type ptp;\n")
-					} else {
-						sb.WriteString("            type broadcast;\n")
+					case "nbma", "nonbroadcast":
+						sb.WriteString("            type nonbroadcast;\n")
+					case "ptmp", "point-to-multipoint":
+						sb.WriteString("            type ptmp;\n")
+					default:
+						sb.WriteString("            type bcast;\n")
 					}
 				}
 
@@ -640,7 +733,7 @@ func (m *Manager) applyBirdConfig() error {
 				if auth == "" {
 					auth = strings.ToLower(iface.AuthType)
 				}
-				if auth == "md5" && iface.AuthKey != "" {
+				if (auth == "md5" || auth == "cryptographic") && iface.AuthKey != "" {
 					sb.WriteString("            authentication cryptographic;\n")
 					sb.WriteString(fmt.Sprintf("            password \"%s\";\n", iface.AuthKey))
 				} else if auth == "simple" && iface.AuthKey != "" {
@@ -648,6 +741,70 @@ func (m *Manager) applyBirdConfig() error {
 					sb.WriteString(fmt.Sprintf("            password \"%s\";\n", iface.AuthKey))
 				}
 
+				// Find static neighbors matching this interface template
+				var templateNbrs []OSPFStaticNeighbor
+				for _, nbr := range areaNbrs {
+					if usedNbrIDs[nbr.ID] {
+						continue
+					}
+					if netName != "" && ipInSubnets(nbr.Address, netName) {
+						templateNbrs = append(templateNbrs, nbr)
+						usedNbrIDs[nbr.ID] = true
+					}
+				}
+				if len(templateNbrs) == 0 && (strings.Contains(netType, "nbma") || strings.Contains(netType, "nonbroadcast") || strings.Contains(netType, "ptmp")) {
+					for _, nbr := range areaNbrs {
+						if !usedNbrIDs[nbr.ID] {
+							templateNbrs = append(templateNbrs, nbr)
+							usedNbrIDs[nbr.ID] = true
+						}
+					}
+				}
+
+				if len(templateNbrs) > 0 {
+					for _, nbr := range templateNbrs {
+						if nbr.PollInterval > 0 {
+							sb.WriteString(fmt.Sprintf("            poll %d;\n", nbr.PollInterval))
+							break
+						}
+					}
+					sb.WriteString("            neighbors {\n")
+					for _, nbr := range templateNbrs {
+						addr := strings.TrimSpace(nbr.Address)
+						if addr != "" {
+							sb.WriteString(fmt.Sprintf("                %s;\n", addr))
+						}
+					}
+					sb.WriteString("            };\n")
+				}
+
+				sb.WriteString("        };\n")
+			}
+
+			// Any remaining static neighbors in this area not matched to a template
+			var remainingNbrs []OSPFStaticNeighbor
+			for _, nbr := range areaNbrs {
+				if !usedNbrIDs[nbr.ID] {
+					remainingNbrs = append(remainingNbrs, nbr)
+				}
+			}
+			if len(remainingNbrs) > 0 {
+				sb.WriteString("        interface \"*\" {\n")
+				sb.WriteString("            type nonbroadcast;\n")
+				for _, nbr := range remainingNbrs {
+					if nbr.PollInterval > 0 {
+						sb.WriteString(fmt.Sprintf("            poll %d;\n", nbr.PollInterval))
+						break
+					}
+				}
+				sb.WriteString("            neighbors {\n")
+				for _, nbr := range remainingNbrs {
+					addr := strings.TrimSpace(nbr.Address)
+					if addr != "" {
+						sb.WriteString(fmt.Sprintf("                %s;\n", addr))
+					}
+				}
+				sb.WriteString("            };\n")
 				sb.WriteString("        };\n")
 			}
 
@@ -656,6 +813,13 @@ func (m *Manager) applyBirdConfig() error {
 
 		sb.WriteString("}\n\n")
 	}
+
+	return sb.String()
+}
+
+// applyBirdConfig generates /etc/bird/bird.conf and live reloads BIRD daemon
+func (m *Manager) applyBirdConfig() error {
+	cfgText := m.generateBirdConfig()
 
 	// Ensure directory exists with proper permissions
 	dir := filepath.Dir(birdConfigPath)
@@ -666,7 +830,7 @@ func (m *Manager) applyBirdConfig() error {
 
 	// Write candidate configuration to temporary file
 	tmpPath := birdConfigPath + ".new"
-	if err := os.WriteFile(tmpPath, []byte(sb.String()), 0664); err != nil {
+	if err := os.WriteFile(tmpPath, []byte(cfgText), 0664); err != nil {
 		return fmt.Errorf("failed to write %s: %w", tmpPath, err)
 	}
 	_ = exec.Command("chown", "root:bird", tmpPath).Run()
@@ -1574,7 +1738,10 @@ func (m *Manager) SaveOSPFStaticNeighbor(nbr OSPFStaticNeighbor) error {
 		m.config.OSPFStaticNbrs = append(m.config.OSPFStaticNbrs, nbr)
 	}
 
-	return m.save()
+	if err := m.save(); err != nil {
+		return err
+	}
+	return m.applyBirdConfig()
 }
 
 func (m *Manager) DeleteOSPFStaticNeighbor(id string) error {
@@ -1589,7 +1756,26 @@ func (m *Manager) DeleteOSPFStaticNeighbor(id string) error {
 	}
 	m.config.OSPFStaticNbrs = newNbrs
 
-	return m.save()
+	if err := m.save(); err != nil {
+		return err
+	}
+	return m.applyBirdConfig()
+}
+
+func (m *Manager) SetOSPFStaticNeighborState(id string, disabled bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for i := range m.config.OSPFStaticNbrs {
+		if m.config.OSPFStaticNbrs[i].ID == id {
+			m.config.OSPFStaticNbrs[i].Disabled = disabled
+			if err := m.save(); err != nil {
+				return err
+			}
+			return m.applyBirdConfig()
+		}
+	}
+	return fmt.Errorf("static neighbor %s not found", id)
 }
 
 func (m *Manager) GetOSPFNeighbors() []OSPFNeighbor {

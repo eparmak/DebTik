@@ -8,6 +8,7 @@ import (
 
 	"debtik/internal/aerotun"
 	"debtik/internal/auth"
+	"debtik/internal/dynamicrouting"
 	"debtik/internal/sdwan"
 	"debtik/internal/vpn"
 )
@@ -216,5 +217,160 @@ func TestSDWANCLIConfigurationAndPermissions(t *testing.T) {
 	output, _ = e.Execute("/ip sdwan remove sdwan0", admin)
 	if strings.Contains(output, "Error") {
 		t.Fatalf("error removing group sdwan0: %s", output)
+	}
+}
+
+func TestRoutingOSPFCLI(t *testing.T) {
+	dynMgr := dynamicrouting.NewManager(filepath.Join(t.TempDir(), "dynamic.json"))
+	e := &Executor{dynRoutingMgr: dynMgr}
+	admin := &auth.PublicUser{Role: auth.RoleFull}
+	viewer := &auth.PublicUser{Role: auth.RoleRead}
+
+	// 1. Instance commands
+	out, _ := e.Execute("/routing ospf instance print", admin)
+	if !strings.Contains(out, "NAME") {
+		t.Fatalf("expected NAME table header in instance print: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf instance add name=ospf-test router-id=10.255.0.1 redistribute-connected=yes redistribute-static=no default-metric=30", admin)
+	if !strings.Contains(out, "saved") {
+		t.Fatalf("failed to add ospf instance: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf instance set ospf-test default-metric=45", admin)
+	if !strings.Contains(out, "updated") {
+		t.Fatalf("failed to set ospf instance: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf instance disable ospf-test", admin)
+	if !strings.Contains(out, "disabled") {
+		t.Fatalf("failed to disable ospf instance: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf instance enable ospf-test", admin)
+	if !strings.Contains(out, "enabled") {
+		t.Fatalf("failed to enable ospf instance: %s", out)
+	}
+
+	// Viewer permission check
+	out, _ = e.Execute("/routing ospf instance remove ospf-test", viewer)
+	if !strings.Contains(out, "Permission denied") {
+		t.Fatalf("expected permission denied for viewer: %s", out)
+	}
+
+	// 2. Area commands
+	out, _ = e.Execute("/routing ospf area print", admin)
+	if !strings.Contains(out, "AREA-ID") {
+		t.Fatalf("expected AREA-ID table header in area print: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf area add name=area1 area-id=0.0.0.1 type=stub default-cost=20 no-summaries=yes", admin)
+	if !strings.Contains(out, "saved") {
+		t.Fatalf("failed to add ospf area: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf area set area1 default-cost=35", admin)
+	if !strings.Contains(out, "updated") {
+		t.Fatalf("failed to set ospf area: %s", out)
+	}
+
+	// 3. Area range commands
+	out, _ = e.Execute("/routing ospf area range print", admin)
+	if !strings.Contains(out, "PREFIX") {
+		t.Fatalf("expected PREFIX in area range print: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf area range add prefix=10.10.0.0/16 cost=10 advertise=no", admin)
+	if !strings.Contains(out, "added") {
+		t.Fatalf("failed to add area range: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf area range set 10.10.0.0/16 cost=20 advertise=yes", admin)
+	if !strings.Contains(out, "updated") {
+		t.Fatalf("failed to set area range: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf area range remove 10.10.0.0/16", admin)
+	if !strings.Contains(out, "removed") {
+		t.Fatalf("failed to remove area range: %s", out)
+	}
+
+	// 4. Interface template commands
+	out, _ = e.Execute("/routing ospf interface print", admin)
+	if !strings.Contains(out, "INTERFACE") {
+		t.Fatalf("expected INTERFACE in interface print: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf interface add interface=eth0,eth1 area=Default cost=15 network-type=nonbroadcast auth=md5 auth-key=secret123", admin)
+	if !strings.Contains(out, "saved") {
+		t.Fatalf("failed to add ospf interface template: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf interface set eth0,eth1 cost=25", admin)
+	if !strings.Contains(out, "updated") {
+		t.Fatalf("failed to set ospf interface template: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf interface remove eth0,eth1", admin)
+	if !strings.Contains(out, "removed") {
+		t.Fatalf("failed to remove ospf interface template: %s", out)
+	}
+
+	// 5. Static neighbor commands
+	out, _ = e.Execute("/routing ospf static-neighbor print", admin)
+	if !strings.Contains(out, "ADDRESS") {
+		t.Fatalf("expected ADDRESS in static-neighbor print: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf static-neighbor add address=192.168.100.2 poll-interval=30 cost=5", admin)
+	if !strings.Contains(out, "saved") {
+		t.Fatalf("failed to add static neighbor: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf static-neighbor set 192.168.100.2 poll-interval=60", admin)
+	if !strings.Contains(out, "updated") {
+		t.Fatalf("failed to update static neighbor: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf static-neighbor disable 192.168.100.2", admin)
+	if !strings.Contains(out, "disabled") {
+		t.Fatalf("failed to disable static neighbor: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf static-neighbor enable 192.168.100.2", admin)
+	if !strings.Contains(out, "enabled") {
+		t.Fatalf("failed to enable static neighbor: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf static-neighbor remove 192.168.100.2", admin)
+	if !strings.Contains(out, "removed") {
+		t.Fatalf("failed to remove static neighbor: %s", out)
+	}
+
+	// 6. Live status commands
+	out, _ = e.Execute("/routing ospf neighbor print", admin)
+	if !strings.Contains(out, "ROUTER-ID") {
+		t.Fatalf("expected ROUTER-ID in neighbor print: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf lsa print", admin)
+	if !strings.Contains(out, "TYPE") {
+		t.Fatalf("expected TYPE in lsa print: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf route print", admin)
+	if !strings.Contains(out, "PREFIX") {
+		t.Fatalf("expected PREFIX in route print: %s", out)
+	}
+
+	// Cleanup
+	out, _ = e.Execute("/routing ospf area remove area1", admin)
+	if !strings.Contains(out, "removed") {
+		t.Fatalf("failed to remove area1: %s", out)
+	}
+
+	out, _ = e.Execute("/routing ospf instance remove ospf-test", admin)
+	if !strings.Contains(out, "removed") {
+		t.Fatalf("failed to remove ospf-test: %s", out)
 	}
 }
