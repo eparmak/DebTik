@@ -30,6 +30,7 @@ import (
 	"debtik/internal/network"
 	"debtik/internal/reverseproxy"
 	"debtik/internal/routing"
+	"debtik/internal/sdwan"
 	"debtik/internal/services"
 	"debtik/internal/tools"
 	"debtik/internal/vpn"
@@ -83,6 +84,8 @@ func main() {
 	defer proxyMgr.Stop()
 
 	backupMgr := backup.NewManager("", "", "", nil)
+	sdwanMgr := sdwan.NewManager()
+	defer sdwanMgr.Stop()
 
 	webHandler := web.Handler()
 
@@ -104,6 +107,7 @@ func main() {
 		certMgr,
 		proxyMgr,
 		backupMgr,
+		sdwanMgr,
 	)
 
 	// Determine Telnet & SSH addresses from services config or flags
@@ -179,6 +183,7 @@ func main() {
 		certMgr,
 		proxyMgr,
 		backupMgr,
+		sdwanMgr,
 		webHandler,
 	)
 

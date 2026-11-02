@@ -25,6 +25,7 @@ import (
 	"debtik/internal/network"
 	"debtik/internal/reverseproxy"
 	"debtik/internal/routing"
+	"debtik/internal/sdwan"
 	"debtik/internal/services"
 	"debtik/internal/system"
 	"debtik/internal/vpn"
@@ -48,6 +49,7 @@ type Executor struct {
 	certMgr       *certs.CertManager
 	proxyMgr      *reverseproxy.Manager
 	backupMgr     *backup.Manager
+	sdwanMgr      *sdwan.Manager
 }
 
 func NewExecutor(
@@ -67,9 +69,13 @@ func NewExecutor(
 	certMgr *certs.CertManager,
 	proxyMgr *reverseproxy.Manager,
 	backupMgr *backup.Manager,
+	sdwanMgr *sdwan.Manager,
 ) *Executor {
 	if backupMgr == nil {
 		backupMgr = backup.NewManager("", "", "", nil)
+	}
+	if sdwanMgr == nil {
+		sdwanMgr = sdwan.NewManager()
 	}
 	return &Executor{
 		authMgr:       authMgr,
@@ -88,6 +94,7 @@ func NewExecutor(
 		certMgr:       certMgr,
 		proxyMgr:      proxyMgr,
 		backupMgr:     backupMgr,
+		sdwanMgr:      sdwanMgr,
 	}
 }
 
@@ -161,6 +168,9 @@ func (e *Executor) Execute(rawCmd string, user *auth.PublicUser) (output string,
 
 	case "reverse-proxy", "reverseproxy":
 		return e.handleIPReverseProxy(parts[1:], user), false
+
+	case "sdwan", "sd-wan":
+		return e.handleIPSDWAN(parts[1:], user), false
 
 	default:
 		return fmt.Sprintf(ColorRed+"Unknown command or syntax error: %q. Type 'help' or '?' for command list.\n"+ColorReset, cmd), false
@@ -1310,6 +1320,9 @@ func (e *Executor) handleIP(parts []string, user *auth.PublicUser) string {
 
 	case "reverse-proxy", "reverseproxy", "proxy":
 		return e.handleIPReverseProxy(parts[1:], user)
+
+	case "sdwan", "sd-wan":
+		return e.handleIPSDWAN(parts[1:], user)
 
 	default:
 		return ColorRed + "Unknown IP command: " + sub + "\n" + ColorReset
@@ -2723,6 +2736,8 @@ func (e *Executor) showHelp() string {
 	b.WriteString("      /ip firewall mangle        - Packet marking and QoS (print, add, remove)\n")
 	b.WriteString("      /ip firewall address-list  - Dynamic & static address groups (print, add, remove)\n")
 	b.WriteString("    /ip service                  - Management services: Telnet, SSH, Web (print, enable, disable, set)\n")
+	b.WriteString("    /ip reverse-proxy            - HTTP/HTTPS Reverse Proxy & Path Router (print, add, set, remove, enable, disable)\n")
+	b.WriteString("    /ip sdwan                    - Software-Defined WAN multi-link aggregation (print, status, add, set, remove, enable, disable, member)\n")
 	b.WriteString("  /routing                       - Dynamic routing engine\n")
 	b.WriteString("    /routing bgp                 - BGP instance, peers, routes (instance, peer, routes)\n")
 	b.WriteString("    /routing ospf                - OSPF areas, interfaces, neighbors (instance, area, neighbor)\n")
@@ -3066,6 +3081,412 @@ func (e *Executor) handleIPReverseProxy(parts []string, user *auth.PublicUser) s
 
 	default:
 		return ColorRed + "Usage: /ip reverse-proxy [print|status|add|set|remove|enable|disable]\n" + ColorReset
+	}
+}
+
+// ==================== SD-WAN ====================
+
+func (e *Executor) handleIPSDWAN(parts []string, user *auth.PublicUser) string {
+	if e.sdwanMgr == nil {
+		return ColorRed + "SD-WAN service not available\n" + ColorReset
+	}
+
+	if len(parts) > 0 && (strings.ToLower(parts[0]) == "member" || strings.ToLower(parts[0]) == "members") {
+		return e.handleSDWANMember(parts[1:], user)
+	}
+
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" || parts[0] == "show" {
+		groups := e.sdwanMgr.List()
+		var out strings.Builder
+		telemetry := e.sdwanMgr.GetTelemetrySummary()
+		out.WriteString(fmt.Sprintf("SD-WAN Groups: %d active / %d total | Members: %d healthy / %d total\n",
+			telemetry.ActiveGroups, telemetry.TotalGroups, telemetry.HealthyMembers, telemetry.TotalMembers))
+
+		tbl := NewTable("Flags", "Name", "Mode", "Members", "Probe(s)", "Auto-NAT", "Comment")
+		for _, g := range groups {
+			flag := " "
+			if g.Disabled {
+				flag = "X"
+			} else if g.Running {
+				flag = "R"
+			}
+			autoNat := "no"
+			if g.AutoNAT {
+				autoNat = "yes"
+			}
+			tbl.AddRow(flag, g.Name, string(g.Mode), fmt.Sprintf("%d", len(g.Members)), fmt.Sprintf("%ds", g.ProbeInterval), autoNat, g.Comment)
+		}
+		out.WriteString(tbl.String())
+		return out.String()
+	}
+
+	if parts[0] == "status" {
+		t := e.sdwanMgr.GetTelemetrySummary()
+		var out strings.Builder
+		out.WriteString(ColorCyan + ColorBold + "DebTik SD-WAN Telemetry Status:\n" + ColorReset)
+		out.WriteString(fmt.Sprintf("  Total Groups:      %d\n", t.TotalGroups))
+		out.WriteString(fmt.Sprintf("  Active Groups:     %d\n", t.ActiveGroups))
+		out.WriteString(fmt.Sprintf("  Total Members:     %d\n", t.TotalMembers))
+		out.WriteString(fmt.Sprintf("  Healthy Links:     %d\n", t.HealthyMembers))
+		out.WriteString(fmt.Sprintf("  Degraded Links:    %d\n", t.DegradedMembers))
+		out.WriteString(fmt.Sprintf("  Down Links:        %d\n\n", t.DownMembers))
+
+		groups := e.sdwanMgr.List()
+		for _, g := range groups {
+			out.WriteString(fmt.Sprintf("Group: %s [%s] (Members: %d)\n", g.Name, g.Mode, len(g.Members)))
+			for _, m := range g.Members {
+				statusCol := ColorGreen + string(m.Status) + ColorReset
+				if m.Status == sdwan.StatusDegraded {
+					statusCol = ColorYellow + string(m.Status) + ColorReset
+				} else if m.Status == sdwan.StatusDown {
+					statusCol = ColorRed + string(m.Status) + ColorReset
+				} else if m.Status == sdwan.StatusDisabled {
+					statusCol = ColorDim + string(m.Status) + ColorReset
+				}
+				out.WriteString(fmt.Sprintf("  - %s (GW: %s) -> Status: %s | Latency: %.1fms | Loss: %.1f%% | Jitter: %.1fms | Table: %d\n",
+					m.Interface, m.Gateway, statusCol, m.LiveLatency, m.PacketLoss, m.Jitter, m.TableID))
+			}
+		}
+		return out.String()
+	}
+
+	if user != nil && user.Role != auth.RoleFull {
+		return ColorRed + "Permission denied: admin role required\n" + ColorReset
+	}
+
+	sub := strings.ToLower(parts[0])
+	switch sub {
+	case "add":
+		_, params := parseArgs(parts[1:])
+		name := params["name"]
+		if name == "" {
+			return ColorRed + "Usage: /ip sdwan add name=<name> [mode=weighted|pcc|lowest-latency|lowest-loss|failover] [auto-nat=yes|no] [probe-interval=3] [comment=\"...\"]\n" + ColorReset
+		}
+		mode := sdwan.SDWANMode(params["mode"])
+		if mode == "" {
+			mode = sdwan.ModeWeighted
+		}
+		autoNat := (params["auto-nat"] == "yes" || params["auto-nat"] == "true")
+		probeInt := 3
+		if pStr, ok := params["probe-interval"]; ok {
+			if v, err := strconv.Atoi(pStr); err == nil && v > 0 {
+				probeInt = v
+			}
+		}
+		group := &sdwan.SDWANGroup{
+			Name:          name,
+			Mode:          mode,
+			HashFields:    params["hash-fields"],
+			AutoNAT:       autoNat,
+			ProbeInterval: probeInt,
+			Comment:       params["comment"],
+			Disabled:      (params["disabled"] == "yes" || params["disabled"] == "true"),
+		}
+		if err := e.sdwanMgr.Save(group); err != nil {
+			return ColorRed + "Error adding SD-WAN group: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("SD-WAN group %q created.\n", name) + ColorReset
+
+	case "set":
+		pos, params := parseArgs(parts[1:])
+		if len(pos) == 0 && params["name"] == "" && params["id"] == "" {
+			return ColorRed + "Usage: /ip sdwan set <id|name> [mode=...] [auto-nat=yes|no] [probe-interval=N] [comment=...]\n" + ColorReset
+		}
+		idOrName := ""
+		if len(pos) > 0 {
+			idOrName = pos[0]
+		} else if params["name"] != "" {
+			idOrName = params["name"]
+		} else {
+			idOrName = params["id"]
+		}
+		group, found := e.sdwanMgr.Get(idOrName)
+		if !found {
+			return ColorRed + fmt.Sprintf("SD-WAN group %q not found\n", idOrName) + ColorReset
+		}
+		if m, ok := params["mode"]; ok {
+			group.Mode = sdwan.SDWANMode(m)
+		}
+		if hf, ok := params["hash-fields"]; ok {
+			group.HashFields = hf
+		}
+		if an, ok := params["auto-nat"]; ok {
+			group.AutoNAT = (an == "yes" || an == "true")
+		}
+		if pi, ok := params["probe-interval"]; ok {
+			if v, err := strconv.Atoi(pi); err == nil && v > 0 {
+				group.ProbeInterval = v
+			}
+		}
+		if c, ok := params["comment"]; ok {
+			group.Comment = c
+		}
+		if err := e.sdwanMgr.Save(group); err != nil {
+			return ColorRed + "Error updating SD-WAN group: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("SD-WAN group %q updated.\n", group.Name) + ColorReset
+
+	case "remove", "delete", "del":
+		if len(parts) < 2 {
+			return ColorRed + "Usage: /ip sdwan remove <id|name>\n" + ColorReset
+		}
+		idOrName := parts[1]
+		if err := e.sdwanMgr.Delete(idOrName); err != nil {
+			return ColorRed + "Error deleting SD-WAN group: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("SD-WAN group %q removed.\n", idOrName) + ColorReset
+
+	case "enable":
+		if len(parts) < 2 {
+			return ColorRed + "Usage: /ip sdwan enable <id|name>\n" + ColorReset
+		}
+		idOrName := parts[1]
+		if err := e.sdwanMgr.SetState(idOrName, false); err != nil {
+			return ColorRed + "Error enabling SD-WAN group: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("SD-WAN group %q enabled.\n", idOrName) + ColorReset
+
+	case "disable":
+		if len(parts) < 2 {
+			return ColorRed + "Usage: /ip sdwan disable <id|name>\n" + ColorReset
+		}
+		idOrName := parts[1]
+		if err := e.sdwanMgr.SetState(idOrName, true); err != nil {
+			return ColorRed + "Error disabling SD-WAN group: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("SD-WAN group %q disabled.\n", idOrName) + ColorReset
+
+	default:
+		return ColorRed + "Usage: /ip sdwan [print|status|add|set|remove|enable|disable|member]\n" + ColorReset
+	}
+}
+
+func (e *Executor) handleSDWANMember(parts []string, user *auth.PublicUser) string {
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" || parts[0] == "show" {
+		_, params := parseArgs(parts)
+		groupFilter := params["group"]
+
+		groups := e.sdwanMgr.List()
+		tbl := NewTable("Flags", "Group", "Interface", "Gateway", "Weight", "Priority", "Target", "Status", "Latency", "Loss", "Jitter")
+		for _, g := range groups {
+			if groupFilter != "" && !strings.EqualFold(g.Name, groupFilter) && !strings.EqualFold(g.ID, groupFilter) {
+				continue
+			}
+			for _, m := range g.Members {
+				flag := " "
+				if m.Disabled || g.Disabled {
+					flag = "X"
+				}
+				statusCol := string(m.Status)
+				tbl.AddRow(
+					flag,
+					g.Name,
+					m.Interface,
+					m.Gateway,
+					fmt.Sprintf("%d", m.Weight),
+					fmt.Sprintf("%d", m.Priority),
+					m.TargetProbe,
+					statusCol,
+					fmt.Sprintf("%.1fms", m.LiveLatency),
+					fmt.Sprintf("%.1f%%", m.PacketLoss),
+					fmt.Sprintf("%.1fms", m.Jitter),
+				)
+			}
+		}
+		return tbl.String()
+	}
+
+	if user != nil && user.Role != auth.RoleFull {
+		return ColorRed + "Permission denied: admin role required\n" + ColorReset
+	}
+
+	sub := strings.ToLower(parts[0])
+	switch sub {
+	case "add":
+		_, params := parseArgs(parts[1:])
+		groupName := params["group"]
+		iface := params["interface"]
+		if groupName == "" || iface == "" {
+			return ColorRed + "Usage: /ip sdwan member add group=<group> interface=<iface> [gateway=<gw>] [weight=50] [priority=1] [target-probe=1.1.1.1] [max-latency=250] [max-loss=20] [comment=\"...\"]\n" + ColorReset
+		}
+		weight := 50
+		if wStr, ok := params["weight"]; ok {
+			if v, err := strconv.Atoi(wStr); err == nil && v > 0 {
+				weight = v
+			}
+		}
+		priority := 1
+		if pStr, ok := params["priority"]; ok {
+			if v, err := strconv.Atoi(pStr); err == nil && v > 0 {
+				priority = v
+			}
+		}
+		maxLat := 250
+		if lStr, ok := params["max-latency"]; ok {
+			if v, err := strconv.Atoi(lStr); err == nil && v > 0 {
+				maxLat = v
+			}
+		}
+		maxLoss := 20
+		if mlStr, ok := params["max-loss"]; ok {
+			if v, err := strconv.Atoi(mlStr); err == nil && v >= 0 {
+				maxLoss = v
+			}
+		}
+		targetProbe := params["target-probe"]
+		if targetProbe == "" {
+			targetProbe = "1.1.1.1"
+		}
+
+		mem := &sdwan.SDWANMember{
+			Interface:   iface,
+			Gateway:     params["gateway"],
+			Weight:      weight,
+			Priority:    priority,
+			TargetProbe: targetProbe,
+			MaxLatency:  maxLat,
+			MaxLoss:     maxLoss,
+			Comment:     params["comment"],
+			Disabled:    (params["disabled"] == "yes" || params["disabled"] == "true"),
+		}
+
+		if err := e.sdwanMgr.AddMember(groupName, mem); err != nil {
+			return ColorRed + "Error adding member: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("Interface %s added to SD-WAN group %s.\n", iface, groupName) + ColorReset
+
+	case "set":
+		_, params := parseArgs(parts[1:])
+		groupName := params["group"]
+		iface := params["interface"]
+		if groupName == "" || iface == "" {
+			return ColorRed + "Usage: /ip sdwan member set group=<group> interface=<iface> [gateway=...] [weight=...] [priority=...] [target-probe=...]\n" + ColorReset
+		}
+		group, found := e.sdwanMgr.Get(groupName)
+		if !found {
+			return ColorRed + fmt.Sprintf("SD-WAN group %q not found\n", groupName) + ColorReset
+		}
+		var targetMember *sdwan.SDWANMember
+		for _, m := range group.Members {
+			if m.Interface == iface || m.ID == iface {
+				targetMember = m
+				break
+			}
+		}
+		if targetMember == nil {
+			return ColorRed + fmt.Sprintf("Member %q not found in group %s\n", iface, groupName) + ColorReset
+		}
+
+		if gw, ok := params["gateway"]; ok {
+			targetMember.Gateway = gw
+		}
+		if wStr, ok := params["weight"]; ok {
+			if v, err := strconv.Atoi(wStr); err == nil && v > 0 {
+				targetMember.Weight = v
+			}
+		}
+		if pStr, ok := params["priority"]; ok {
+			if v, err := strconv.Atoi(pStr); err == nil && v > 0 {
+				targetMember.Priority = v
+			}
+		}
+		if tp, ok := params["target-probe"]; ok {
+			targetMember.TargetProbe = tp
+		}
+		if lStr, ok := params["max-latency"]; ok {
+			if v, err := strconv.Atoi(lStr); err == nil && v > 0 {
+				targetMember.MaxLatency = v
+			}
+		}
+		if mlStr, ok := params["max-loss"]; ok {
+			if v, err := strconv.Atoi(mlStr); err == nil && v >= 0 {
+				targetMember.MaxLoss = v
+			}
+		}
+		if c, ok := params["comment"]; ok {
+			targetMember.Comment = c
+		}
+		if dStr, ok := params["disabled"]; ok {
+			targetMember.Disabled = (dStr == "yes" || dStr == "true")
+		}
+
+		if err := e.sdwanMgr.UpdateMember(groupName, targetMember); err != nil {
+			return ColorRed + "Error updating member: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("Member %s in SD-WAN group %s updated.\n", iface, groupName) + ColorReset
+
+	case "remove", "delete", "del":
+		_, params := parseArgs(parts[1:])
+		groupName := params["group"]
+		iface := params["interface"]
+		if groupName == "" && len(parts) >= 3 {
+			groupName = parts[1]
+			iface = parts[2]
+		}
+		if groupName == "" || iface == "" {
+			return ColorRed + "Usage: /ip sdwan member remove group=<group> interface=<iface>\n" + ColorReset
+		}
+		if err := e.sdwanMgr.DeleteMember(groupName, iface); err != nil {
+			return ColorRed + "Error removing member: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("Member %s removed from SD-WAN group %s.\n", iface, groupName) + ColorReset
+
+	case "enable":
+		_, params := parseArgs(parts[1:])
+		groupName := params["group"]
+		iface := params["interface"]
+		if groupName == "" || iface == "" {
+			return ColorRed + "Usage: /ip sdwan member enable group=<group> interface=<iface>\n" + ColorReset
+		}
+		group, found := e.sdwanMgr.Get(groupName)
+		if !found {
+			return ColorRed + fmt.Sprintf("SD-WAN group %q not found\n", groupName) + ColorReset
+		}
+		var targetMember *sdwan.SDWANMember
+		for _, m := range group.Members {
+			if m.Interface == iface || m.ID == iface {
+				targetMember = m
+				break
+			}
+		}
+		if targetMember == nil {
+			return ColorRed + fmt.Sprintf("Member %q not found in group %s\n", iface, groupName) + ColorReset
+		}
+		targetMember.Disabled = false
+		if err := e.sdwanMgr.UpdateMember(groupName, targetMember); err != nil {
+			return ColorRed + "Error enabling member: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("Member %s in SD-WAN group %s enabled.\n", iface, groupName) + ColorReset
+
+	case "disable":
+		_, params := parseArgs(parts[1:])
+		groupName := params["group"]
+		iface := params["interface"]
+		if groupName == "" || iface == "" {
+			return ColorRed + "Usage: /ip sdwan member disable group=<group> interface=<iface>\n" + ColorReset
+		}
+		group, found := e.sdwanMgr.Get(groupName)
+		if !found {
+			return ColorRed + fmt.Sprintf("SD-WAN group %q not found\n", groupName) + ColorReset
+		}
+		var targetMember *sdwan.SDWANMember
+		for _, m := range group.Members {
+			if m.Interface == iface || m.ID == iface {
+				targetMember = m
+				break
+			}
+		}
+		if targetMember == nil {
+			return ColorRed + fmt.Sprintf("Member %q not found in group %s\n", iface, groupName) + ColorReset
+		}
+		targetMember.Disabled = true
+		if err := e.sdwanMgr.UpdateMember(groupName, targetMember); err != nil {
+			return ColorRed + "Error disabling member: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("Member %s in SD-WAN group %s disabled.\n", iface, groupName) + ColorReset
+
+	default:
+		return ColorRed + "Usage: /ip sdwan member [print|add|set|remove|enable|disable]\n" + ColorReset
 	}
 }
 

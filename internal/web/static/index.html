@@ -227,6 +227,17 @@
           <span id="badge-routes-count" class="text-[10px] bg-slate-800 text-slate-300 px-1.5 py-0.2 rounded-full font-mono">0</span>
         </a>
 
+        <a href="#sdwan" onclick="navigate('sdwan')" id="nav-sdwan"
+           class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
+          <div class="flex items-center space-x-2.5">
+            <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+            <span>SD-WAN</span>
+          </div>
+          <span id="badge-sdwan-count" class="text-[10px] bg-amber-950 text-amber-400 border border-amber-800/50 px-1.5 py-0.2 rounded-full font-mono">0</span>
+        </a>
+
         <a href="#bgp" onclick="navigate('bgp')" id="nav-bgp"
            class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
           <div class="flex items-center space-x-2.5">
@@ -2739,6 +2750,123 @@
                   </tr>
                 </thead>
                 <tbody id="tables-table-body" class="divide-y divide-slate-800/80"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= SECTION: SD-WAN ================= -->
+        <section id="section-sdwan" class="hidden space-y-6">
+          <!-- Header and Stats Banner -->
+          <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h3 class="text-base font-bold text-white flex items-center gap-2">
+                <svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+                <span>Software-Defined WAN (SD-WAN)</span>
+              </h3>
+              <p class="text-xs text-slate-400 mt-1">Multi-link aggregation, percentage balancing, SLA quality probes, and unified firewall zone interfaces.</p>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <button onclick="loadSDWAN(true)" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition">
+                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                <span>Refresh</span>
+              </button>
+              <button onclick="openAddSDWANMemberModal()" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 text-xs font-semibold flex items-center gap-1.5 transition">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
+                <span>Add Member Link</span>
+              </button>
+              <button onclick="openAddSDWANGroupModal()" class="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-amber-600/20 transition">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
+                <span>Create SD-WAN Group</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Quick Metrics Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 shadow-sm">
+              <div class="text-[11px] font-mono text-slate-400 uppercase tracking-wider">SD-WAN Groups</div>
+              <div class="text-2xl font-bold text-amber-400 mt-1" id="sdwan-metric-groups">0</div>
+              <div class="text-[10px] text-slate-500 mt-1">Configured multi-link zones</div>
+            </div>
+
+            <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 shadow-sm">
+              <div class="text-[11px] font-mono text-slate-400 uppercase tracking-wider">Healthy Links</div>
+              <div class="text-2xl font-bold text-emerald-400 mt-1 flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span id="sdwan-metric-healthy">0</span>
+              </div>
+              <div class="text-[10px] text-slate-500 mt-1">Passing SLA latency & loss checks</div>
+            </div>
+
+            <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 shadow-sm">
+              <div class="text-[11px] font-mono text-slate-400 uppercase tracking-wider">Degraded Links</div>
+              <div class="text-2xl font-bold text-amber-400 mt-1" id="sdwan-metric-degraded">0</div>
+              <div class="text-[10px] text-slate-500 mt-1">Exceeding SLA latency/loss thresholds</div>
+            </div>
+
+            <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 shadow-sm">
+              <div class="text-[11px] font-mono text-slate-400 uppercase tracking-wider">Down Links</div>
+              <div class="text-2xl font-bold text-rose-400 font-mono mt-1" id="sdwan-metric-down">0</div>
+              <div class="text-[10px] text-slate-500 mt-1">Offline or probe unreachable</div>
+            </div>
+          </div>
+
+          <!-- SD-WAN Groups Table -->
+          <div class="bg-slate-900/80 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+            <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+              <h4 class="text-xs font-bold text-slate-300 uppercase tracking-wider font-mono">SD-WAN Groups & Zones</h4>
+              <span class="text-[11px] text-slate-500">Virtual aggregation interfaces usable directly in Firewall rules</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="border-b border-slate-800/80 bg-slate-950/40 text-[11px] font-mono uppercase text-slate-400">
+                    <th class="py-2.5 px-4">State</th>
+                    <th class="py-2.5 px-4">Group Name</th>
+                    <th class="py-2.5 px-4">Balancing Mode</th>
+                    <th class="py-2.5 px-4">Load Distribution</th>
+                    <th class="py-2.5 px-4">Members</th>
+                    <th class="py-2.5 px-4">Probe Interval</th>
+                    <th class="py-2.5 px-4">Auto-NAT</th>
+                    <th class="py-2.5 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="sdwan-groups-table-body" class="divide-y divide-slate-800/60 font-mono">
+                  <tr><td colspan="8" class="py-8 text-center text-slate-500 font-sans">Loading SD-WAN groups...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- SD-WAN Member Interfaces Table -->
+          <div class="bg-slate-900/80 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+            <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+              <h4 class="text-xs font-bold text-slate-300 uppercase tracking-wider font-mono">Member WAN Links & Live SLA Telemetry</h4>
+              <span class="text-[11px] text-slate-500">Active latency, packet loss, jitter and routing tables</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="border-b border-slate-800/80 bg-slate-950/40 text-[11px] font-mono uppercase text-slate-400">
+                    <th class="py-2.5 px-4">State</th>
+                    <th class="py-2.5 px-4">Group</th>
+                    <th class="py-2.5 px-4">Interface</th>
+                    <th class="py-2.5 px-4">Gateway</th>
+                    <th class="py-2.5 px-4">Weight / Prio</th>
+                    <th class="py-2.5 px-4">Health Status</th>
+                    <th class="py-2.5 px-4">Target Probe</th>
+                    <th class="py-2.5 px-4">Live Latency</th>
+                    <th class="py-2.5 px-4">Packet Loss</th>
+                    <th class="py-2.5 px-4">Jitter</th>
+                    <th class="py-2.5 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="sdwan-members-table-body" class="divide-y divide-slate-800/60 font-mono">
+                  <tr><td colspan="11" class="py-8 text-center text-slate-500 font-sans">No member links configured yet.</td></tr>
+                </tbody>
               </table>
             </div>
           </div>
@@ -11936,6 +12064,149 @@
         <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
           <button type="button" onclick="closeProxyConfigModal()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 transition">Cancel</button>
           <button type="submit" class="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white shadow-lg shadow-violet-600/30 transition">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: SD-WAN GROUP ================= -->
+  <div id="modal-sdwan-group" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/50">
+        <h3 id="sdwan-group-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+          <span>Create SD-WAN Group</span>
+        </h3>
+        <button type="button" onclick="closeSDWANGroupModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form id="sdwan-group-form" onsubmit="saveSDWANGroup(event)" class="p-5 space-y-4 overflow-y-auto flex-1">
+        <input type="hidden" id="sdwan-group-id">
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Group Interface Name *</label>
+            <input type="text" id="sdwan-group-name" placeholder="e.g. sdwan0 or sdwan-internet" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-amber-500">
+            <p class="text-[10px] text-slate-500 mt-1">Acts as unified interface in Firewall.</p>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Distribution Strategy *</label>
+            <select id="sdwan-group-mode" onchange="onSDWANModeChange()" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-amber-500">
+              <option value="weighted">Weighted Percentage (Load Balance)</option>
+              <option value="pcc">PCC (Per-Connection Classifier Hashing)</option>
+              <option value="lowest-latency">Lowest Latency SLA (Minimum RTT)</option>
+              <option value="lowest-loss">Lowest Loss SLA (Minimum Drop)</option>
+              <option value="failover">Active-Backup (Priority Failover)</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="sdwan-group-pcc-container" class="hidden">
+          <label class="block text-xs font-semibold text-slate-300 mb-1">PCC Flow Hash Fields</label>
+          <select id="sdwan-group-hash-fields" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-amber-500">
+            <option value="both-addresses-and-ports">Both Addresses & Ports (Recommended)</option>
+            <option value="src-address">Source Address Only</option>
+            <option value="both-addresses">Both Addresses (Source & Dest)</option>
+            <option value="dst-address">Destination Address Only</option>
+          </select>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Probe Interval (seconds)</label>
+            <input type="number" id="sdwan-group-probe-interval" value="3" min="1" max="60" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-amber-500">
+          </div>
+          <div class="flex items-center pt-6">
+            <label class="flex items-center gap-2 cursor-pointer bg-slate-950/60 border border-slate-800/80 p-2.5 rounded-xl w-full">
+              <input type="checkbox" id="sdwan-group-auto-nat" checked class="rounded bg-slate-800 border-slate-700 text-amber-600 focus:ring-0">
+              <div>
+                <span class="text-xs font-semibold text-white block">Auto-NAT Masquerade</span>
+                <span class="text-[10px] text-slate-400 block">Masquerade egress WAN links automatically</span>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Comment</label>
+          <input type="text" id="sdwan-group-comment" placeholder="Optional description" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500">
+        </div>
+
+        <div class="px-5 py-3 -mx-5 -mb-5 bg-slate-950/50 border-t border-slate-800 flex items-center justify-end gap-2">
+          <button type="button" onclick="closeSDWANGroupModal()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 transition">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-600/20 transition">Save Group</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: SD-WAN MEMBER LINK ================= -->
+  <div id="modal-sdwan-member" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/50">
+        <h3 id="sdwan-member-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
+          <span>Add Member Link</span>
+        </h3>
+        <button type="button" onclick="closeSDWANMemberModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form id="sdwan-member-form" onsubmit="saveSDWANMember(event)" class="p-5 space-y-4 overflow-y-auto flex-1">
+        <input type="hidden" id="sdwan-member-id">
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Target SD-WAN Group *</label>
+            <select id="sdwan-member-group-id" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-amber-500"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Member Interface *</label>
+            <select id="sdwan-member-interface" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-amber-500"></select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Gateway IPv4</label>
+            <input type="text" id="sdwan-member-gateway" placeholder="e.g. 192.168.1.1 (leave blank for auto)" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-amber-500">
+            <p class="text-[10px] text-slate-500 mt-1">Next-hop router for this link.</p>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Weight Ratio (1 - 100)</label>
+            <input type="number" id="sdwan-member-weight" value="50" min="1" max="100" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-amber-500">
+            <p class="text-[10px] text-slate-500 mt-1">Relative percentage ratio (e.g. 70 vs 30).</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Failover Priority</label>
+            <input type="number" id="sdwan-member-priority" value="1" min="1" max="10" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-amber-500">
+            <p class="text-[10px] text-slate-500 mt-1">1 = Highest Primary.</p>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Health Ping Target</label>
+            <input type="text" id="sdwan-member-probe" value="1.1.1.1" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-amber-500">
+            <p class="text-[10px] text-slate-500 mt-1">e.g. 1.1.1.1 or 8.8.8.8.</p>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Max SLA Latency (ms)</label>
+            <input type="number" id="sdwan-member-max-lat" value="250" min="5" max="2000" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-amber-500">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Max Packet Loss SLA (%)</label>
+            <input type="number" id="sdwan-member-max-loss" value="20" min="0" max="100" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-amber-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Comment</label>
+            <input type="text" id="sdwan-member-comment" placeholder="e.g. Primary Fiber ISP" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500">
+          </div>
+        </div>
+
+        <div class="px-5 py-3 -mx-5 -mb-5 bg-slate-950/50 border-t border-slate-800 flex items-center justify-end gap-2">
+          <button type="button" onclick="closeSDWANMemberModal()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 transition">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-600/20 transition">Save Member</button>
         </div>
       </form>
     </div>

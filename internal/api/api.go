@@ -21,6 +21,7 @@ import (
 	"debtik/internal/network"
 	"debtik/internal/reverseproxy"
 	"debtik/internal/routing"
+	"debtik/internal/sdwan"
 	"debtik/internal/services"
 	"debtik/internal/system"
 	"debtik/internal/tools"
@@ -50,14 +51,20 @@ type Server struct {
 	certMgr       *certs.CertManager
 	proxyMgr      *reverseproxy.Manager
 	backupMgr     *backup.Manager
+	sdwanMgr      *sdwan.Manager
 	mux           *http.ServeMux
 	fsHandler     http.Handler
 }
 
-func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, dhcpServerMgr *dhcp.ServerManager, vrrpMgr *vrrp.Manager, bwtestMgr *bwtest.Manager, dnsMgr *dns.Manager, authMgr *auth.Manager, servicesMgr *services.Manager, certMgr *certs.CertManager, proxyMgr *reverseproxy.Manager, backupMgr *backup.Manager, fsHandler http.Handler) *Server {
+func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, dhcpServerMgr *dhcp.ServerManager, vrrpMgr *vrrp.Manager, bwtestMgr *bwtest.Manager, dnsMgr *dns.Manager, authMgr *auth.Manager, servicesMgr *services.Manager, certMgr *certs.CertManager, proxyMgr *reverseproxy.Manager, backupMgr *backup.Manager, sdwanMgr *sdwan.Manager, fsHandler http.Handler) *Server {
 	if backupMgr == nil {
 		backupMgr = backup.NewManager("", "", "", nil)
 	}
+	if sdwanMgr == nil {
+		sdwanMgr = sdwan.NewManager()
+	}
+	firewall.SDWANResolver = sdwanMgr.ResolveGroupInterfaces
+
 	s := &Server{
 		netMgr:        netMgr,
 		persistMgr:    persistMgr,
@@ -78,6 +85,7 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 		certMgr:       certMgr,
 		proxyMgr:      proxyMgr,
 		backupMgr:     backupMgr,
+		sdwanMgr:      sdwanMgr,
 		mux:           http.NewServeMux(),
 		fsHandler:     fsHandler,
 	}
@@ -283,6 +291,16 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/interface/vxlan/vteps", s.handleListVXLANVteps)
 	s.mux.HandleFunc("POST /api/interface/vxlan/vteps", s.handleSaveVXLANVtep)
 	s.mux.HandleFunc("DELETE /api/interface/vxlan/{id}/vteps/{vtepid}", s.handleDeleteVXLANVtep)
+
+	// SD-WAN (Software-Defined WAN Multi-Link Load Balancing & SLA)
+	s.mux.HandleFunc("GET /api/sdwan/groups", s.handleListSDWANGroups)
+	s.mux.HandleFunc("POST /api/sdwan/groups", s.handleSaveSDWANGroup)
+	s.mux.HandleFunc("GET /api/sdwan/groups/{id}", s.handleGetSDWANGroup)
+	s.mux.HandleFunc("DELETE /api/sdwan/groups/{id}", s.handleDeleteSDWANGroup)
+	s.mux.HandleFunc("POST /api/sdwan/groups/{id}/state", s.handleSetSDWANGroupState)
+	s.mux.HandleFunc("POST /api/sdwan/groups/{id}/members", s.handleAddSDWANMember)
+	s.mux.HandleFunc("DELETE /api/sdwan/groups/{id}/members/{iface}", s.handleDeleteSDWANMember)
+	s.mux.HandleFunc("GET /api/sdwan/telemetry", s.handleGetSDWANTelemetry)
 
 	// AeroTUN (High-speed ChaCha20-Poly1305 + LZ4 Encrypted UDP Tunnel)
 	s.mux.HandleFunc("GET /api/vpn/aerotun/tunnels", s.handleListAeroTUNTunnels)

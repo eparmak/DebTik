@@ -8,6 +8,7 @@ import (
 
 	"debtik/internal/aerotun"
 	"debtik/internal/auth"
+	"debtik/internal/sdwan"
 	"debtik/internal/vpn"
 )
 
@@ -134,5 +135,86 @@ func TestVXLANCLIConfigurationAndPermissions(t *testing.T) {
 	output, _ = e.Execute("/interface vxlan remove vxlan99", admin)
 	if strings.Contains(output, "Error") {
 		t.Fatalf("unexpected error removing vxlan: %s", output)
+	}
+}
+
+func TestSDWANCLIConfigurationAndPermissions(t *testing.T) {
+	sdwanMgr := sdwan.NewManager(filepath.Join(t.TempDir(), "sdwan.json"))
+	defer sdwanMgr.Stop()
+	e := &Executor{sdwanMgr: sdwanMgr}
+	admin := &auth.PublicUser{Role: auth.RoleFull}
+	viewer := &auth.PublicUser{Role: auth.RoleRead}
+
+	// 1. Add SD-WAN group
+	output, _ := e.Execute(`/ip sdwan add name=sdwan0 mode=weighted auto-nat=yes probe-interval=5 comment="Multi-WAN LB"`, admin)
+	if strings.Contains(output, "Error") {
+		t.Fatalf("unexpected error adding sdwan group: %s", output)
+	}
+
+	// 2. Print SD-WAN groups
+	output, _ = e.Execute("/ip sdwan print", viewer)
+	if !strings.Contains(output, "sdwan0") || !strings.Contains(output, "weighted") {
+		t.Fatalf("sdwan0 not found in print output: %s", output)
+	}
+
+	// 3. Status
+	output, _ = e.Execute("/ip sdwan status", viewer)
+	if !strings.Contains(output, "SD-WAN Telemetry Status") {
+		t.Fatalf("status output unexpected: %s", output)
+	}
+
+	// 4. Add Members
+	output, _ = e.Execute("/ip sdwan member add group=sdwan0 interface=eth0 gateway=192.168.1.1 weight=70 target-probe=1.1.1.1", admin)
+	if strings.Contains(output, "Error") {
+		t.Fatalf("error adding member eth0: %s", output)
+	}
+	output, _ = e.Execute("/ip sdwan member add group=sdwan0 interface=eth1 gateway=192.168.2.1 weight=30 target-probe=8.8.8.8", admin)
+	if strings.Contains(output, "Error") {
+		t.Fatalf("error adding member eth1: %s", output)
+	}
+
+	// 5. Print Members
+	output, _ = e.Execute("/ip sdwan member print", viewer)
+	if !strings.Contains(output, "eth0") || !strings.Contains(output, "eth1") {
+		t.Fatalf("members not found in member print output: %s", output)
+	}
+
+	// 6. Permission check for viewer
+	output, _ = e.Execute("/ip sdwan remove sdwan0", viewer)
+	if !strings.Contains(output, "Permission denied") {
+		t.Fatalf("expected permission denied for viewer, got: %s", output)
+	}
+
+	// 7. Member set & disable
+	output, _ = e.Execute("/ip sdwan member set group=sdwan0 interface=eth0 weight=80", admin)
+	if strings.Contains(output, "Error") {
+		t.Fatalf("error setting member weight: %s", output)
+	}
+
+	output, _ = e.Execute("/ip sdwan member disable group=sdwan0 interface=eth1", admin)
+	if strings.Contains(output, "Error") {
+		t.Fatalf("error disabling member eth1: %s", output)
+	}
+
+	// 8. Group disable & enable
+	output, _ = e.Execute("/ip sdwan disable sdwan0", admin)
+	if strings.Contains(output, "Error") {
+		t.Fatalf("error disabling sdwan0: %s", output)
+	}
+	output, _ = e.Execute("/ip sdwan enable sdwan0", admin)
+	if strings.Contains(output, "Error") {
+		t.Fatalf("error enabling sdwan0: %s", output)
+	}
+
+	// 9. Remove member
+	output, _ = e.Execute("/ip sdwan member remove group=sdwan0 interface=eth1", admin)
+	if strings.Contains(output, "Error") {
+		t.Fatalf("error removing member eth1: %s", output)
+	}
+
+	// 10. Remove group
+	output, _ = e.Execute("/ip sdwan remove sdwan0", admin)
+	if strings.Contains(output, "Error") {
+		t.Fatalf("error removing group sdwan0: %s", output)
 	}
 }

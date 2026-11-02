@@ -111,21 +111,80 @@ func resolveRoles(data []byte, listName string) []string {
 	return matched
 }
 
+// SDWANResolver is an optional callback to resolve SD-WAN group names into member interfaces.
+var SDWANResolver func(groupName string) []string
+
+func resolveSDWANGroup(groupName string) []string {
+	groupName = strings.TrimSpace(groupName)
+	if groupName == "" {
+		return nil
+	}
+	if SDWANResolver != nil {
+		if res := SDWANResolver(groupName); len(res) > 0 {
+			return res
+		}
+	}
+	data, err := os.ReadFile("/etc/debtik/sdwan.json")
+	if err != nil {
+		return nil
+	}
+	var groups []struct {
+		Name     string `json:"name"`
+		Disabled bool   `json:"disabled"`
+		Members  []struct {
+			Interface string `json:"interface"`
+			Disabled  bool   `json:"disabled"`
+		} `json:"members"`
+	}
+	if err := json.Unmarshal(data, &groups); err != nil {
+		return nil
+	}
+	var res []string
+	for _, g := range groups {
+		if strings.EqualFold(g.Name, groupName) && !g.Disabled {
+			for _, m := range g.Members {
+				if !m.Disabled && m.Interface != "" {
+					res = append(res, m.Interface)
+				}
+			}
+			break
+		}
+	}
+	sort.Strings(res)
+	return res
+}
+
 func getInterfaceCombinations(inIface, inList, outIface, outList string) [][2]string {
 	var inListResolved []string
 	if inIface != "" {
-		inListResolved = []string{inIface}
+		if sdwanMembers := resolveSDWANGroup(inIface); len(sdwanMembers) > 0 {
+			inListResolved = sdwanMembers
+		} else {
+			inListResolved = []string{inIface}
+		}
 	} else if inList != "" {
-		inListResolved = resolveInterfaceList(inList)
+		if sdwanMembers := resolveSDWANGroup(inList); len(sdwanMembers) > 0 {
+			inListResolved = sdwanMembers
+		} else {
+			inListResolved = resolveInterfaceList(inList)
+		}
 	} else {
 		inListResolved = []string{""}
 	}
 
 	var outListResolved []string
 	if outIface != "" {
-		outListResolved = []string{outIface}
+		if sdwanMembers := resolveSDWANGroup(outIface); len(sdwanMembers) > 0 {
+			outListResolved = sdwanMembers
+		} else {
+			outListResolved = []string{outIface}
+		}
 	} else if outList != "" {
-		outListResolved = resolveInterfaceList(outList)
+		if sdwanMembers := resolveSDWANGroup(outList); len(sdwanMembers) > 0 {
+			outListResolved = sdwanMembers
+		} else {
+			outListResolved = resolveInterfaceList(outList)
+		}
 	} else {
 		outListResolved = []string{""}
 	}

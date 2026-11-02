@@ -343,11 +343,11 @@ func colorizeCandidate(s string) string {
 		return ColorYellow + s + ColorReset
 	}
 	switch s {
-	case "print", "add", "remove", "enable", "disable", "set", "reboot", "flush", "renew", "release", "connect", "disconnect":
+	case "print", "add", "remove", "enable", "disable", "set", "reboot", "flush", "renew", "release", "connect", "disconnect", "status":
 		return ColorGreen + s + ColorReset
 	case "interface", "ip", "routing", "tool", "log", "user", "system", "certificate", "certificates",
 		"vlan", "bridge", "wireguard", "eoip", "vxlan", "vrrp", "pppoe-client",
-		"address", "route", "dhcp-client", "dhcp-server", "dns", "firewall", "service",
+		"address", "route", "dhcp-client", "dhcp-server", "dns", "firewall", "service", "reverse-proxy", "sdwan", "sd-wan", "member", "members",
 		"filter", "nat", "mangle", "address-list", "bgp", "ospf", "port", "peers", "lease", "network", "cache", "static", "rule", "table", "instance", "area", "neighbor", "resource", "identity":
 		return ColorCyan + s + ColorReset
 	case "www", "www-ssl", "ssh", "telnet", "web", "web-ssl":
@@ -435,6 +435,17 @@ func (c *Completer) buildCommandTree() *Node {
 				if cert.IsCA {
 					names = append(names, cert.Name)
 				}
+			}
+			return names
+		}
+		return nil
+	}
+
+	dynSDWANGroups := func() []string {
+		if c.executor != nil && c.executor.sdwanMgr != nil {
+			var names []string
+			for _, g := range c.executor.sdwanMgr.List() {
+				names = append(names, g.Name)
 			}
 			return names
 		}
@@ -746,6 +757,61 @@ func (c *Completer) buildCommandTree() *Node {
 	serviceSet.AddChild(&Node{Name: "port="})
 	serviceSet.AddChild(&Node{Name: "disabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
 	serviceSet.AddChild(&Node{Name: "certificate=", Dynamic: dynCertificates})
+
+	// /ip sdwan
+	sdwanNode := ipNode.AddChild(&Node{Name: "sdwan", Aliases: []string{"sd-wan"}})
+	addPrint(sdwanNode)
+	sdwanNode.AddChild(&Node{Name: "status"})
+	addRemove(sdwanNode)
+	addEnableDisable(sdwanNode)
+
+	sdwanAdd := sdwanNode.AddChild(&Node{Name: "add"})
+	sdwanAdd.AddChild(&Node{Name: "name="})
+	sdwanAdd.AddChild(&Node{Name: "mode=", Dynamic: func() []string {
+		return []string{"weighted", "pcc", "lowest-latency", "lowest-loss", "failover"}
+	}})
+	sdwanAdd.AddChild(&Node{Name: "auto-nat=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	sdwanAdd.AddChild(&Node{Name: "probe-interval="})
+	sdwanAdd.AddChild(&Node{Name: "comment="})
+
+	sdwanSet := sdwanNode.AddChild(&Node{Name: "set", Dynamic: dynSDWANGroups})
+	sdwanSet.AddChild(&Node{Name: "mode=", Dynamic: func() []string {
+		return []string{"weighted", "pcc", "lowest-latency", "lowest-loss", "failover"}
+	}})
+	sdwanSet.AddChild(&Node{Name: "auto-nat=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	sdwanSet.AddChild(&Node{Name: "probe-interval="})
+	sdwanSet.AddChild(&Node{Name: "comment="})
+
+	// /ip sdwan member
+	sdwanMemNode := sdwanNode.AddChild(&Node{Name: "member", Aliases: []string{"members"}})
+	addPrint(sdwanMemNode)
+	addRemove(sdwanMemNode)
+	addEnableDisable(sdwanMemNode)
+
+	sdwanMemAdd := sdwanMemNode.AddChild(&Node{Name: "add"})
+	sdwanMemAdd.AddChild(&Node{Name: "group=", Dynamic: dynSDWANGroups})
+	sdwanMemAdd.AddChild(&Node{Name: "interface=", Dynamic: dynInterfaces})
+	sdwanMemAdd.AddChild(&Node{Name: "gateway="})
+	sdwanMemAdd.AddChild(&Node{Name: "weight="})
+	sdwanMemAdd.AddChild(&Node{Name: "priority="})
+	sdwanMemAdd.AddChild(&Node{Name: "target-probe="})
+	sdwanMemAdd.AddChild(&Node{Name: "max-latency="})
+	sdwanMemAdd.AddChild(&Node{Name: "max-loss="})
+	sdwanMemAdd.AddChild(&Node{Name: "comment="})
+
+	sdwanMemSet := sdwanMemNode.AddChild(&Node{Name: "set"})
+	sdwanMemSet.AddChild(&Node{Name: "group=", Dynamic: dynSDWANGroups})
+	sdwanMemSet.AddChild(&Node{Name: "interface=", Dynamic: dynInterfaces})
+	sdwanMemSet.AddChild(&Node{Name: "gateway="})
+	sdwanMemSet.AddChild(&Node{Name: "weight="})
+	sdwanMemSet.AddChild(&Node{Name: "priority="})
+	sdwanMemSet.AddChild(&Node{Name: "target-probe="})
+	sdwanMemSet.AddChild(&Node{Name: "max-latency="})
+	sdwanMemSet.AddChild(&Node{Name: "max-loss="})
+	sdwanMemSet.AddChild(&Node{Name: "comment="})
+
+	// Also accessible directly at root /sdwan
+	root.AddChild(sdwanNode)
 
 	// 3. /routing
 	routingNode := root.AddChild(&Node{Name: "routing"})
