@@ -66,7 +66,7 @@ func (t *TunnelRunner) txLoopSecure() {
 				continue
 			}
 			if n == 0 || n > int(t.effectiveMTU.Load()) || !validIPPacket(p.buf[secureHeaderSize:secureHeaderSize+n]) {
-				atomic.AddUint64(&t.droppedPackets, 1)
+				t.recordDrop(&t.dropInvalidOutgoing, 1)
 				pool <- p
 				continue
 			}
@@ -134,13 +134,13 @@ func (t *TunnelRunner) txLoopSecure() {
 				}
 			}
 			if target == nil {
-				atomic.AddUint64(&t.droppedPackets, 1)
+				t.recordDrop(&t.dropMissingSession, 1)
 				pool <- p
 				continue
 			}
 			out, err := t.secure.sealInto(p.buf[:0], &nonce, flags, payload)
 			if err != nil {
-				atomic.AddUint64(&t.droppedPackets, 1)
+				t.recordDrop(&t.dropMissingSession, 1)
 				pool <- p
 				continue
 			}
@@ -152,25 +152,33 @@ func (t *TunnelRunner) txLoopSecure() {
 		sent := 0
 		for sent < ready {
 			n, err := conn.WriteBatch(messages[sent:ready], 0)
+			var payloadBytes, wireBytes, savedBytes, compressed, raw uint64
 			for j := sent; j < sent+n; j++ {
 				p := packets[j]
-				atomic.AddUint64(&t.txBytes, uint64(p.n))
-				atomic.AddUint64(&t.rawBytesOut, uint64(p.n))
-				atomic.AddUint64(&t.packetsTx, 1)
-				atomic.AddUint64(&t.wireBytesOut, uint64(len(messages[j].Buffers[0])))
+				payloadBytes += uint64(p.n)
+				wireBytes += uint64(len(messages[j].Buffers[0]))
 				if p.compressed {
-					atomic.AddUint64(&t.compressedPackets, 1)
-					atomic.AddUint64(&t.savedBytes, uint64(p.n-p.wire))
+					compressed++
+					savedBytes += uint64(p.n - p.wire)
 				} else {
-					atomic.AddUint64(&t.rawPackets, 1)
+					raw++
 				}
+			}
+			if n > 0 {
+				atomic.AddUint64(&t.txBytes, payloadBytes)
+				atomic.AddUint64(&t.rawBytesOut, payloadBytes)
+				atomic.AddUint64(&t.packetsTx, uint64(n))
+				atomic.AddUint64(&t.wireBytesOut, wireBytes)
+				atomic.AddUint64(&t.compressedPackets, compressed)
+				atomic.AddUint64(&t.savedBytes, savedBytes)
+				atomic.AddUint64(&t.rawPackets, raw)
 			}
 			sent += n
 			if err != nil || n == 0 {
 				if err != nil {
 					t.setError(err)
 				}
-				atomic.AddUint64(&t.droppedPackets, uint64(ready-sent))
+				t.recordDrop(&t.dropSendFailure, uint64(ready-sent))
 				break
 			}
 		}
@@ -229,7 +237,7 @@ func (t *TunnelRunner) rxLoopSecure() {
 			m := &messages[i]
 			src, ok := m.Addr.(*net.UDPAddr)
 			if !ok || m.Flags&syscall.MSG_TRUNC != 0 || m.N < secureHeaderSize+16 {
-				atomic.AddUint64(&t.droppedPackets, 1)
+				t.recordDrop(&t.dropInvalidIncoming, 1)
 				continue
 			}
 			if t.cfg.Mode == "client" && !udpAddrsEqual(t.target(), src) {
@@ -299,23 +307,27 @@ func (t *TunnelRunner) rxLoopSecure() {
 			}
 			if flags == FlagCompressedLZ4 {
 				if len(decomp) == 0 {
-					atomic.AddUint64(&t.droppedPackets, 1)
+					t.recordDrop(&t.dropInvalidIncoming, 1)
 					continue
 				}
 				size, err := lz4.UncompressBlock(payload, decomp[:int(t.effectiveMTU.Load())])
 				if err != nil || size == 0 {
-					atomic.AddUint64(&t.droppedPackets, 1)
+					t.recordDrop(&t.dropInvalidIncoming, 1)
 					continue
 				}
 				payload = decomp[:size]
 			}
-			if len(payload) > int(t.effectiveMTU.Load()) || !validIPPacket(payload) || !t.allowedSource(payload) {
-				atomic.AddUint64(&t.droppedPackets, 1)
+			if len(payload) > int(t.effectiveMTU.Load()) || !validIPPacket(payload) {
+				t.recordDrop(&t.dropInvalidIncoming, 1)
+				continue
+			}
+			if !t.allowedSource(payload) {
+				t.recordDrop(&t.dropSourcePolicy, 1)
 				continue
 			}
 			wrote, err := t.dev.Write(payload)
 			if err != nil || wrote != len(payload) {
-				atomic.AddUint64(&t.droppedPackets, 1)
+				t.recordDrop(&t.dropInterfaceWrite, 1)
 				if err != nil {
 					t.setError(err)
 				}

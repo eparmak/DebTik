@@ -105,9 +105,20 @@ func runNamespacePeer(t *testing.T) {
 	}
 	_ = os.WriteFile(filepath.Join(dir, role+".ready"), nil, 0600)
 	deadline := time.Now().Add(45 * time.Second)
+	checked := false
 	for time.Now().Before(deadline) {
 		if r.GetTelemetry().Connected && r.GetTelemetry().MTU == expectedMTU {
 			_ = os.WriteFile(filepath.Join(dir, role+".connected"), nil, 0600)
+			if !checked && role == "client" && os.Getenv("AEROTUN_HEALTH_CHECK") == "1" {
+				checked = true
+				m := &Manager{instances: map[string]TunnelInstance{"health-test": cfg}, runners: map[string]*TunnelRunner{"health-test": r}}
+				ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
+				check, e := m.CheckHealth(ctx, "health-test")
+				cancel()
+				if e != nil || check.Reachability != "reachable" || check.MTUProbe != "reachable" || check.RTTMillis == nil {
+					t.Fatalf("health probe failed: %+v %v", check, e)
+				}
+			}
 		}
 		if _, err := os.Stat(filepath.Join(dir, "stop")); err == nil {
 			stats := r.GetTelemetry()

@@ -21,6 +21,7 @@ type TunnelRunner struct {
 	secure                                                               *secureProtocol
 	allowed                                                              []netip.Prefix
 	effectiveMTU                                                         atomic.Int64
+	configuredMTU                                                        int
 	mu                                                                   sync.RWMutex
 	cfg                                                                  TunnelInstance
 	dev                                                                  VirtualDevice
@@ -36,12 +37,20 @@ type TunnelRunner struct {
 	rxBytes, txBytes, rawBytesIn, rawBytesOut, wireBytesIn, wireBytesOut uint64
 	savedBytes, packetsRx, packetsTx, compressedPackets, rawPackets      uint64
 	droppedPackets, authFailures, replayDrops                            uint64
+	dropInvalidOutgoing, dropMissingSession, dropSendFailure             uint64
+	dropInvalidIncoming, dropSourcePolicy, dropInterfaceWrite            uint64
+}
+
+func (t *TunnelRunner) recordDrop(kind *uint64, count uint64) {
+	atomic.AddUint64(&t.droppedPackets, count)
+	atomic.AddUint64(kind, count)
 }
 
 func NewTunnelRunner(cfg TunnelInstance) (*TunnelRunner, error) {
 	if err := validateConfig(&cfg); err != nil {
 		return nil, err
 	}
+	configuredMTU := cfg.MTU
 	var remote *net.UDPAddr
 	var err error
 	if cfg.RemoteEndpoint != "" {
@@ -92,7 +101,7 @@ func NewTunnelRunner(cfg TunnelInstance) (*TunnelRunner, error) {
 	}
 	_ = conn.SetReadBuffer(bufferSize)
 	_ = conn.SetWriteBuffer(bufferSize)
-	runner := &TunnelRunner{secure: secure, cfg: cfg, dev: dev, udpConn: conn, protocol: p, remoteAddr: remote, stopChan: make(chan struct{}), routes: routeManager{run: runIP}}
+	runner := &TunnelRunner{secure: secure, cfg: cfg, configuredMTU: configuredMTU, dev: dev, udpConn: conn, protocol: p, remoteAddr: remote, stopChan: make(chan struct{}), routes: routeManager{run: runIP}}
 	for _, p := range cfg.AllowedIPs {
 		prefix, _ := netip.ParsePrefix(p)
 		runner.allowed = append(runner.allowed, prefix.Masked())
@@ -373,6 +382,7 @@ func (t *TunnelRunner) GetTelemetry() TunnelInstance {
 		inst.Handshakes = t.secure.handshakes.Load()
 	}
 	inst.MTU = int(t.effectiveMTU.Load())
+	inst.ConfiguredMTU = t.configuredMTU
 	inst.Running = !t.closed
 	inst.Connected = inst.Running && !t.lastHandshake.IsZero() && time.Since(t.lastHandshake) < peerTimeout
 	inst.ActivePeerEndpoint = ""
@@ -406,6 +416,9 @@ func (t *TunnelRunner) GetTelemetry() TunnelInstance {
 	inst.DroppedPackets = atomic.LoadUint64(&t.droppedPackets)
 	inst.AuthFailures = atomic.LoadUint64(&t.authFailures)
 	inst.ReplayDrops = atomic.LoadUint64(&t.replayDrops)
+	if t.secure != nil {
+		inst.DropBreakdown = &DropBreakdown{InvalidOutgoing: atomic.LoadUint64(&t.dropInvalidOutgoing), MissingSession: atomic.LoadUint64(&t.dropMissingSession), SendFailure: atomic.LoadUint64(&t.dropSendFailure), InvalidIncoming: atomic.LoadUint64(&t.dropInvalidIncoming), SourcePolicy: atomic.LoadUint64(&t.dropSourcePolicy), InterfaceWrite: atomic.LoadUint64(&t.dropInterfaceWrite)}
+	}
 	inst.CompressionRatio = "1.00x (0% saved)"
 	if inst.RawBytesOut > inst.WireBytesOut && inst.WireBytesOut > 0 {
 		inst.CompressionRatio = fmt.Sprintf("%.2fx (%.1f%% saved)", float64(inst.RawBytesOut)/float64(inst.WireBytesOut), (1-float64(inst.WireBytesOut)/float64(inst.RawBytesOut))*100)

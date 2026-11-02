@@ -73,6 +73,36 @@ func TestAeroTUNPrivateIdentityRedacted(t *testing.T) {
 	}
 }
 
+func TestAeroTUNHealthAPIDoesNotDiscloseKeysAndRestrictsProbe(t *testing.T) {
+	m := aerotun.NewManagerWithPath(filepath.Join(t.TempDir(), "aerotun.json"))
+	defer m.StopAll()
+	key := strings.Repeat("ab", 32)
+	saved, err := m.Save(aerotun.TunnelInstance{Name: "health0", Mode: "server", LocalAddress: "10.99.0.1/24", PSK: key, Disabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{vpnMgr: &vpn.Manager{AeroTUN: m}}
+	w := httptest.NewRecorder()
+	s.handleAeroTUNHealth(w, aeroRequest("GET", "/", "", auth.RoleRead))
+	if w.Code != 200 || strings.Contains(w.Body.String(), key) || strings.Contains(w.Body.String(), `"private_key"`) {
+		t.Fatalf("unsafe health response: %d", w.Code)
+	}
+	r := aeroRequest("POST", "/", "", auth.RoleRead)
+	r.SetPathValue("id", saved.ID)
+	w = httptest.NewRecorder()
+	s.handleAeroTUNHealthCheck(w, r)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("read-only user triggered probe: %d", w.Code)
+	}
+	r = aeroRequest("POST", "/", "", auth.RoleFull)
+	r.SetPathValue("id", saved.ID)
+	w = httptest.NewRecorder()
+	s.handleAeroTUNHealthCheck(w, r)
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("disabled tunnel probe accepted: %d", w.Code)
+	}
+}
+
 func TestAeroTUNDraftIdentityIsSessionBoundAndSaved(t *testing.T) {
 	m := aerotun.NewManagerWithPath(filepath.Join(t.TempDir(), "aerotun.json"))
 	defer m.StopAll()

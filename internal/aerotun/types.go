@@ -15,29 +15,31 @@ const (
 
 // TunnelInstance represents a configured AeroTUN interface and its live status
 type TunnelInstance struct {
-	Backend        string    `json:"backend,omitempty"`
-	Handshakes     uint64    `json:"handshakes,omitempty"`
-	Protocol       int       `json:"protocol_version,omitempty"`
-	PrivateKey     string    `json:"private_key,omitempty"`
-	PublicKey      string    `json:"public_key,omitempty"`
-	PeerPublicKey  string    `json:"peer_public_key,omitempty"`
-	AllowedIPs     []string  `json:"allowed_ips,omitempty"`
-	HasPSK         bool      `json:"has_psk,omitempty"`
-	HasPrivateKey  bool      `json:"has_private_key,omitempty"`
-	ID             string    `json:"id"`
-	Name           string    `json:"name"`            // e.g. "aerotun0"
-	Mode           string    `json:"mode"`            // "server" (listen) or "client" (dial)
-	ListenPort     int       `json:"listen_port"`     // UDP port to bind
-	RemoteEndpoint string    `json:"remote_endpoint"` // "host:port" (used if client or static peer)
-	LocalAddress   string    `json:"local_address"`   // CIDR e.g. "10.99.0.1/24"
-	PeerAddress    string    `json:"peer_address"`    // Peer CIDR e.g. "10.99.0.2/24"
-	PSK            string    `json:"psk,omitempty"`   // 32-byte hex/base64 pre-shared key
-	Compression    bool      `json:"compression"`     // Enable adaptive LZ4
-	MTU            int       `json:"mtu"`             // e.g. 1420
-	DefaultRoute   bool      `json:"default_route"`   // Route 0.0.0.0/0 via this tunnel
-	Disabled       bool      `json:"disabled"`        // MikroTik 'X' flag
-	Comment        string    `json:"comment,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
+	Backend        string         `json:"backend,omitempty"`
+	ConfiguredMTU  int            `json:"configured_mtu,omitempty"`
+	DropBreakdown  *DropBreakdown `json:"drop_breakdown,omitempty"`
+	Handshakes     uint64         `json:"handshakes,omitempty"`
+	Protocol       int            `json:"protocol_version,omitempty"`
+	PrivateKey     string         `json:"private_key,omitempty"`
+	PublicKey      string         `json:"public_key,omitempty"`
+	PeerPublicKey  string         `json:"peer_public_key,omitempty"`
+	AllowedIPs     []string       `json:"allowed_ips,omitempty"`
+	HasPSK         bool           `json:"has_psk,omitempty"`
+	HasPrivateKey  bool           `json:"has_private_key,omitempty"`
+	ID             string         `json:"id"`
+	Name           string         `json:"name"`            // e.g. "aerotun0"
+	Mode           string         `json:"mode"`            // "server" (listen) or "client" (dial)
+	ListenPort     int            `json:"listen_port"`     // UDP port to bind
+	RemoteEndpoint string         `json:"remote_endpoint"` // "host:port" (used if client or static peer)
+	LocalAddress   string         `json:"local_address"`   // CIDR e.g. "10.99.0.1/24"
+	PeerAddress    string         `json:"peer_address"`    // Peer CIDR e.g. "10.99.0.2/24"
+	PSK            string         `json:"psk,omitempty"`   // 32-byte hex/base64 pre-shared key
+	Compression    bool           `json:"compression"`     // Enable adaptive LZ4
+	MTU            int            `json:"mtu"`             // e.g. 1420
+	DefaultRoute   bool           `json:"default_route"`   // Route 0.0.0.0/0 via this tunnel
+	Disabled       bool           `json:"disabled"`        // MikroTik 'X' flag
+	Comment        string         `json:"comment,omitempty"`
+	CreatedAt      time.Time      `json:"created_at"`
 
 	// Runtime state & telemetry
 	Connected          bool   `json:"connected"`
@@ -63,6 +65,15 @@ type TunnelInstance struct {
 }
 
 // SummaryStats aggregates performance across all AeroTUN tunnels
+type DropBreakdown struct {
+	InvalidOutgoing uint64 `json:"invalid_outgoing"`
+	MissingSession  uint64 `json:"missing_session"`
+	SendFailure     uint64 `json:"send_failure"`
+	InvalidIncoming uint64 `json:"invalid_incoming"`
+	SourcePolicy    uint64 `json:"source_policy"`
+	InterfaceWrite  uint64 `json:"interface_write"`
+}
+
 type SummaryStats struct {
 	TotalTunnels      int    `json:"total_tunnels"`
 	ActiveTunnels     int    `json:"active_tunnels"`

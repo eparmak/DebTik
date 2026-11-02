@@ -126,6 +126,39 @@ The command creates the file once with mode 0600 and prints only the public key.
 The deployed identities were generated separately on their owner hosts and their
 public keys cross-pinned over the verified SSH channel. The existing PSK was kept.
 
+## Health, MTU and performance diagnostics (1.3.9)
+
+The health panel reports the configured and effective MTU, backend, authenticated
+peer status, last authenticated packet, TX/RX payload rates, packet rates,
+aggregate drops, v3 drop categories, authentication and replay counters. CPU
+is for the entire DebTik process, expressed as a percentage of one core; it is
+not a per-tunnel CPU measurement. Rates are sampled while the UI is open.
+
+The manager checks authenticated peer state every two seconds. State changes and
+on-demand checks are saved in `aerotun_health.json` next to the tunnel config,
+mode 0600, capped at the latest 500 events. Intervals while the service is down
+are not monitored. The history contains no key material. Health probes require
+full administrator privileges and send at most two ICMP echo packets through
+the overlay: a small echo for RTT and a do-not-fragment echo sized to the current
+MTU. A firewall may block ICMP; failed probes are inconclusive, not proof of a
+down tunnel. A successful overlay probe does not prove that the outer UDP path
+never fragments. The probe neither adjusts MTU nor changes routes; this is not
+full automatic path-MTU discovery.
+
+The optional TCP comparison runs four user-triggered tests: tunnel TX/RX and
+direct-address TX/RX. They can consume the available bandwidth. The direct
+address follows the system routing table; the operator must verify that both
+addresses reach the same test server over distinct routes. Comparisons currently
+support IPv4 targets, do not interrupt existing tests, and stop after the current
+test when requested. Previous tests are not automatically repeated.
+
+A CPU profile of the local XChaCha round-trip benchmark was dominated by the
+existing crypto implementation (about 80% in seal/open in that sample). The v3
+batch-send counters now aggregate each successful batch before atomic updates;
+this does not change the wire protocol. Short veth benchmarks vary with host
+load, and no production throughput gain is assumed. Native TUN could not be
+benchmarked in the current container because `/dev/net/tun` is unavailable.
+
 ## Validation and observed results
 
 Both full repository tests and `go vet` pass. API regression tests cover redaction,

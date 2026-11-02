@@ -17,6 +17,7 @@ type Manager struct {
 	runners   map[string]*TunnelRunner
 	errors    map[string]string
 	filePath  string
+	health    *healthMonitor
 }
 
 func NewManager() *Manager { return NewManagerWithPath(StoragePath) }
@@ -42,6 +43,8 @@ func NewManagerWithPath(path string) *Manager {
 			}
 		}
 	}
+	m.health = newHealthMonitor(filepath.Join(filepath.Dir(path), "aerotun_health.json"))
+	go m.monitorHealth()
 
 	return m
 }
@@ -77,6 +80,8 @@ func (m *Manager) saveLocked() error {
 		copyInst.Running = false
 		copyInst.Handshakes = 0
 		copyInst.Backend = ""
+		copyInst.ConfiguredMTU = 0
+		copyInst.DropBreakdown = nil
 		copyInst.HasPSK = false
 		copyInst.HasPrivateKey = false
 		copyInst.Connected = false
@@ -339,6 +344,9 @@ func (m *Manager) startRunnerLocked(id string) error {
 }
 
 func (m *Manager) StopAll() {
+	if m.health != nil {
+		m.health.stop()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
