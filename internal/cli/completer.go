@@ -346,7 +346,7 @@ func colorizeCandidate(s string) string {
 	case "print", "add", "remove", "enable", "disable", "set", "reboot", "flush", "renew", "release", "connect", "disconnect":
 		return ColorGreen + s + ColorReset
 	case "interface", "ip", "routing", "tool", "log", "user", "system", "certificate", "certificates",
-		"vlan", "bridge", "wireguard", "eoip", "vrrp", "pppoe-client",
+		"vlan", "bridge", "wireguard", "eoip", "vxlan", "vrrp", "pppoe-client",
 		"address", "route", "dhcp-client", "dhcp-server", "dns", "firewall", "service",
 		"filter", "nat", "mangle", "address-list", "bgp", "ospf", "port", "peers", "lease", "network", "cache", "static", "rule", "table", "instance", "area", "neighbor", "resource", "identity":
 		return ColorCyan + s + ColorReset
@@ -541,6 +541,28 @@ func (c *Completer) buildCommandTree() *Node {
 	eoipAdd.AddChild(&Node{Name: "name="})
 	eoipAdd.AddChild(&Node{Name: "remote-ip="})
 	eoipAdd.AddChild(&Node{Name: "tunnel-id="})
+
+	// /interface vxlan
+	vxlanNode := ifaceNode.AddChild(&Node{Name: "vxlan"})
+	addPrint(vxlanNode)
+	addRemove(vxlanNode)
+	addEnableDisable(vxlanNode)
+	vxlanAdd := vxlanNode.AddChild(&Node{Name: "add"})
+	for _, p := range []string{"name=", "vni=", "port=", "mtu=", "mac-address=", "local-address=", "remote-address=", "group=", "interface=", "learning=", "comment="} {
+		vxlanAdd.AddChild(&Node{Name: p})
+	}
+	vxlanSet := vxlanNode.AddChild(&Node{Name: "set"})
+	for _, p := range []string{"name=", "vni=", "port=", "mtu=", "mac-address=", "local-address=", "remote-address=", "group=", "interface=", "comment="} {
+		vxlanSet.AddChild(&Node{Name: p})
+	}
+	vtepsNode := vxlanNode.AddChild(&Node{Name: "vteps"})
+	addPrint(vtepsNode)
+	addRemove(vtepsNode)
+	vtepsAdd := vtepsNode.AddChild(&Node{Name: "add"})
+	vtepsAdd.AddChild(&Node{Name: "interface="})
+	vtepsAdd.AddChild(&Node{Name: "remote-ip="})
+	vtepsAdd.AddChild(&Node{Name: "port="})
+	vtepsAdd.AddChild(&Node{Name: "comment="})
 
 	// /interface vrrp
 	vrrpNode := ifaceNode.AddChild(&Node{Name: "vrrp"})

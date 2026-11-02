@@ -15,6 +15,8 @@ type OverallVPNStatus struct {
 	ActiveIPSec         int  `json:"active_ipsec"`
 	TotalEoIP           int    `json:"total_eoip"`
 	ActiveEoIP          int    `json:"active_eoip"`
+	TotalVXLAN          int    `json:"total_vxlan"`
+	ActiveVXLAN         int    `json:"active_vxlan"`
 	TotalAeroTUN        int    `json:"total_aerotun"`
 	ActiveAeroTUN       int    `json:"active_aerotun"`
 	AeroTUNSavedBytes   uint64 `json:"aerotun_saved_bytes"`

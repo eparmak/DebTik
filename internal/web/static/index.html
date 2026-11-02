@@ -366,6 +366,17 @@
           <span id="badge-eoip-count" class="text-[10px] bg-slate-800 text-slate-300 px-1.5 py-0.2 rounded-full font-mono">0</span>
         </a>
 
+        <a href="#vxlan" onclick="navigate('vxlan')" id="nav-vxlan"
+           class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
+          <div class="flex items-center space-x-2.5">
+            <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+            </svg>
+            <span>VXLAN Tunnels</span>
+          </div>
+          <span id="badge-vxlan-count" class="text-[10px] bg-slate-800 text-slate-300 px-1.5 py-0.2 rounded-full font-mono">0</span>
+        </a>
+
         <a href="#aerotun" onclick="navigate('aerotun')" id="nav-aerotun"
            class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
           <div class="flex items-center space-x-2.5">
@@ -1961,6 +1972,91 @@
 
             <div id="eoip-empty" class="hidden p-10 text-center text-slate-500 text-xs font-sans">
               No EoIP tunnels configured. Click "+ Add EoIP Tunnel" to create one.
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= SECTION: VXLAN TUNNELS ================= -->
+        <section id="section-vxlan" class="hidden space-y-6">
+          <div class="bg-gradient-to-r from-amber-950/40 via-slate-900 to-slate-900 border border-amber-900/30 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div class="flex items-center gap-2 mb-1">
+                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30 tracking-wide uppercase">Layer 2 Overlay</span>
+                <h2 class="text-base font-bold text-white">VXLAN (Virtual Extensible LAN)</h2>
+              </div>
+              <p class="text-xs text-slate-400">RFC 7348 standard L2 overlay network encapsulated in UDP packets (port 4789). Supports 16M VNIs and static VTEPs for unicast flooding matching MikroTik RouterOS v7.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="openAddVXLANVtepModal()" class="text-xs font-semibold px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 transition flex items-center gap-1.5">
+                <span>+ Add Remote VTEP</span>
+              </button>
+              <button onclick="openAddVXLANModal()" class="text-xs font-semibold px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-500/20 transition flex items-center gap-1.5">
+                <span>+ Add VXLAN Tunnel</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- VXLAN Interfaces Table -->
+          <div class="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+            <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+              <h3 class="text-sm font-bold text-white">Configured VXLAN Interfaces</h3>
+              <span id="vxlan-count-badge" class="text-xs font-mono bg-slate-800 text-slate-300 px-2.5 py-0.5 rounded-full">0 Tunnels</span>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs font-mono">
+                <thead class="text-slate-400 bg-slate-950/60 border-b border-slate-800 uppercase tracking-wider text-[10px] font-sans">
+                  <tr>
+                    <th class="py-2.5 px-3 w-12 text-center" title="Flags: R=Running, X=Disabled">Flag</th>
+                    <th class="py-2.5 px-3">Name</th>
+                    <th class="py-2.5 px-3">VNI</th>
+                    <th class="py-2.5 px-3">Port</th>
+                    <th class="py-2.5 px-3">Overlay IP</th>
+                    <th class="py-2.5 px-3">Underlay (Dev / Local)</th>
+                    <th class="py-2.5 px-3">MAC Address</th>
+                    <th class="py-2.5 px-3">MTU</th>
+                    <th class="py-2.5 px-3">VTEPs</th>
+                    <th class="py-2.5 px-3">RX / TX Traffic</th>
+                    <th class="py-2.5 px-3">Comment</th>
+                    <th class="py-2.5 px-3 text-right font-sans">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="vxlan-table-body" class="divide-y divide-slate-800/80"></tbody>
+              </table>
+            </div>
+
+            <div id="vxlan-empty" class="hidden p-10 text-center text-slate-500 text-xs font-sans">
+              No VXLAN interfaces configured. Click "+ Add VXLAN Tunnel" to create one.
+            </div>
+          </div>
+
+          <!-- Remote VTEPs Table -->
+          <div class="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+            <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+              <div>
+                <h3 class="text-sm font-bold text-white">Static Remote VTEPs (Flooding Peers)</h3>
+                <p class="text-[11px] text-slate-400">Unicast peer IP endpoints for BUM (Broadcast, Unknown unicast, Multicast) packet replication.</p>
+              </div>
+              <span id="vxlan-vteps-count-badge" class="text-xs font-mono bg-slate-800 text-slate-300 px-2.5 py-0.5 rounded-full">0 VTEPs</span>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs font-mono">
+                <thead class="text-slate-400 bg-slate-950/60 border-b border-slate-800 uppercase tracking-wider text-[10px] font-sans">
+                  <tr>
+                    <th class="py-2.5 px-3">Parent Interface</th>
+                    <th class="py-2.5 px-3">Remote IP</th>
+                    <th class="py-2.5 px-3">UDP Port</th>
+                    <th class="py-2.5 px-3">Comment</th>
+                    <th class="py-2.5 px-3 text-right font-sans">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="vxlan-vteps-table-body" class="divide-y divide-slate-800/80"></tbody>
+              </table>
+            </div>
+
+            <div id="vxlan-vteps-empty" class="hidden p-8 text-center text-slate-500 text-xs font-sans">
+              No static VTEPs configured. Click "+ Add Remote VTEP" to add a peer.
             </div>
           </div>
         </section>
@@ -9094,6 +9190,138 @@
     </div>
   </div>
 
+  <!-- ================= MODAL: ADD/EDIT VXLAN INTERFACE ================= -->
+  <div id="vxlan-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/40">
+        <div>
+          <h3 id="vxlan-modal-title" class="text-sm font-bold text-white">Add VXLAN Interface</h3>
+          <p class="text-[11px] text-slate-400">Virtual Extensible LAN (RFC 7348) L2 Overlay</p>
+        </div>
+        <button onclick="closeVXLANModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form onsubmit="submitSaveVXLAN(event)" class="p-6 space-y-4 text-xs font-sans max-h-[85vh] overflow-y-auto">
+        <input type="hidden" id="vxlan-modal-id">
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Interface Name *</label>
+            <input type="text" id="vxlan-modal-name" placeholder="vxlan100" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">VNI (1 - 16777215) *</label>
+            <input type="number" id="vxlan-modal-vni" min="1" max="16777215" placeholder="100" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">UDP Port (Default: 4789)</label>
+            <input type="number" id="vxlan-modal-port" value="4789" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Overlay IP / CIDR</label>
+            <input type="text" id="vxlan-modal-ip" placeholder="e.g. 10.200.0.1/24" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Underlay Interface</label>
+            <input type="text" id="vxlan-modal-parent" placeholder="e.g. eth0" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500">
+            <span class="text-[10px] text-slate-400">Physical/VLAN egress device</span>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Local Source IP</label>
+            <input type="text" id="vxlan-modal-local" placeholder="e.g. 192.168.1.10" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500">
+            <span class="text-[10px] text-slate-400">Source VTEP IP for outer UDP</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Remote IP (Point-to-Point)</label>
+            <input type="text" id="vxlan-modal-remote" placeholder="e.g. 192.168.1.20" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500">
+            <span class="text-[10px] text-slate-400">Leave empty if using VTEPs list</span>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Multicast Group (Optional)</label>
+            <input type="text" id="vxlan-modal-group" placeholder="e.g. 239.1.1.1" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500">
+            <span class="text-[10px] text-slate-400">Optional IGMP multicast group</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">MTU</label>
+            <input type="number" id="vxlan-modal-mtu" value="1500" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">MAC Address (Auto if empty)</label>
+            <input type="text" id="vxlan-modal-mac" placeholder="02:58:xx:xx:xx:xx" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1.5">Comment</label>
+          <input type="text" id="vxlan-modal-comment" placeholder="Data center overlay network" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
+        </div>
+
+        <div class="flex items-center justify-between pt-1">
+          <label class="flex items-center space-x-2 text-slate-300">
+            <input type="checkbox" id="vxlan-modal-learning" checked class="rounded bg-slate-800 border-slate-700 text-amber-500">
+            <span>MAC Address Learning</span>
+          </label>
+          <label class="flex items-center space-x-2 text-slate-300">
+            <input type="checkbox" id="vxlan-modal-disabled" class="rounded bg-slate-800 border-slate-700 text-rose-600">
+            <span>Disabled</span>
+          </label>
+        </div>
+
+        <div class="pt-4 border-t border-slate-800 flex justify-end space-x-3">
+          <button type="button" onclick="closeVXLANModal()" class="px-4 py-2 rounded-lg text-slate-400 hover:bg-slate-800">Cancel</button>
+          <button type="submit" class="px-5 py-2 rounded-lg font-semibold bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-500/20">Save Interface</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: ADD REMOTE VTEP ================= -->
+  <div id="vxlan-vtep-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/40">
+        <div>
+          <h3 id="vxlan-vtep-modal-title" class="text-sm font-bold text-white">Add Remote VTEP</h3>
+          <p class="text-[11px] text-slate-400">Unicast peer for VXLAN flood replication</p>
+        </div>
+        <button onclick="closeVXLANVtepModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form onsubmit="submitSaveVXLANVtep(event)" class="p-6 space-y-4 text-xs font-sans">
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1.5">Parent VXLAN Interface *</label>
+          <select id="vxlan-vtep-modal-interface" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500">
+          </select>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1.5">Remote IP Address *</label>
+          <input type="text" id="vxlan-vtep-modal-remote" placeholder="e.g. 192.168.10.50" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500">
+          <span class="text-[10px] text-slate-400">Unicast transport IP of the remote VTEP</span>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1.5">UDP Port (Optional)</label>
+          <input type="number" id="vxlan-vtep-modal-port" placeholder="Default (interface port)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-amber-500">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1.5">Comment</label>
+          <input type="text" id="vxlan-vtep-modal-comment" placeholder="Remote Data Center Host 2" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
+        </div>
+        <div class="pt-4 border-t border-slate-800 flex justify-end space-x-3">
+          <button type="button" onclick="closeVXLANVtepModal()" class="px-4 py-2 rounded-lg text-slate-400 hover:bg-slate-800">Cancel</button>
+          <button type="submit" class="px-5 py-2 rounded-lg font-semibold bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-500/20">Add VTEP</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- ================= MODAL: ADD/EDIT AeroTUN TUNNEL ================= -->
   <div id="aerotun-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-in">
@@ -11745,6 +11973,6 @@
   </div>
 
   <datalist id="fw-addrlist-datalist"></datalist>
-  <script src="app.js?v=21.0"></script>
+  <script src="app.js?v=22.0"></script>
 </body>
 </html>

@@ -81,3 +81,58 @@ func TestAeroTUNCLIConfigurationAndPermissions(t *testing.T) {
 		t.Fatal(output)
 	}
 }
+
+func TestVXLANCLIConfigurationAndPermissions(t *testing.T) {
+	vxlanMgr := vpn.NewVXLANManager(filepath.Join(t.TempDir(), "vxlan.json"))
+	e := &Executor{vpnMgr: &vpn.Manager{VXLAN: vxlanMgr}}
+	admin := &auth.PublicUser{Role: auth.RoleFull}
+	viewer := &auth.PublicUser{Role: auth.RoleRead}
+
+	// 1. Add VXLAN
+	output, _ := e.Execute(`/interface vxlan add name=vxlan99 vni=99 port=4789 mtu=1500 comment="test overlay"`, admin)
+	if strings.Contains(output, "Error") {
+		t.Fatalf("unexpected error adding vxlan: %s", output)
+	}
+
+	// 2. Print VXLAN
+	output, _ = e.Execute("/interface vxlan print", viewer)
+	if !strings.Contains(output, "vxlan99") || !strings.Contains(output, "99") {
+		t.Fatalf("vxlan99 not found in print output: %s", output)
+	}
+
+	// 3. Add VTEP
+	output, _ = e.Execute("/interface vxlan vteps add interface=vxlan99 remote-ip=192.168.1.50 comment=peera", admin)
+	if strings.Contains(output, "Error") {
+		t.Fatalf("unexpected error adding vtep: %s", output)
+	}
+
+	// 4. Print VTEP
+	output, _ = e.Execute("/interface vxlan vteps print", viewer)
+	if !strings.Contains(output, "192.168.1.50") {
+		t.Fatalf("vtep not found in print output: %s", output)
+	}
+
+	// 5. Viewer cannot modify
+	output, _ = e.Execute("/interface vxlan remove vxlan99", viewer)
+	if !strings.Contains(output, "Permission denied") {
+		t.Fatalf("expected permission denied for viewer, got: %s", output)
+	}
+
+	// 6. Set comment
+	output, _ = e.Execute(`/interface vxlan set vxlan99 comment="updated vxlan"`, admin)
+	if strings.Contains(output, "Error") {
+		t.Fatalf("unexpected error setting vxlan: %s", output)
+	}
+
+	// 7. Remove VTEP
+	output, _ = e.Execute("/interface vxlan vteps remove interface=vxlan99 remote-ip=192.168.1.50", admin)
+	if strings.Contains(output, "Error") {
+		t.Fatalf("unexpected error removing vtep: %s", output)
+	}
+
+	// 8. Remove VXLAN
+	output, _ = e.Execute("/interface vxlan remove vxlan99", admin)
+	if strings.Contains(output, "Error") {
+		t.Fatalf("unexpected error removing vxlan: %s", output)
+	}
+}

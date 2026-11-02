@@ -266,6 +266,24 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /api/vpn/eoip/{id}", s.handleDeleteEoIP)
 	s.mux.HandleFunc("POST /api/vpn/eoip/{id}/state", s.handleSetEoIPState)
 
+	// VXLAN (Virtual Extensible LAN overlay network)
+	s.mux.HandleFunc("GET /api/vpn/vxlan", s.handleListVXLAN)
+	s.mux.HandleFunc("POST /api/vpn/vxlan", s.handleSaveVXLAN)
+	s.mux.HandleFunc("DELETE /api/vpn/vxlan/{id}", s.handleDeleteVXLAN)
+	s.mux.HandleFunc("POST /api/vpn/vxlan/{id}/state", s.handleSetVXLANState)
+	s.mux.HandleFunc("GET /api/vpn/vxlan/vteps", s.handleListVXLANVteps)
+	s.mux.HandleFunc("POST /api/vpn/vxlan/vteps", s.handleSaveVXLANVtep)
+	s.mux.HandleFunc("DELETE /api/vpn/vxlan/{id}/vteps/{vtepid}", s.handleDeleteVXLANVtep)
+
+	// VXLAN aliases under /api/interface/vxlan
+	s.mux.HandleFunc("GET /api/interface/vxlan", s.handleListVXLAN)
+	s.mux.HandleFunc("POST /api/interface/vxlan", s.handleSaveVXLAN)
+	s.mux.HandleFunc("DELETE /api/interface/vxlan/{id}", s.handleDeleteVXLAN)
+	s.mux.HandleFunc("POST /api/interface/vxlan/{id}/state", s.handleSetVXLANState)
+	s.mux.HandleFunc("GET /api/interface/vxlan/vteps", s.handleListVXLANVteps)
+	s.mux.HandleFunc("POST /api/interface/vxlan/vteps", s.handleSaveVXLANVtep)
+	s.mux.HandleFunc("DELETE /api/interface/vxlan/{id}/vteps/{vtepid}", s.handleDeleteVXLANVtep)
+
 	// AeroTUN (High-speed ChaCha20-Poly1305 + LZ4 Encrypted UDP Tunnel)
 	s.mux.HandleFunc("GET /api/vpn/aerotun/tunnels", s.handleListAeroTUNTunnels)
 	s.mux.HandleFunc("POST /api/vpn/aerotun/tunnels", s.handleSaveAeroTUNTunnel)

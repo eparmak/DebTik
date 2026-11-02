@@ -9,6 +9,7 @@ type Manager struct {
 	L2TP      *L2TPManager
 	IPSec     *IPSecManager
 	EoIP      *EoIPManager
+	VXLAN     *VXLANManager
 	PPPServer *PPPServerManager
 	AeroTUN   *aerotun.Manager
 }
@@ -27,6 +28,7 @@ func NewManager() *Manager {
 		L2TP:      l2tpMgr,
 		IPSec:     NewIPSecManager(),
 		EoIP:      NewEoIPManager(),
+		VXLAN:     NewVXLANManager(),
 		PPPServer: pppServer,
 		AeroTUN:   aerotun.NewManager(),
 	}
@@ -41,6 +43,7 @@ func (m *Manager) GetOverallStatus() OverallVPNStatus {
 	l2tpList := m.L2TP.List()
 	ipsecList := m.IPSec.List()
 	eoipList := m.EoIP.List()
+	vxlanList := m.VXLAN.List()
 
 	activePPPoE := 0
 	for _, p := range pppoeList {
@@ -84,6 +87,13 @@ func (m *Manager) GetOverallStatus() OverallVPNStatus {
 		}
 	}
 
+	activeVXLAN := 0
+	for _, v := range vxlanList {
+		if v.Running {
+			activeVXLAN++
+		}
+	}
+
 	aeroStats := m.AeroTUN.GetSummaryStats()
 
 	pppoeSrv := m.PPPServer.GetPPPoEServer()
@@ -92,7 +102,7 @@ func (m *Manager) GetOverallStatus() OverallVPNStatus {
 	ipsecSrv := m.PPPServer.GetIPSecServer()
 	pppSessions := len(m.PPPServer.ListActiveSessions())
 
-	totalActive := activePPPoE + activeWG + activePPTP + activeL2TP + activeIPSec + activeEoIP + aeroStats.ActiveTunnels + pppSessions
+	totalActive := activePPPoE + activeWG + activePPTP + activeL2TP + activeIPSec + activeEoIP + activeVXLAN + aeroStats.ActiveTunnels + pppSessions
 
 	return OverallVPNStatus{
 		TotalPPPoE:          len(pppoeList),
@@ -108,6 +118,8 @@ func (m *Manager) GetOverallStatus() OverallVPNStatus {
 		ActiveIPSec:         activeIPSec,
 		TotalEoIP:           len(eoipList),
 		ActiveEoIP:          activeEoIP,
+		TotalVXLAN:          len(vxlanList),
+		ActiveVXLAN:         activeVXLAN,
 		TotalAeroTUN:        aeroStats.TotalTunnels,
 		ActiveAeroTUN:       aeroStats.ActiveTunnels,
 		AeroTUNSavedBytes:   aeroStats.TotalSavedBytes,
@@ -125,5 +137,8 @@ func (m *Manager) GetOverallStatus() OverallVPNStatus {
 func (m *Manager) RenameInterface(oldName, newName string) {
 	if m.PPPoE != nil {
 		m.PPPoE.RenameInterface(oldName, newName)
+	}
+	if m.VXLAN != nil {
+		m.VXLAN.RenameInterface(oldName, newName)
 	}
 }

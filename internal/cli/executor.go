@@ -252,6 +252,9 @@ func (e *Executor) handleInterface(parts []string, user *auth.PublicUser) string
 	case "eoip":
 		return e.handleInterfaceEoIP(parts[1:], user)
 
+	case "vxlan":
+		return e.handleInterfaceVXLAN(parts[1:], user)
+
 	case "vrrp":
 		return e.handleInterfaceVRRP(parts[1:], user)
 
@@ -815,6 +818,274 @@ func (e *Executor) handleInterfaceEoIP(parts []string, user *auth.PublicUser) st
 
 	default:
 		return ColorRed + "Usage: /interface eoip [print|add|remove|enable|disable]\n" + ColorReset
+	}
+}
+
+// --- VXLAN ---
+func (e *Executor) handleInterfaceVXLAN(parts []string, user *auth.PublicUser) string {
+	if e.vpnMgr == nil || e.vpnMgr.VXLAN == nil {
+		return ColorRed + "VXLAN subsystem not available.\n" + ColorReset
+	}
+
+	if len(parts) > 0 {
+		sub := strings.ToLower(parts[0])
+		if sub == "vteps" || sub == "vtep" {
+			return e.handleInterfaceVXLANVteps(parts[1:], user)
+		}
+	}
+
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
+		tunnels := e.vpnMgr.VXLAN.List()
+		tbl := NewTable("FLAGS", "NAME", "VNI", "PORT", "MTU", "MAC-ADDRESS", "STATUS")
+		for _, t := range tunnels {
+			flags := ""
+			if t.Disabled {
+				flags += "X"
+			}
+			if t.Running {
+				flags += "R"
+			}
+			st := "stopped"
+			if !t.Disabled {
+				if t.Running {
+					st = "running"
+				} else {
+					st = "down"
+				}
+			}
+			tbl.AddRow(flags, t.Name, fmt.Sprintf("%d", t.VNI), fmt.Sprintf("%d", t.Port), fmt.Sprintf("%d", t.MTU), t.MACAddress, st)
+		}
+		return tbl.String()
+	}
+
+	if user != nil && user.Role == auth.RoleRead {
+		return ColorRed + "Permission denied: viewer role cannot modify VXLAN\n" + ColorReset
+	}
+
+	sub := strings.ToLower(parts[0])
+	switch sub {
+	case "add":
+		_, params := parseArgs(parts[1:])
+		vniStr := params["vni"]
+		vni, err := strconv.Atoi(vniStr)
+		if err != nil || vni < 1 || vni > 16777215 {
+			return ColorRed + "Invalid or missing vni (1-16777215)\n" + ColorReset
+		}
+		name := params["name"]
+		if name == "" {
+			name = fmt.Sprintf("vxlan%d", vni)
+		}
+
+		port := 4789
+		if pStr := params["port"]; pStr != "" {
+			if p, err := strconv.Atoi(pStr); err == nil && p > 0 && p <= 65535 {
+				port = p
+			}
+		}
+
+		mtu := 1500
+		if mStr := params["mtu"]; mStr != "" {
+			if m, err := strconv.Atoi(mStr); err == nil && m >= 576 {
+				mtu = m
+			}
+		}
+
+		learning := true
+		if lStr := params["learning"]; lStr != "" {
+			lLower := strings.ToLower(lStr)
+			if lLower == "no" || lLower == "false" || lLower == "0" {
+				learning = false
+			}
+		}
+
+		inst := &vpn.VXLANInstance{
+			Name:            name,
+			VNI:             vni,
+			Port:            port,
+			MTU:             mtu,
+			MACAddress:      params["mac-address"],
+			IPAddress:       params["ip-address"],
+			LocalAddress:    params["local-address"],
+			RemoteAddress:   params["remote-address"],
+			Group:           params["group"],
+			ParentInterface: params["interface"],
+			Learning:        learning,
+			Comment:         params["comment"],
+			Disabled:        false,
+		}
+
+		if err := e.vpnMgr.VXLAN.Save(inst); err != nil {
+			return ColorRed + "Error adding VXLAN interface: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("VXLAN interface %s added.\n", name) + ColorReset
+
+	case "set":
+		pos, params := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /interface vxlan set <name|id> [name=...] [vni=...] [port=...] [mtu=...] [comment=...]\n" + ColorReset
+		}
+		inst, found := e.vpnMgr.VXLAN.Get(pos[0])
+		if !found {
+			return ColorRed + fmt.Sprintf("VXLAN interface %q not found\n", pos[0]) + ColorReset
+		}
+
+		if newName := params["name"]; newName != "" {
+			inst.Name = newName
+		}
+		if vniStr := params["vni"]; vniStr != "" {
+			if v, err := strconv.Atoi(vniStr); err == nil && v >= 1 && v <= 16777215 {
+				inst.VNI = v
+			}
+		}
+		if pStr := params["port"]; pStr != "" {
+			if p, err := strconv.Atoi(pStr); err == nil && p > 0 {
+				inst.Port = p
+			}
+		}
+		if mStr := params["mtu"]; mStr != "" {
+			if m, err := strconv.Atoi(mStr); err == nil && m >= 576 {
+				inst.MTU = m
+			}
+		}
+		if mac := params["mac-address"]; mac != "" {
+			inst.MACAddress = mac
+		}
+		if ip := params["ip-address"]; ip != "" {
+			inst.IPAddress = ip
+		}
+		if loc := params["local-address"]; loc != "" {
+			inst.LocalAddress = loc
+		}
+		if rem := params["remote-address"]; rem != "" {
+			inst.RemoteAddress = rem
+		}
+		if grp := params["group"]; grp != "" {
+			inst.Group = grp
+		}
+		if iface := params["interface"]; iface != "" {
+			inst.ParentInterface = iface
+		}
+		if cmt, ok := params["comment"]; ok {
+			inst.Comment = cmt
+		}
+
+		if err := e.vpnMgr.VXLAN.Save(inst); err != nil {
+			return ColorRed + "Error updating VXLAN interface: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("VXLAN interface %s updated.\n", inst.Name) + ColorReset
+
+	case "remove", "rem", "delete":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /interface vxlan remove <name|id>\n" + ColorReset
+		}
+		if err := e.vpnMgr.VXLAN.Delete(pos[0]); err != nil {
+			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("VXLAN interface %s removed.\n", pos[0]) + ColorReset
+
+	case "enable":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /interface vxlan enable <name|id>\n" + ColorReset
+		}
+		if err := e.vpnMgr.VXLAN.SetState(pos[0], false); err != nil {
+			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("VXLAN interface %s enabled.\n", pos[0]) + ColorReset
+
+	case "disable":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /interface vxlan disable <name|id>\n" + ColorReset
+		}
+		if err := e.vpnMgr.VXLAN.SetState(pos[0], true); err != nil {
+			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("VXLAN interface %s disabled.\n", pos[0]) + ColorReset
+
+	default:
+		return ColorRed + "Usage: /interface vxlan [print|add|set|remove|enable|disable|vteps]\n" + ColorReset
+	}
+}
+
+// --- VXLAN VTEPs ---
+func (e *Executor) handleInterfaceVXLANVteps(parts []string, user *auth.PublicUser) string {
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
+		_, params := parseArgs(parts)
+		vteps := e.vpnMgr.VXLAN.ListVteps(params["interface"])
+		tbl := NewTable("INTERFACE", "REMOTE-IP", "PORT", "COMMENT")
+		for _, v := range vteps {
+			pStr := fmt.Sprintf("%d", v.Port)
+			if v.Port <= 0 {
+				pStr = "default"
+			}
+			tbl.AddRow(v.Interface, v.RemoteIP, pStr, v.Comment)
+		}
+		return tbl.String()
+	}
+
+	if user != nil && user.Role == auth.RoleRead {
+		return ColorRed + "Permission denied: viewer role cannot modify VXLAN VTEPs\n" + ColorReset
+	}
+
+	sub := strings.ToLower(parts[0])
+	switch sub {
+	case "add":
+		_, params := parseArgs(parts[1:])
+		iface := params["interface"]
+		remote := params["remote-ip"]
+		if remote == "" {
+			remote = params["remote-address"]
+		}
+		if iface == "" || remote == "" {
+			return ColorRed + "Usage: /interface vxlan vteps add interface=<iface> remote-ip=<ip> [port=4789] [comment=...]\n" + ColorReset
+		}
+
+		port := 0
+		if pStr := params["port"]; pStr != "" {
+			if p, err := strconv.Atoi(pStr); err == nil && p > 0 {
+				port = p
+			}
+		}
+
+		vtep := &vpn.VXLANVtep{
+			Interface: iface,
+			RemoteIP:  remote,
+			Port:      port,
+			Comment:   params["comment"],
+		}
+		if err := e.vpnMgr.VXLAN.AddVtep(iface, vtep); err != nil {
+			return ColorRed + "Error adding VTEP: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("VTEP %s added to interface %s.\n", remote, iface) + ColorReset
+
+	case "remove", "rem", "delete":
+		pos, params := parseArgs(parts[1:])
+		iface := params["interface"]
+		remote := params["remote-ip"]
+		if remote == "" {
+			remote = params["remote-address"]
+		}
+
+		if iface != "" && remote != "" {
+			if err := e.vpnMgr.VXLAN.DeleteVtep(iface, remote); err != nil {
+				return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
+			}
+			return ColorGreen + fmt.Sprintf("VTEP %s removed from %s.\n", remote, iface) + ColorReset
+		}
+
+		if len(pos) >= 2 {
+			if err := e.vpnMgr.VXLAN.DeleteVtep(pos[0], pos[1]); err != nil {
+				return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
+			}
+			return ColorGreen + fmt.Sprintf("VTEP %s removed from %s.\n", pos[1], pos[0]) + ColorReset
+		}
+
+		return ColorRed + "Usage: /interface vxlan vteps remove interface=<iface> remote-ip=<ip> OR <iface> <remote-ip>\n" + ColorReset
+
+	default:
+		return ColorRed + "Usage: /interface vxlan vteps [print|add|remove]\n" + ColorReset
 	}
 }
 
@@ -2437,6 +2708,7 @@ func (e *Executor) showHelp() string {
 	b.WriteString("    /interface aerotun           - Encrypted tunnels (print detail=yes, add, set, enable, disable, start, stop, remove, genkey)\n")
 	b.WriteString("    /interface wireguard         - WireGuard tunnels & peers (print, add, peers)\n")
 	b.WriteString("    /interface eoip              - Ethernet over IP GRE tunnels (print, add, remove)\n")
+	b.WriteString("    /interface vxlan             - VXLAN overlay tunnels & VTEPs (print, add, set, remove, enable, disable, vteps)\n")
 	b.WriteString("    /interface vrrp              - Virtual Router Redundancy Protocol (print, add, remove)\n")
 	b.WriteString("    /interface pppoe-client      - PPPoE WAN Client sessions (print, add, connect)\n")
 	b.WriteString("  /ip\n")
