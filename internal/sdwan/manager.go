@@ -167,6 +167,13 @@ func (m *Manager) Save(g *SDWANGroup) error {
 		}
 	}
 
+	// Preserve existing members if not specified in update payload
+	if existing, ok := m.groups[g.ID]; ok {
+		if g.Members == nil && existing.Members != nil {
+			g.Members = existing.Members
+		}
+	}
+
 	// Ensure member IDs and initial statuses
 	for _, mem := range g.Members {
 		if mem.ID == "" {
@@ -188,7 +195,13 @@ func (m *Manager) Save(g *SDWANGroup) error {
 		return err
 	}
 
-	return m.engine.Sync(m.listLocked())
+	return m.syncLocked()
+}
+
+func (m *Manager) syncLocked() error {
+	err := m.engine.Sync(m.listLocked())
+	_ = m.save()
+	return err
 }
 
 // SetState enables or disables an SD-WAN group.
@@ -206,7 +219,7 @@ func (m *Manager) SetState(idOrName string, disabled bool) error {
 		return err
 	}
 
-	return m.engine.Sync(m.listLocked())
+	return m.syncLocked()
 }
 
 // Delete removes an SD-WAN group.
@@ -224,7 +237,7 @@ func (m *Manager) Delete(idOrName string) error {
 		return err
 	}
 
-	return m.engine.Sync(m.listLocked())
+	return m.syncLocked()
 }
 
 // AddMember adds an interface member to a group.
@@ -267,7 +280,7 @@ func (m *Manager) AddMember(groupIDOrName string, mem *SDWANMember) error {
 		return err
 	}
 
-	return m.engine.Sync(m.listLocked())
+	return m.syncLocked()
 }
 
 // UpdateMember modifies a member's configuration.
@@ -304,7 +317,7 @@ func (m *Manager) UpdateMember(groupIDOrName string, mem *SDWANMember) error {
 		return err
 	}
 
-	return m.engine.Sync(m.listLocked())
+	return m.syncLocked()
 }
 
 // DeleteMember removes a member from a group.
@@ -334,7 +347,7 @@ func (m *Manager) DeleteMember(groupIDOrName, memberIDOrIface string) error {
 		return err
 	}
 
-	return m.engine.Sync(m.listLocked())
+	return m.syncLocked()
 }
 
 // ResolveGroupInterfaces resolves an SD-WAN group to its member interfaces (used by Firewall).

@@ -19194,6 +19194,7 @@ async function saveSDWANGroup(event) {
   const autoNAT = document.getElementById('sdwan-group-auto-nat').checked;
   const comment = document.getElementById('sdwan-group-comment').value.trim();
 
+  const existing = (state.sdwanGroups || []).find(g => g.id === id);
   const payload = {
     id: id || undefined,
     name,
@@ -19201,7 +19202,8 @@ async function saveSDWANGroup(event) {
     hash_fields: mode === 'pcc' ? hashFields : undefined,
     probe_interval: probeInterval,
     auto_nat: autoNAT,
-    comment
+    comment,
+    members: existing ? existing.members : undefined
   };
 
   try {
