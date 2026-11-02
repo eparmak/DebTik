@@ -4129,7 +4129,7 @@ function toggleFwField(fieldKey, expand) {
 
 function setFwFieldVal(fieldKey, value, hasInvert = false) {
   if (fieldKey === 'ipsec' && typeof value === 'string') value = value.replace(':', ',');
-  if (value !== undefined && value !== null && value !== '' && value !== 'all') {
+  if (value !== undefined && value !== null && value !== '' && !(fieldKey === 'proto' && value === 'all')) {
     toggleFwField(fieldKey, true);
     let strVal = String(value);
     if (hasInvert) {
@@ -4869,7 +4869,7 @@ function toggleNATField(fieldKey, expand) {
 
 function setNATFieldVal(fieldKey, value, hasInvert = false) {
   if (fieldKey === 'ipsec' && typeof value === 'string') value = value.replace(':', ',');
-  if (value !== undefined && value !== null && value !== '' && value !== 'all') {
+  if (value !== undefined && value !== null && value !== '' && !(fieldKey === 'proto' && value === 'all')) {
     toggleNATField(fieldKey, true);
     let strVal = String(value);
     if (hasInvert) {
@@ -5517,7 +5517,7 @@ function toggleMangleField(fieldKey, expand) {
 
 function setMangleFieldVal(fieldKey, value, hasInvert = false) {
   if (fieldKey === 'ipsec' && typeof value === 'string') value = value.replace(':', ',');
-  if (value !== undefined && value !== null && value !== '' && value !== 'all') {
+  if (value !== undefined && value !== null && value !== '' && !(fieldKey === 'proto' && value === 'all')) {
     toggleMangleField(fieldKey, true);
     let strVal = String(value);
     if (hasInvert) {

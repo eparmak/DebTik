@@ -208,3 +208,15 @@ func TestNATPortProtocolMustBeExplicit(t *testing.T) {
 		}
 	}
 }
+
+func TestTTLTargetSyntax(t *testing.T) {
+	for _, tc := range []struct{ value, want string }{{"64", "--ttl-set 64"}, {"-1", "--ttl-dec 1"}, {"+1", "--ttl-inc 1"}} {
+		r := MangleRule{Chain: "output", Action: "change-ttl", NewTTL: tc.value, Passthrough: true}
+		if err := ValidateRule("mangle", r); err != nil {
+			t.Fatalf("%s: %v", tc.value, err)
+		}
+		if payload := BuildIPTablesRestore(nil, nil, []MangleRule{r}); !strings.Contains(payload, tc.want) {
+			t.Errorf("%s missing %s", tc.value, tc.want)
+		}
+	}
+}

@@ -116,3 +116,5 @@ non-inverted TCP or UDP protocol: configure separate rules for both. Existing
 saved rules keep their prior interpretation until edited. Invalid jumps to
 built-in chains are rejected. A custom chain receives packets only when reached
 through an explicit jump. Address lists, GeoIP and conntrack remain available.
+
+Version 1.3.7 preserves the literal value `all` in non-protocol fields when editing rules. Mangle TTL target examples use `64` to set, `-1` to decrement, and `+1` to increment.
