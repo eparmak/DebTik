@@ -358,7 +358,10 @@ func main() {
 		httpMu.Lock()
 		defer httpMu.Unlock()
 		old := httpServer
-		if disabled {
+		// If www is disabled for management, keep HTTP port 80 listening if Reverse Proxy is enabled,
+		// so that reverse proxy rules and Let's Encrypt ACME HTTP-01 challenges continue functioning.
+		proxyActive := (proxyMgr != nil && proxyMgr.IsEnabled())
+		if disabled && !proxyActive {
 			httpServer = nil
 			if old != nil {
 				go old.Shutdown(context.Background())

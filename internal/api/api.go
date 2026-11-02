@@ -485,20 +485,6 @@ func (s *Server) registerRoutes() {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// HTTP and HTTPS have independent management service settings.
-	if s.servicesMgr != nil {
-		service := "www"
-		if r.TLS != nil {
-			service = "www-ssl"
-		}
-		if www, ok := s.servicesMgr.GetService(service); ok && www.Disabled {
-			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = fmt.Fprintf(w, "503 Service Unavailable: %s management service is disabled\n", service)
-			return
-		}
-	}
-
 	// Enable CORS for local development/testing
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS, PUT")
@@ -511,15 +497,34 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	path := r.URL.Path
 
-	// Reverse Proxy interceptor (prior to authentication and static handlers)
+	// 1. ACME challenge responder MUST always be accessible on port 80
+	if strings.HasPrefix(path, "/.well-known/acme-challenge/") {
+		s.mux.ServeHTTP(w, r)
+		return
+	}
+
+	// 2. Reverse Proxy interceptor (prior to management checks, auth and static handlers)
 	if s.proxyMgr != nil && s.proxyMgr.IsEnabled() {
-		isACME := strings.HasPrefix(path, "/.well-known/acme-challenge/")
 		isMgmtAPI := strings.HasPrefix(path, "/api/")
 
-		if !isACME && !isMgmtAPI {
+		if !isMgmtAPI {
 			if s.proxyMgr.HandleHTTP(w, r) {
 				return
 			}
+		}
+	}
+
+	// 3. HTTP and HTTPS independent management service settings for DebTik Web UI / API
+	if s.servicesMgr != nil {
+		service := "www"
+		if r.TLS != nil {
+			service = "www-ssl"
+		}
+		if www, ok := s.servicesMgr.GetService(service); ok && www.Disabled {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = fmt.Fprintf(w, "503 Service Unavailable: %s management service is disabled\n", service)
+			return
 		}
 	}
 
