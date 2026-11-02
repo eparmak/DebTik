@@ -936,6 +936,9 @@ func (s *Server) handleRenameInterface(w http.ResponseWriter, r *http.Request) {
 	if s.vpnMgr != nil {
 		s.vpnMgr.RenameInterface(name, targetName)
 	}
+	if s.sdwanMgr != nil {
+		s.sdwanMgr.RenameInterface(name, targetName)
+	}
 	if s.persistMgr != nil {
 		if _, err := s.persistMgr.SaveDebianConfig(); err != nil {
 			writeError(w, 500, "Live change applied but persistence failed: "+err.Error())

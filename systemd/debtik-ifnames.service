@@ -1,0 +1,14 @@
+[Unit]
+Description=DebTik Network Interface Name Reconciler
+DefaultDependencies=no
+Before=networking.service network-pre.target
+Wants=network-pre.target
+After=systemd-udev-settle.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/debtik-ifnames
+RemainAfterExit=yes
+
+[Install]
+WantedBy=network-pre.target basic.target multi-user.target

@@ -45,6 +45,9 @@ install -d -m 0755 /usr/local/libexec
 install -m 0750 scripts/debtik-update /usr/local/libexec/debtik-update
 install -m 0750 scripts/release-version.py /usr/local/libexec/debtik-release-version
 install -m 0750 scripts/install-dependencies.sh /usr/local/libexec/debtik-install-dependencies
+install -m 0755 scripts/debtik-ifnames /usr/local/libexec/debtik-ifnames
+mkdir -p /etc/network/if-pre-up.d
+ln -sf /usr/local/libexec/debtik-ifnames /etc/network/if-pre-up.d/debtik-ifnames
 install -d -m 0755 /etc/network/interfaces.d
 for name in debtik debtik-cli; do
   if [[ -f /usr/local/bin/$name ]]; then cp -p "/usr/local/bin/$name" "/usr/local/bin/$name.previous"; fi
@@ -55,6 +58,9 @@ done
 ln -sf /usr/local/bin/debtik /usr/local/bin/proxmox-router
 if [[ -f /etc/network/interfaces ]] && ! grep -Eq '^source[[:space:]]+/etc/network/interfaces\.d/\*' /etc/network/interfaces; then printf '\nsource /etc/network/interfaces.d/*\n' >> /etc/network/interfaces; fi
 install -m 0644 systemd/debtik.service /etc/systemd/system/debtik.service
+if [[ -f systemd/debtik-ifnames.service ]]; then
+  install -m 0644 systemd/debtik-ifnames.service /etc/systemd/system/debtik-ifnames.service
+fi
 if [[ -f /etc/systemd/system/proxmox-router.service.d/mstpd.conf && ! -f /etc/systemd/system/debtik.service.d/mstpd.conf ]]; then
   install -d -m 0755 /etc/systemd/system/debtik.service.d
   cp /etc/systemd/system/proxmox-router.service.d/mstpd.conf /etc/systemd/system/debtik.service.d/mstpd.conf
@@ -64,6 +70,7 @@ if systemctl is-active --quiet proxmox-router.service; then
   systemctl disable proxmox-router.service || true
 fi
 systemctl daemon-reload
+systemctl enable debtik-ifnames.service || true
 systemctl enable debtik.service
 systemctl restart debtik.service
 systemctl is-active --quiet debtik.service

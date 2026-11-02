@@ -243,6 +243,35 @@ func (mm *MetadataManager) Set(name string, role, desc string) error {
 	return mm.saveLocked()
 }
 
+// SetMAC associates a physical MAC address with an interface name.
+func (mm *MetadataManager) SetMAC(name, mac string) error {
+	mm.mu.Lock()
+	defer mm.mu.Unlock()
+
+	mac = strings.ToLower(strings.TrimSpace(mac))
+	meta := mm.store.Interfaces[name]
+	if meta.MAC == mac {
+		return nil
+	}
+	meta.MAC = mac
+	mm.store.Interfaces[name] = meta
+	return mm.saveLocked()
+}
+
+// GetAllMACs returns a map of target interface name to its recorded MAC address.
+func (mm *MetadataManager) GetAllMACs() map[string]string {
+	mm.mu.RLock()
+	defer mm.mu.RUnlock()
+
+	res := make(map[string]string)
+	for name, meta := range mm.store.Interfaces {
+		if meta.MAC != "" {
+			res[name] = strings.ToLower(meta.MAC)
+		}
+	}
+	return res
+}
+
 func (mm *MetadataManager) AddIP(name, cidr string) error {
 	mm.mu.Lock()
 	defer mm.mu.Unlock()

@@ -21,9 +21,13 @@ install: build
 	cp $(BUILD_DIR)/$(BINARY_NAME) /usr/local/bin/$(BINARY_NAME)
 	cp $(BUILD_DIR)/debtik-cli /usr/local/bin/debtik-cli
 	chmod +x /usr/local/bin/$(BINARY_NAME) /usr/local/bin/debtik-cli
-	@mkdir -p /etc/debtik /etc/network/interfaces.d
+	@mkdir -p /etc/debtik /etc/network/interfaces.d /usr/local/libexec /etc/network/if-pre-up.d
+	install -m 0755 scripts/debtik-ifnames /usr/local/libexec/debtik-ifnames
+	ln -sf /usr/local/libexec/debtik-ifnames /etc/network/if-pre-up.d/debtik-ifnames
 	cp systemd/debtik.service /etc/systemd/system/debtik.service
+	cp systemd/debtik-ifnames.service /etc/systemd/system/debtik-ifnames.service
 	systemctl daemon-reload
+	systemctl enable debtik-ifnames.service || true
 	systemctl enable --now debtik
 	@echo "Installed and started service debtik successfully!"
 

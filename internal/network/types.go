@@ -117,12 +117,13 @@ type RoleTagWithUsage struct {
 	Interfaces    []string `json:"interfaces"`
 }
 
-// InterfaceMetadata stores custom persistent labels and IP assignments per interface.
+// InterfaceMetadata stores custom persistent labels, MAC mappings, and IP assignments per interface.
 type InterfaceMetadata struct {
 	Role        string   `json:"role"`
 	Description string   `json:"description"`
 	IPAddresses []string `json:"ip_addresses,omitempty"`
 	AutoUp      bool     `json:"auto_up,omitempty"`
+	MAC         string   `json:"mac,omitempty"`
 }
 
 // MetadataStore is written to disk to preserve user labels across restarts.

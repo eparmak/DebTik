@@ -94,7 +94,7 @@ CGO_ENABLED=0 "$go_cmd" build -trimpath -ldflags "-X debtik/internal/api.BuildCo
 CGO_ENABLED=0 "$go_cmd" build -trimpath -o "$work/debtik-cli" ./cmd/debtik-cli
 install -d -m 0700 "$base/previous"
 for name in debtik debtik-cli; do cp -p "/usr/local/bin/$name" "$base/previous/$name"; done
-for name in debtik-update debtik-release-version debtik-install-dependencies; do
+for name in debtik-update debtik-release-version debtik-install-dependencies debtik-ifnames; do
   if [[ -f "/usr/local/libexec/$name" ]]; then cp -p "/usr/local/libexec/$name" "$base/previous/$name"; fi
 done
 cp -p "$base/installed_version" "$base/previous_version"
@@ -121,9 +121,13 @@ ln -sf /usr/local/bin/debtik /usr/local/bin/proxmox-router
 install -m 0750 scripts/debtik-update /usr/local/libexec/debtik-update.next
 install -m 0750 scripts/release-version.py /usr/local/libexec/debtik-release-version.next
 install -m 0750 scripts/install-dependencies.sh /usr/local/libexec/debtik-install-dependencies.next
+install -m 0755 scripts/debtik-ifnames /usr/local/libexec/debtik-ifnames.next
 mv -f /usr/local/libexec/debtik-update.next /usr/local/libexec/debtik-update
 mv -f /usr/local/libexec/debtik-release-version.next /usr/local/libexec/debtik-release-version
 mv -f /usr/local/libexec/debtik-install-dependencies.next /usr/local/libexec/debtik-install-dependencies
+mv -f /usr/local/libexec/debtik-ifnames.next /usr/local/libexec/debtik-ifnames
+mkdir -p /etc/network/if-pre-up.d
+ln -sf /usr/local/libexec/debtik-ifnames /etc/network/if-pre-up.d/debtik-ifnames
 # Migrate legacy /etc/proxmox-router config directory to /etc/debtik
 if [[ -d /etc/proxmox-router && ! -L /etc/proxmox-router ]]; then
   install -d -m 0700 /etc/debtik
@@ -137,11 +141,15 @@ if [[ ! -e /etc/proxmox-router ]]; then
 fi
 if [[ -f systemd/debtik.service ]]; then
   install -m 0644 systemd/debtik.service /etc/systemd/system/debtik.service
+  if [[ -f systemd/debtik-ifnames.service ]]; then
+    install -m 0644 systemd/debtik-ifnames.service /etc/systemd/system/debtik-ifnames.service
+  fi
   if [[ -f /etc/systemd/system/proxmox-router.service.d/mstpd.conf && ! -f /etc/systemd/system/debtik.service.d/mstpd.conf ]]; then
     install -d -m 0755 /etc/systemd/system/debtik.service.d
     cp /etc/systemd/system/proxmox-router.service.d/mstpd.conf /etc/systemd/system/debtik.service.d/mstpd.conf
   fi
   systemctl daemon-reload
+  systemctl enable debtik-ifnames.service || true
   systemctl enable debtik.service
 fi
 systemctl start debtik.service

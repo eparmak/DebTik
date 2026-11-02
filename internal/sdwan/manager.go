@@ -442,3 +442,23 @@ func (m *Manager) findLocked(idOrName string) *SDWANGroup {
 	}
 	return nil
 }
+
+// RenameInterface updates SD-WAN member references when an interface is renamed.
+func (m *Manager) RenameInterface(oldName, newName string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	modified := false
+	for _, g := range m.groups {
+		for _, mem := range g.Members {
+			if mem.Interface == oldName {
+				mem.Interface = newName
+				modified = true
+			}
+		}
+	}
+	if modified {
+		_ = m.save()
+		_ = m.engine.Sync(m.listLocked())
+	}
+}
