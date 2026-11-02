@@ -19353,8 +19353,19 @@ async function saveSDWANMember(event) {
   event.preventDefault();
 
   const id = document.getElementById('sdwan-member-id').value;
-  const groupId = document.getElementById('sdwan-member-group-id').value;
-  const iface = document.getElementById('sdwan-member-interface').value;
+  let groupId = document.getElementById('sdwan-member-group-id').value;
+  let iface = document.getElementById('sdwan-member-interface').value;
+
+  // In edit mode with disabled selects, fallback to existing member data if needed
+  if (id) {
+    const existingGroup = (state.sdwanGroups || []).find(g => (g.members || []).some(m => m.id === id));
+    if (existingGroup) {
+      if (!groupId) groupId = existingGroup.id;
+      const mem = (existingGroup.members || []).find(m => m.id === id);
+      if (mem && !iface) iface = mem.interface;
+    }
+  }
+
   const gateway = document.getElementById('sdwan-member-gateway').value.trim();
   const weight = parseInt(document.getElementById('sdwan-member-weight').value, 10) || 50;
   const priority = parseInt(document.getElementById('sdwan-member-priority').value, 10) || 1;
@@ -19376,8 +19387,9 @@ async function saveSDWANMember(event) {
   };
 
   try {
+    const method = id ? 'PUT' : 'POST';
     const res = await fetch(`${API_BASE}/sdwan/groups/${groupId}/members`, {
-      method: 'POST',
+      method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
@@ -19408,7 +19420,7 @@ async function toggleSDWANMemberState(groupId, memberId, currentState) {
 
   try {
     const res = await fetch(`${API_BASE}/sdwan/groups/${groupId}/members`, {
-      method: 'POST',
+      method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });

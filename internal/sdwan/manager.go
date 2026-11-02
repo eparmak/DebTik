@@ -295,7 +295,7 @@ func (m *Manager) UpdateMember(groupIDOrName string, mem *SDWANMember) error {
 
 	idx := -1
 	for i, existing := range g.Members {
-		if existing.ID == mem.ID || existing.Interface == mem.Interface {
+		if (mem.ID != "" && existing.ID == mem.ID) || (mem.Interface != "" && existing.Interface == mem.Interface) {
 			idx = i
 			break
 		}
@@ -305,8 +305,34 @@ func (m *Manager) UpdateMember(groupIDOrName string, mem *SDWANMember) error {
 		return fmt.Errorf("member %s not found in group %s", mem.Interface, g.Name)
 	}
 
+	// Preserve existing ID & Interface if not specified
+	if mem.ID == "" {
+		mem.ID = g.Members[idx].ID
+	}
+	if mem.Interface == "" {
+		mem.Interface = g.Members[idx].Interface
+	}
+	if mem.Weight <= 0 {
+		mem.Weight = g.Members[idx].Weight
+	}
+	if mem.Priority <= 0 {
+		mem.Priority = g.Members[idx].Priority
+	}
+	if mem.TargetProbe == "" {
+		mem.TargetProbe = g.Members[idx].TargetProbe
+	}
+	if mem.MaxLatency <= 0 {
+		mem.MaxLatency = g.Members[idx].MaxLatency
+	}
+	if mem.MaxLoss <= 0 {
+		mem.MaxLoss = g.Members[idx].MaxLoss
+	}
+
 	// Preserve live telemetry
 	mem.Status = g.Members[idx].Status
+	if mem.Status == "" {
+		mem.Status = StatusHealthy
+	}
 	mem.LiveLatency = g.Members[idx].LiveLatency
 	mem.PacketLoss = g.Members[idx].PacketLoss
 	mem.Jitter = g.Members[idx].Jitter
