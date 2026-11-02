@@ -292,7 +292,7 @@ func validateRule(kind string, rule any) error {
 			}
 		}
 		if action == "set-priority" {
-			if chain != "postrouting" {
+			if !strings.EqualFold(chain, "postrouting") {
 				return fmt.Errorf("set-priority requires the postrouting chain")
 			}
 			if err := intRange(text(v, "new_priority"), 0, 65535); err != nil {
@@ -360,16 +360,79 @@ func ValidateRule(kind string, rule any) error {
 	if kind != "filter" && kind != "nat" && kind != "mangle" {
 		return fmt.Errorf("unknown firewall rule kind")
 	}
+	rule = normalizeNativeRule(kind, rule)
 	if err := validateRule(kind, rule); err != nil {
 		return err
 	}
+	if err := validateNewPortProtocol(rule); err != nil {
+		return err
+	}
 	return validateChainPlacement(kind, rule)
+}
+
+func validateNewPortProtocol(rule any) error {
+	v := values(rule)
+	if text(v, "src_port") == "" && text(v, "dst_port") == "" && text(v, "any_port") == "" && text(v, "to_ports") == "" {
+		return nil
+	}
+	inv, protocol := plain(strings.ToLower(text(v, "protocol")))
+	if inv != "" || (protocol != "tcp" && protocol != "udp") {
+		return fmt.Errorf("port matches require explicit TCP or UDP without protocol inversion; use separate rules for TCP and UDP")
+	}
+	return nil
+}
+
+// Accept native target names at the API boundary while preserving the storage
+// format used by existing installations and older clients.
+func normalizeNativeRule(kind string, rule any) any {
+	if r, ok := rule.(FilterRule); ok && kind == "filter" {
+		r.Action = strings.ToLower(r.Action)
+		return r
+	}
+	if r, ok := rule.(MangleRule); ok && kind == "mangle" {
+		r.Action = strings.ToLower(r.Action)
+		switch r.Action {
+		case "mark":
+			r.Action = "mark-packet"
+		case "connmark":
+			r.Action = "mark-connection"
+		case "tcpmss":
+			r.Action = "change-mss"
+		case "dscp":
+			r.Action = "change-dscp"
+		case "ttl", "hl":
+			r.Action = "change-ttl"
+		case "classify":
+			r.Action = "set-priority"
+		}
+		return r
+	}
+	if kind == "nat" {
+		if r, ok := rule.(NATRule); ok {
+			switch strings.ToLower(r.Action) {
+			case "dnat":
+				r.Action = "dst-nat"
+			case "snat":
+				r.Action = "src-nat"
+			default:
+				r.Action = strings.ToLower(r.Action)
+			}
+			return r
+		}
+	}
+	return rule
 }
 
 // Validate new and edited rules without changing the interpretation of saved rules.
 func validateChainPlacement(kind string, rule any) error {
 	v := values(rule)
 	chain := strings.ToLower(strings.TrimSpace(text(v, "chain")))
+	if text(v, "action") == "jump" {
+		target := strings.ToLower(strings.TrimSpace(text(v, "jump_target")))
+		if target == chain || target == "input" || target == "output" || target == "forward" || target == "prerouting" || target == "postrouting" || target == "srcnat" || target == "dstnat" {
+			return fmt.Errorf("jump requires a different user-defined chain")
+		}
+	}
 	if kind != "nat" && (chain == "srcnat" || chain == "dstnat") {
 		return fmt.Errorf("chain %s is available in the nat table only", chain)
 	}

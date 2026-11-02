@@ -3705,9 +3705,21 @@ async function saveInterfaceMetadata() {
   }
 }
 
-// ======================== MIKROTIK FIREWALL (/ip firewall) ========================
+// ======================== IPTABLES FIREWALL ========================
 state.fwSubTab = 'filter';
 state.routesSubTab = 'routes';
+
+function nativeNATChain(chain) {
+  const value = (chain || '').toLowerCase();
+  if (value === 'dstnat') return 'prerouting';
+  if (value === 'srcnat') return 'postrouting';
+  return ['prerouting', 'input', 'output', 'postrouting'].includes(value) ? value : (chain || '');
+}
+
+function nativeFirewallTarget(action) {
+  const name = (action || '').toLowerCase();
+  return ({'src-nat':'SNAT', 'dst-nat':'DNAT', 'add-src-to-address-list':'SET (add source)', 'add-dst-to-address-list':'SET (add destination)', 'mark-connection':'CONNMARK', 'mark-packet':'MARK', 'mark-routing':'MARK (routing)', 'change-dscp':'DSCP', 'change-mss':'TCPMSS', 'change-ttl':'TTL / HL', 'set-priority':'CLASSIFY', 'passthrough':'COUNT / continue', 'jump':'JUMP'})[name] || name.toUpperCase();
+}
 
 function renderRuleFlag(disabled, hasComment) {
   let flags = '';
@@ -3725,7 +3737,7 @@ function renderActionBadge(action) {
   else if (act.startsWith('mark-')) color = 'bg-purple-500/20 text-purple-300 border border-purple-500/30';
   else if (act === 'log') color = 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30';
 
-  return `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-semibold ${color}">${action}</span>`;
+  return `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-semibold ${color}">${escapeHtml(nativeFirewallTarget(action))}</span>`;
 }
 
 function switchFWSubTab(tab) {
@@ -3884,7 +3896,7 @@ function renderFilterRules() {
   if (!tbody) return;
   tbody.innerHTML = '';
 
-  const rules = (state.filterRules || []).filter(r => !chainFilter || r.chain === chainFilter);
+  const rules = (state.filterRules || []).filter(r => !chainFilter || (r.chain || '').toLowerCase() === chainFilter);
   document.getElementById('filter-count-badge').innerText = `${rules.length} Rules`;
 
   if (rules.length === 0) {
@@ -3914,7 +3926,7 @@ function renderFilterRules() {
     tr.innerHTML = `
       <td class="py-2.5 px-3 text-center text-slate-500 font-bold">${r.order || idx + 1}</td>
       <td class="py-2.5 px-3 text-center">${renderRuleFlag(r.disabled, !!r.comment)}</td>
-      <td class="py-2.5 px-3 font-bold text-white">${r.chain}</td>
+      <td class="py-2.5 px-3 font-bold text-white">${(r.chain || '').toUpperCase()}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.src_address, r.src_address_list, r.src_geoip)}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.dst_address, r.dst_address_list, r.dst_geoip)}</td>
       <td class="py-2.5 px-3 text-cyan-400 uppercase">${r.protocol || 'all'} <span class="text-[9px] text-slate-500">IPv${r.ip_version || 4}</span></td>
@@ -4442,6 +4454,10 @@ async function applyFilterRule(closeAfter = false) {
   const sport = getFwFieldVal('sport', true);
   const dport = getFwFieldVal('dport', true);
   const anyport = getFwFieldVal('anyport', true);
+  if ((sport || dport || anyport) && !['tcp', 'udp'].includes(proto)) {
+    switchFwRuleTab('general'); toggleFwField('proto', true);
+    showToast('Select protocol', 'Port matches require TCP or UDP without protocol inversion.', 'error'); document.getElementById('fw-val-proto').focus(); return;
+  }
   const iniface = getFwFieldVal('iniface', true);
   const outiface = getFwFieldVal('outiface', true);
   const inifacelist = getFwFieldVal('inifacelist', true);
@@ -4690,7 +4706,8 @@ async function moveFilterRule(id, dir) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ direction: dir })
     });
-    if (res.ok) loadFirewall(false);
+    if (!res.ok) throw new Error(await responseError(res));
+    await loadFirewall(false);
   } catch (err) {
     showToast('Error', err.message, 'error');
   }
@@ -4704,7 +4721,8 @@ async function toggleFilterRuleState(id, disabled) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ disabled })
     });
-    if (res.ok) loadFirewall(false);
+    if (!res.ok) throw new Error(await responseError(res));
+    await loadFirewall(false);
   } catch (err) {
     showToast('Error', err.message, 'error');
   }
@@ -4715,7 +4733,8 @@ async function deleteFilterRule(id) {
   if (!confirm('Are you sure you want to delete this filter rule?')) return;
   try {
     const res = await fetch(`${API_BASE}/firewall/filter/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    if (res.ok) {
+    if (!res.ok) throw new Error(await responseError(res));
+    {
       showToast('Deleted', 'Filter rule removed', 'success');
       loadFirewall(false);
     }
@@ -4732,7 +4751,7 @@ function renderNATRules() {
   if (!tbody) return;
   tbody.innerHTML = '';
 
-  const rules = (state.natRules || []).filter(r => !chainFilter || r.chain === chainFilter);
+  const rules = (state.natRules || []).filter(r => !chainFilter || nativeNATChain(r.chain) === chainFilter);
   document.getElementById('nat-count-badge').innerText = `${rules.length} Rules`;
 
   if (rules.length === 0) {
@@ -4761,12 +4780,12 @@ function renderNATRules() {
       const parts = [r.to_addresses, r.to_ports].filter(Boolean);
       toTarget = parts.length ? `<span class="text-amber-300 font-mono font-bold">${parts.join(':')}</span>` : '-';
     }
-    const ifaces = [r.out_interface ? 'out:' + r.out_interface : '', r.in_interface ? 'in:' + r.in_interface : ''].filter(Boolean).join(' ');
+    const ifaces = [r.out_interface ? 'out:' + r.out_interface : r.out_interface_list ? 'out-list:' + r.out_interface_list : '', r.in_interface ? 'in:' + r.in_interface : r.in_interface_list ? 'in-list:' + r.in_interface_list : ''].filter(Boolean).join(' ');
 
     tr.innerHTML = `
       <td class="py-2.5 px-3 text-center text-slate-500 font-bold">${r.order || idx + 1}</td>
       <td class="py-2.5 px-3 text-center">${renderRuleFlag(r.disabled, !!r.comment)}</td>
-      <td class="py-2.5 px-3 font-bold text-amber-400">${r.chain}</td>
+      <td class="py-2.5 px-3 font-bold text-amber-400">${escapeHtml(nativeNATChain(raw.chain).toUpperCase())}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.src_address, r.src_address_list, r.src_geoip)}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.dst_address, r.dst_address_list, r.dst_geoip)}</td>
       <td class="py-2.5 px-3 text-cyan-400 uppercase">${r.protocol || 'all'}${r.dst_port ? ':' + r.dst_port : ''} <span class="text-[9px] text-slate-500">IPv${r.ip_version || 4}</span></td>
@@ -4895,15 +4914,6 @@ function toggleMaximizeNATModal() {
 }
 
 function handleNATChainChange() {
-  const ch = document.getElementById('nat-modal-chain')?.value || 'srcnat';
-  const actSel = document.getElementById('nat-modal-action');
-  if (actSel) {
-    if (ch === 'srcnat' && (actSel.value === 'dst-nat' || actSel.value === 'redirect')) {
-      actSel.value = 'masquerade';
-    } else if (ch === 'dstnat' && (actSel.value === 'masquerade' || actSel.value === 'src-nat')) {
-      actSel.value = 'dst-nat';
-    }
-  }
   toggleNATActionFields();
 }
 
@@ -4939,9 +4949,6 @@ function toggleNATActionFields() {
 }
 
 function handleNATActionChange() {
-  const action = document.getElementById('nat-modal-action')?.value;
-  const chain = document.getElementById('nat-modal-chain');
-  if (action === 'dst-nat' && chain && ['srcnat', 'postrouting', 'input'].includes(chain.value.toLowerCase())) chain.value = 'dstnat';
   toggleNATActionFields();
 }
 
@@ -4960,7 +4967,7 @@ function openAddNATModal() {
   document.getElementById('nat-modal-family').value = '4';
   document.getElementById('nat-modal-enabled').checked = true;
   document.getElementById('nat-modal-comment').value = '';
-  document.getElementById('nat-modal-chain').value = 'srcnat';
+  document.getElementById('nat-modal-chain').value = 'postrouting';
   document.getElementById('nat-modal-action').value = 'masquerade';
   document.getElementById('nat-modal-toaddr').value = '';
   document.getElementById('nat-modal-toport').value = '';
@@ -5005,7 +5012,7 @@ function openEditNATModal(id) {
   document.getElementById('nat-modal-family').value = String(r.ip_version || 4);
   document.getElementById('nat-modal-enabled').checked = !r.disabled;
   document.getElementById('nat-modal-comment').value = r.comment || '';
-  document.getElementById('nat-modal-chain').value = r.chain || 'srcnat';
+  document.getElementById('nat-modal-chain').value = nativeNATChain(r.chain || 'postrouting');
   setFirewallActionSelection('nat', r.action || 'accept');
   document.getElementById('nat-modal-toaddr').value = r.to_addresses || '';
   document.getElementById('nat-modal-toport').value = r.to_ports || '';
@@ -5347,7 +5354,8 @@ async function moveNATRule(id, dir) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ direction: dir })
     });
-    if (res.ok) loadFirewall(false);
+    if (!res.ok) throw new Error(await responseError(res));
+    await loadFirewall(false);
   } catch (err) {
     showToast('Error', err.message, 'error');
   }
@@ -5361,7 +5369,8 @@ async function toggleNATRuleState(id, disabled) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ disabled })
     });
-    if (res.ok) loadFirewall(false);
+    if (!res.ok) throw new Error(await responseError(res));
+    await loadFirewall(false);
   } catch (err) {
     showToast('Error', err.message, 'error');
   }
@@ -5372,7 +5381,8 @@ async function deleteNATRule(id) {
   if (!confirm('Are you sure you want to delete this NAT rule?')) return;
   try {
     const res = await fetch(`${API_BASE}/firewall/nat/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    if (res.ok) {
+    if (!res.ok) throw new Error(await responseError(res));
+    {
       showToast('Deleted', 'NAT rule removed', 'success');
       loadFirewall(false);
     }
@@ -5389,7 +5399,7 @@ function renderMangleRules() {
   if (!tbody) return;
   tbody.innerHTML = '';
 
-  const rules = (state.mangleRules || []).filter(r => !chainFilter || r.chain === chainFilter);
+  const rules = (state.mangleRules || []).filter(r => !chainFilter || (r.chain || '').toLowerCase() === chainFilter);
   document.getElementById('mangle-count-badge').innerText = `${rules.length} Rules`;
 
   if (rules.length === 0) {
@@ -5419,7 +5429,7 @@ function renderMangleRules() {
     tr.innerHTML = `
       <td class="py-2.5 px-3 text-center text-slate-500 font-bold">${r.order || idx + 1}</td>
       <td class="py-2.5 px-3 text-center">${renderRuleFlag(r.disabled, !!r.comment)}</td>
-      <td class="py-2.5 px-3 font-bold text-purple-400">${r.chain}</td>
+      <td class="py-2.5 px-3 font-bold text-purple-400">${(r.chain || '').toUpperCase()}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.src_address, r.src_address_list, r.src_geoip)}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.dst_address, r.dst_address_list, r.dst_geoip)}</td>
       <td class="py-2.5 px-3">${renderActionBadge(r.action)}</td>
@@ -5869,6 +5879,10 @@ async function applyMangleRule(closeAfter = false) {
   const sport = getMangleFieldVal('sport', true);
   const dport = getMangleFieldVal('dport', true);
   const anyport = getMangleFieldVal('anyport', true);
+  if ((sport || dport || anyport) && !['tcp', 'udp'].includes(proto)) {
+    switchMangleRuleTab('general'); toggleMangleField('proto', true);
+    showToast('Select protocol', 'Port matches require TCP or UDP without protocol inversion.', 'error'); document.getElementById('mangle-val-proto').focus(); return;
+  }
   const iniface = getMangleFieldVal('iniface', true);
   const outiface = getMangleFieldVal('outiface', true);
   const inifacelist = getMangleFieldVal('inifacelist', true);
@@ -6073,7 +6087,8 @@ async function moveMangleRule(id, dir) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ direction: dir })
     });
-    if (res.ok) loadFirewall(false);
+    if (!res.ok) throw new Error(await responseError(res));
+    await loadFirewall(false);
   } catch (err) {
     showToast('Error', err.message, 'error');
   }
@@ -6087,7 +6102,8 @@ async function toggleMangleRuleState(id, disabled) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ disabled })
     });
-    if (res.ok) loadFirewall(false);
+    if (!res.ok) throw new Error(await responseError(res));
+    await loadFirewall(false);
   } catch (err) {
     showToast('Error', err.message, 'error');
   }
@@ -6098,7 +6114,8 @@ async function deleteMangleRule(id) {
   if (!confirm('Are you sure you want to delete this mangle rule?')) return;
   try {
     const res = await fetch(`${API_BASE}/firewall/mangle/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    if (res.ok) {
+    if (!res.ok) throw new Error(await responseError(res));
+    {
       showToast('Deleted', 'Mangle rule removed', 'success');
       loadFirewall(false);
     }

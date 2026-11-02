@@ -65,6 +65,36 @@ func TestOwnedFirewallInNamespace(t *testing.T) {
 	}
 }
 
+func TestMoveNATRulesWithinChainInNamespace(t *testing.T) {
+	if os.Getenv("DEBTIK_FIREWALL_PERSIST_TEST") != "1" {
+		t.Skip("isolated mount and network namespaces required")
+	}
+	dir := t.TempDir()
+	if out, err := exec.Command("mount", "--bind", dir, "/etc/proxmox-router/firewall").CombinedOutput(); err != nil {
+		t.Fatalf("bind: %s: %v", out, err)
+	}
+	m := &FirewallManager{natRules: []NATRule{
+		{ID: "nat-first", Chain: "srcnat", Action: "accept"},
+		{ID: "nat-other", Chain: "output", Action: "accept"},
+		{ID: "nat-last", Chain: "postrouting", Action: "accept"},
+	}}
+	m.remember()
+	if err := m.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.MoveNATRule("nat-first", "down"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("iptables", "-t", "nat", "-S", "DT_nat_POSTROUTING").CombinedOutput()
+	if err != nil {
+		t.Fatalf("iptables: %s: %v", out, err)
+	}
+	last, first := strings.Index(string(out), "id:nat-last"), strings.Index(string(out), "id:nat-first")
+	if last < 0 || first < 0 || last >= first {
+		t.Fatalf("wrong chain order: %s", out)
+	}
+}
+
 // Run only under both an isolated mount namespace and network namespace.
 func TestFirewallFailedSaveRollsBack(t *testing.T) {
 	if os.Getenv("DEBTIK_FIREWALL_PERSIST_TEST") != "1" {

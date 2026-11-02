@@ -42,3 +42,48 @@ func TestNATChainHooks(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeTargetsAndPortValidation(t *testing.T) {
+	for _, action := range []string{"DNAT", "dnat", "dst-nat"} {
+		r := NATRule{Chain: "prerouting", Action: action, Protocol: "udp", DstPort: "53", ToAddresses: "192.0.2.53"}
+		if err := ValidateRule("nat", r); err != nil {
+			t.Fatalf("%s: %v", action, err)
+		}
+		normal := normalizeNativeRule("nat", r).(NATRule)
+		if !strings.Contains(BuildIPTablesRestore(nil, []NATRule{normal}, nil), "-j DNAT --to-destination 192.0.2.53") {
+			t.Fatalf("%s did not produce DNAT", action)
+		}
+	}
+	for target, want := range map[string]string{"MARK": "mark-packet", "CONNMARK": "mark-connection", "TCPMSS": "change-mss", "DSCP": "change-dscp", "TTL": "change-ttl", "HL": "change-ttl", "CLASSIFY": "set-priority"} {
+		got := normalizeNativeRule("mangle", MangleRule{Action: target}).(MangleRule).Action
+		if got != want {
+			t.Errorf("target %s normalized to %s, want %s", target, got, want)
+		}
+	}
+	for _, rule := range []any{FilterRule{Protocol: "all", DstPort: "53"}, MangleRule{Protocol: "icmp", SrcPort: "53"}, NATRule{Protocol: "!udp", DstPort: "53"}} {
+		if validateNewPortProtocol(rule) == nil {
+			t.Fatalf("accepted unsafe port combination: %#v", rule)
+		}
+	}
+	if validateNewPortProtocol(FilterRule{Protocol: "udp", DstPort: "53"}) != nil {
+		t.Fatal("valid UDP port was rejected")
+	}
+}
+
+func TestNeighboringChainRule(t *testing.T) {
+	chains := []string{"srcnat", "input", "postrouting", "dstnat", "prerouting"}
+	for _, tt := range []struct {
+		index int
+		dir   string
+		nat   bool
+		want  int
+	}{{0, "down", true, 2}, {2, "up", true, 0}, {3, "down", true, 4}, {1, "up", true, -1}, {0, "down", false, -1}} {
+		got, err := neighboringChainRule(chains, tt.index, tt.dir, tt.nat)
+		if err != nil || got != tt.want {
+			t.Errorf("%+v: got %d %v", tt, got, err)
+		}
+	}
+	if _, err := neighboringChainRule(chains, 0, "sideways", true); err == nil {
+		t.Fatal("invalid direction accepted")
+	}
+}

@@ -74,7 +74,7 @@ func (m *FirewallManager) initDefaultRules() error {
 		m.natRules = append(m.natRules, NATRule{
 			ID:               fmt.Sprintf("nat-%d", time.Now().UnixNano()),
 			Order:            1,
-			Chain:            "srcnat",
+			Chain:            "postrouting",
 			Action:           "masquerade",
 			OutInterfaceList: "WAN",
 			Comment:          "defconf: masquerade outgoing traffic to WAN",
@@ -349,6 +349,10 @@ func (m *FirewallManager) ListFilterRules() []FilterRule {
 func (m *FirewallManager) SaveFilterRule(r FilterRule) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	r = normalizeNativeRule("filter", r).(FilterRule)
+	if err := validateNewPortProtocol(r); err != nil {
+		return err
+	}
 	if err := validateChainPlacement("filter", r); err != nil {
 		return err
 	}
@@ -407,10 +411,16 @@ func (m *FirewallManager) MoveFilterRule(id string, dir string) error {
 		return fmt.Errorf("rule not found")
 	}
 
-	if dir == "up" && idx > 0 {
-		m.filterRules[idx], m.filterRules[idx-1] = m.filterRules[idx-1], m.filterRules[idx]
-	} else if dir == "down" && idx < len(m.filterRules)-1 {
-		m.filterRules[idx], m.filterRules[idx+1] = m.filterRules[idx+1], m.filterRules[idx]
+	chains := make([]string, len(m.filterRules))
+	for i, rule := range m.filterRules {
+		chains[i] = rule.Chain
+	}
+	other, err := neighboringChainRule(chains, idx, dir, false)
+	if err != nil {
+		return err
+	}
+	if other >= 0 {
+		m.filterRules[idx], m.filterRules[other] = m.filterRules[other], m.filterRules[idx]
 	}
 
 	for i := range m.filterRules {
@@ -455,6 +465,10 @@ func (m *FirewallManager) ListNATRules() []NATRule {
 func (m *FirewallManager) SaveNATRule(r NATRule) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	r = normalizeNativeRule("nat", r).(NATRule)
+	if err := validateNewPortProtocol(r); err != nil {
+		return err
+	}
 	if err := validateChainPlacement("nat", r); err != nil {
 		return err
 	}
@@ -513,10 +527,16 @@ func (m *FirewallManager) MoveNATRule(id string, dir string) error {
 		return fmt.Errorf("rule not found")
 	}
 
-	if dir == "up" && idx > 0 {
-		m.natRules[idx], m.natRules[idx-1] = m.natRules[idx-1], m.natRules[idx]
-	} else if dir == "down" && idx < len(m.natRules)-1 {
-		m.natRules[idx], m.natRules[idx+1] = m.natRules[idx+1], m.natRules[idx]
+	chains := make([]string, len(m.natRules))
+	for i, rule := range m.natRules {
+		chains[i] = rule.Chain
+	}
+	other, err := neighboringChainRule(chains, idx, dir, true)
+	if err != nil {
+		return err
+	}
+	if other >= 0 {
+		m.natRules[idx], m.natRules[other] = m.natRules[other], m.natRules[idx]
 	}
 
 	for i := range m.natRules {
@@ -561,6 +581,10 @@ func (m *FirewallManager) ListMangleRules() []MangleRule {
 func (m *FirewallManager) SaveMangleRule(r MangleRule) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	r = normalizeNativeRule("mangle", r).(MangleRule)
+	if err := validateNewPortProtocol(r); err != nil {
+		return err
+	}
 	if err := validateChainPlacement("mangle", r); err != nil {
 		return err
 	}
@@ -619,10 +643,16 @@ func (m *FirewallManager) MoveMangleRule(id string, dir string) error {
 		return fmt.Errorf("rule not found")
 	}
 
-	if dir == "up" && idx > 0 {
-		m.mangleRules[idx], m.mangleRules[idx-1] = m.mangleRules[idx-1], m.mangleRules[idx]
-	} else if dir == "down" && idx < len(m.mangleRules)-1 {
-		m.mangleRules[idx], m.mangleRules[idx+1] = m.mangleRules[idx+1], m.mangleRules[idx]
+	chains := make([]string, len(m.mangleRules))
+	for i, rule := range m.mangleRules {
+		chains[i] = rule.Chain
+	}
+	other, err := neighboringChainRule(chains, idx, dir, false)
+	if err != nil {
+		return err
+	}
+	if other >= 0 {
+		m.mangleRules[idx], m.mangleRules[other] = m.mangleRules[other], m.mangleRules[idx]
 	}
 
 	for i := range m.mangleRules {
@@ -819,4 +849,38 @@ func (m *FirewallManager) RenameInterface(oldName, newName string) {
 			log.Printf("Firewall rename failed: %v", err)
 		}
 	}
+}
+
+// Rules in different kernel chains never run in the same sequence. Move to the
+// adjacent rule in the same chain even when the stored list interleaves chains.
+func neighboringChainRule(chains []string, index int, direction string, nat bool) (int, error) {
+	step := 0
+	switch direction {
+	case "up":
+		step = -1
+	case "down":
+		step = 1
+	default:
+		return -1, fmt.Errorf("direction must be up or down")
+	}
+	if index < 0 || index >= len(chains) {
+		return -1, fmt.Errorf("rule not found")
+	}
+	canonical := func(s string) string {
+		s = strings.ToLower(s)
+		if nat && s == "dstnat" {
+			return "prerouting"
+		}
+		if nat && s == "srcnat" {
+			return "postrouting"
+		}
+		return s
+	}
+	target := canonical(chains[index])
+	for i := index + step; i >= 0 && i < len(chains); i += step {
+		if canonical(chains[i]) == target {
+			return i, nil
+		}
+	}
+	return -1, nil
 }

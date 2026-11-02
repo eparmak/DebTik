@@ -1,4 +1,4 @@
-# Native Linux firewall — DebTik 1.3.0
+# Native Linux firewall — DebTik
 
 The firewall forms describe the implemented iptables/ip6tables backend.
 Unsupported RouterOS template options have been removed from the forms. The API
@@ -100,3 +100,19 @@ NAT port matches require explicit TCP or UDP; configure both for DNS. Existing
 legacy `all` port matches are displayed as TCP, preserving their prior kernel behavior.
 
 NAT exposes the Linux chains `prerouting`, `input`, `output` and `postrouting`. The MikroTik aliases `dstnat` and `srcnat` map to `prerouting` and `postrouting`, respectively, including existing rules. DNAT can be used in `dstnat`/`prerouting` for incoming traffic or `output` for traffic created on this machine. Custom chains need a jump from a reachable chain; they are not evaluated automatically. New rules are checked for incompatible chain, action and interface combinations. Existing saved rules are not migrated or reinterpreted.
+
+From 1.3.6 the UI uses iptables table, chain and target names. Filter offers
+INPUT/FORWARD/OUTPUT, NAT offers PREROUTING/INPUT/OUTPUT/POSTROUTING, and
+mangle offers all five. Existing `srcnat`/`dstnat` records are displayed and
+filtered as POSTROUTING/PREROUTING without rewriting the saved configuration;
+editing a rule saves its native chain name. The API accepts native DNAT/SNAT,
+MARK/CONNMARK, TCPMSS, DSCP, TTL/HL and CLASSIFY target names as well as the
+older internal names. Address-list SET operations retain explicit source or
+destination selection. Named routing marks still use DebTik's fwmark mapping.
+
+Rule moves skip rules belonging to other kernel chains; each chain's processing
+order is independent. New and edited port matches must use an explicit,
+non-inverted TCP or UDP protocol: configure separate rules for both. Existing
+saved rules keep their prior interpretation until edited. Invalid jumps to
+built-in chains are rejected. A custom chain receives packets only when reached
+through an explicit jump. Address lists, GeoIP and conntrack remain available.
