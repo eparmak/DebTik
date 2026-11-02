@@ -107,3 +107,55 @@ func TestParseBirdSinceToUptime(t *testing.T) {
 		})
 	}
 }
+
+func TestTranslateRos7RuleToBird(t *testing.T) {
+	tests := []struct {
+		name     string
+		rule     RoutingFilterRule
+		contains []string
+		omits    []string
+	}{
+		{
+			name: "Equals conversion in script",
+			rule: RoutingFilterRule{
+				Rule: "if (dst in 10.0.0.0/8 && dst-len == 24) { accept; }",
+			},
+			contains: []string{"net ~ [ 10.0.0.0/8+ ]", "net.len = 24", ") then {"},
+			omits:    []string{"==", "dst-len"},
+		},
+		{
+			name: "Inequality preserved",
+			rule: RoutingFilterRule{
+				Rule: "if (dst != 192.168.1.0/24) { accept; }",
+			},
+			contains: []string{"net != 192.168.1.0/24"},
+			omits:    []string{"dst !="},
+		},
+		{
+			name: "Passthrough action in structured form",
+			rule: RoutingFilterRule{
+				Prefix:       "10.0.0.0/8",
+				Action:       "passthrough",
+				SetLocalPref: 150,
+			},
+			contains: []string{"bgp_local_pref = 150;"},
+			omits:    []string{"accept;", "reject;"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := translateRos7RuleToBird(&tc.rule)
+			for _, exp := range tc.contains {
+				if !strings.Contains(got, exp) {
+					t.Errorf("%s: expected to contain %q, got: %s", tc.name, exp, got)
+				}
+			}
+			for _, om := range tc.omits {
+				if strings.Contains(got, om) {
+					t.Errorf("%s: expected to NOT contain %q, got: %s", tc.name, om, got)
+				}
+			}
+		})
+	}
+}

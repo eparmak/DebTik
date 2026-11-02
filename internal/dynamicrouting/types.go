@@ -257,7 +257,7 @@ type RoutingFilterRule struct {
 	Comment        string `json:"comment,omitempty"`
 }
 
-// RoutingFilterSelectRule represents a route selection rule (/routing filter select-rule)
+// RoutingFilterSelectRule represents a deprecated route selection rule (/routing filter select-rule)
 type RoutingFilterSelectRule struct {
 	ID        string `json:"id"`
 	Chain     string `json:"chain"`
@@ -311,7 +311,7 @@ type DynamicConfig struct {
 	OSPFInterfaces        []OSPFInterface              `json:"ospf_interfaces"`
 	OSPFStaticNbrs        []OSPFStaticNeighbor         `json:"ospf_static_nbrs"`
 	RoutingFilters        []RoutingFilterRule          `json:"routing_filters"`
-	RoutingSelectRules    []RoutingFilterSelectRule    `json:"routing_select_rules"`
+	RoutingSelectRules    []RoutingFilterSelectRule    `json:"routing_select_rules,omitempty"` // Deprecated: unused in BIRD 2
 	RoutingCommunityLists []RoutingFilterCommunityList `json:"routing_community_lists"`
 	RoutingASLists        []RoutingFilterASList        `json:"routing_as_lists"`
 }

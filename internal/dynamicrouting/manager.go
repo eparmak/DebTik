@@ -99,7 +99,6 @@ func (m *Manager) initDefaults() {
 		OSPFInterfaces:        []OSPFInterface{},
 		OSPFStaticNbrs:        []OSPFStaticNeighbor{},
 		RoutingFilters:        []RoutingFilterRule{},
-		RoutingSelectRules:    []RoutingFilterSelectRule{},
 		RoutingCommunityLists: []RoutingFilterCommunityList{},
 		RoutingASLists:        []RoutingFilterASList{},
 	}
@@ -117,9 +116,6 @@ func (m *Manager) load() error {
 		return err
 	}
 
-	if m.config.RoutingSelectRules == nil {
-		m.config.RoutingSelectRules = []RoutingFilterSelectRule{}
-	}
 	if m.config.RoutingCommunityLists == nil {
 		m.config.RoutingCommunityLists = []RoutingFilterCommunityList{}
 	}
@@ -306,8 +302,10 @@ func (m *Manager) applyBirdConfig() error {
 		})
 
 		filterName := sanitizeIdentifier("filter", chain)
-		sb.WriteString(fmt.Sprintf("filter %s {\n", filterName))
+		fnName := fmt.Sprintf("fn_%s", filterName)
 
+		// Procedural function for this chain
+		sb.WriteString(fmt.Sprintf("function %s() {\n", fnName))
 		for _, r := range rules {
 			rendered := translateRos7RuleToBird(&r)
 			if rendered != "" {
@@ -320,8 +318,11 @@ func (m *Manager) applyBirdConfig() error {
 				}
 			}
 		}
+		sb.WriteString("}\n\n")
 
-		// RouterOS v7 default chain policy: reject unmatched routes
+		// Standalone filter for import and general use (unmatched routes rejected by default)
+		sb.WriteString(fmt.Sprintf("filter %s {\n", filterName))
+		sb.WriteString(fmt.Sprintf("    %s();\n", fnName))
 		sb.WriteString("    reject;\n")
 		sb.WriteString("}\n\n")
 	}
@@ -432,7 +433,26 @@ func (m *Manager) applyBirdConfig() error {
 
 			// Export Filter
 			if peer.OutFilter != "" && len(chainRules[peer.OutFilter]) > 0 {
-				sb.WriteString(fmt.Sprintf("        export filter %s;\n", sanitizeIdentifier("filter", peer.OutFilter)))
+				fnName := fmt.Sprintf("fn_%s", sanitizeIdentifier("filter", peer.OutFilter))
+				sb.WriteString("        export filter {\n")
+				sb.WriteString(fmt.Sprintf("            %s();\n", fnName))
+				if peerNetsProto != "" {
+					sb.WriteString(fmt.Sprintf("            if proto = \"%s\" then accept;\n", peerNetsProto))
+				}
+				if len(activeNets) > 0 {
+					sb.WriteString("            if proto = \"bgp_static_nets\" then accept;\n")
+				}
+				if peer.RedistConnected || m.config.BGPInstance.RedistributeConnected {
+					sb.WriteString("            if source = RTS_DEVICE then accept;\n")
+				}
+				if peer.RedistStatic || m.config.BGPInstance.RedistributeStatic {
+					sb.WriteString("            if source ~ [ RTS_STATIC, RTS_INHERIT ] then accept;\n")
+				}
+				if peer.RedistOSPF || m.config.BGPInstance.RedistributeOSPF {
+					sb.WriteString("            if source = RTS_OSPF then accept;\n")
+				}
+				sb.WriteString("            reject;\n")
+				sb.WriteString("        };\n")
 			} else {
 				var exportSources []string
 				if peerNetsProto != "" {
@@ -1835,6 +1855,12 @@ func translateRos7RuleToBird(r *RoutingFilterRule) string {
 	if script != "" {
 		s := script
 
+		// 0. Convert double-equals (==) to single-equals (=) for BIRD 2, preserving !=, <=, >=, ~=
+		reDoubleEq := regexp.MustCompile(`([^!<>~=])\s*==\s*([^=])`)
+		for reDoubleEq.MatchString(s) {
+			s = reDoubleEq.ReplaceAllString(s, "$1 = $2")
+		}
+
 		// 1. Convert dst in A.B.C.D/M{L,H} -> net ~ [ A.B.C.D/M{L,H} ]
 		reDstRange := regexp.MustCompile(`dst\s+in\s+([0-9\.\/]+)\{([0-9]+),([0-9]+)\}`)
 		s = reDstRange.ReplaceAllString(s, "net ~ [ $1{$2,$3} ]")
@@ -1843,16 +1869,16 @@ func translateRos7RuleToBird(r *RoutingFilterRule) string {
 		reDstIn := regexp.MustCompile(`dst\s+in\s+([0-9\.\/]+)`)
 		s = reDstIn.ReplaceAllString(s, "net ~ [ $1+ ]")
 
-		// 3. Convert dst == A.B.C.D/M -> net = A.B.C.D/M
-		reDstEq := regexp.MustCompile(`dst\s*==\s*([0-9\.\/]+)`)
+		// 3. Convert dst = A.B.C.D/M or dst == A.B.C.D/M -> net = A.B.C.D/M
+		reDstEq := regexp.MustCompile(`\bdst\s*=\s*([0-9\.\/]+)`)
 		s = reDstEq.ReplaceAllString(s, "net = $1")
 
 		// 4. Convert dst != A.B.C.D/M -> net != A.B.C.D/M
-		reDstNeq := regexp.MustCompile(`dst\s*!=\s*([0-9\.\/]+)`)
+		reDstNeq := regexp.MustCompile(`\bdst\s*!=\s*([0-9\.\/]+)`)
 		s = reDstNeq.ReplaceAllString(s, "net != $1")
 
 		// 5. Convert dst-len -> net.len
-		s = strings.ReplaceAll(s, "dst-len", "net.len")
+		s = regexp.MustCompile(`\bdst-len\b`).ReplaceAllString(s, "net.len")
 
 		// 6. Convert protocol matches
 		s = regexp.MustCompile(`protocol\s+bgp\b`).ReplaceAllString(s, "source = RTS_BGP")
@@ -1924,6 +1950,9 @@ func translateRos7RuleToBird(r *RoutingFilterRule) string {
 		// Ensure semicolons on accept and reject
 		s = regexp.MustCompile(`\baccept(?:\s*;)?`).ReplaceAllString(s, "accept;")
 		s = regexp.MustCompile(`\b(reject|discard)(?:\s*;)?`).ReplaceAllString(s, "reject;")
+
+		// Convert passthrough keyword to no-op
+		s = regexp.MustCompile(`\bpassthrough(?:\s*;)?`).ReplaceAllString(s, "")
 
 		// Ensure "then" before opening brace of if statement
 		reIfThen := regexp.MustCompile(`\)\s*\{`)
@@ -2012,79 +2041,13 @@ func translateRos7RuleToBird(r *RoutingFilterRule) string {
 
 	if r.Action == "discard" || r.Action == "reject" {
 		sb.WriteString("    reject;\n")
+	} else if r.Action == "passthrough" {
+		// Passthrough: do not emit terminating accept or reject
 	} else {
 		sb.WriteString("    accept;\n")
 	}
 	sb.WriteString("}")
 	return sb.String()
-}
-
-// -------------------------------------------------------------
-// Select Rules (/routing filter select-rule)
-// -------------------------------------------------------------
-
-func (m *Manager) ListSelectRules() []RoutingFilterSelectRule {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	res := make([]RoutingFilterSelectRule, len(m.config.RoutingSelectRules))
-	copy(res, m.config.RoutingSelectRules)
-	return res
-}
-
-func (m *Manager) SaveSelectRule(rule *RoutingFilterSelectRule) error {
-	m.mu.Lock()
-	if rule.ID == "" {
-		rule.ID = fmt.Sprintf("sr-%d", time.Now().UnixNano()/1e6)
-	}
-	if rule.RuleOrder <= 0 {
-		rule.RuleOrder = (len(m.config.RoutingSelectRules) + 1) * 10
-	}
-
-	found := false
-	for i, r := range m.config.RoutingSelectRules {
-		if r.ID == rule.ID {
-			m.config.RoutingSelectRules[i] = *rule
-			found = true
-			break
-		}
-	}
-	if !found {
-		m.config.RoutingSelectRules = append(m.config.RoutingSelectRules, *rule)
-	}
-	_ = m.save()
-	m.mu.Unlock()
-
-	return m.applyBirdConfig()
-}
-
-func (m *Manager) DeleteSelectRule(id string) error {
-	m.mu.Lock()
-	newRules := make([]RoutingFilterSelectRule, 0, len(m.config.RoutingSelectRules))
-	for _, r := range m.config.RoutingSelectRules {
-		if r.ID != id {
-			newRules = append(newRules, r)
-		}
-	}
-	m.config.RoutingSelectRules = newRules
-	_ = m.save()
-	m.mu.Unlock()
-
-	return m.applyBirdConfig()
-}
-
-func (m *Manager) SetSelectRuleState(id string, disabled bool) error {
-	m.mu.Lock()
-	for i := range m.config.RoutingSelectRules {
-		if m.config.RoutingSelectRules[i].ID == id {
-			m.config.RoutingSelectRules[i].Disabled = disabled
-			break
-		}
-	}
-	_ = m.save()
-	m.mu.Unlock()
-
-	return m.applyBirdConfig()
 }
 
 // -------------------------------------------------------------
