@@ -461,12 +461,16 @@ func (m *RoutingManager) ListRoutes() []RouteItem {
 	for _, sr := range m.staticRoutes {
 		found := false
 		for i, lr := range liveRoutes {
-			if lr.DstAddress == sr.DstAddress && lr.RoutingTable == sr.RoutingTable && (sr.Gateway == "" || lr.Gateway == sr.Gateway) {
+			gwMatches := sr.Gateway == "" || lr.Gateway == sr.Gateway || lr.Interface == sr.Gateway || (sr.Interface != "" && lr.Interface == sr.Interface)
+			if lr.DstAddress == sr.DstAddress && lr.RoutingTable == sr.RoutingTable && gwMatches {
 				liveRoutes[i].Comment = sr.Comment
 				liveRoutes[i].Static = true
 				liveRoutes[i].Dynamic = false
 				liveRoutes[i].Protocol = "static"
 				liveRoutes[i].ID = sr.ID
+				if liveRoutes[i].Gateway == "" && sr.Gateway != "" {
+					liveRoutes[i].Gateway = sr.Gateway
+				}
 				if sr.Distance > 0 && liveRoutes[i].Distance == 0 {
 					liveRoutes[i].Distance = sr.Distance
 				}

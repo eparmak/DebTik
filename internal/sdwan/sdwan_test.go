@@ -1,9 +1,12 @@
 package sdwan
 
 import (
+	"net"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vishvananda/netlink"
 )
 
 func TestSDWANManagerBasics(t *testing.T) {
@@ -140,5 +143,42 @@ func TestHealthMetricsCalculation(t *testing.T) {
 
 	if mem.Jitter <= 0 {
 		t.Errorf("expected positive jitter, got %.1f", mem.Jitter)
+	}
+}
+
+func TestSDWANVirtualDeviceLifecycle(t *testing.T) {
+	tmpDir := t.TempDir()
+	storePath := filepath.Join(tmpDir, "sdwan.json")
+
+	mgr := NewManager(storePath)
+	defer mgr.Stop()
+
+	group := &SDWANGroup{
+		Name:    "sdwantest0",
+		Mode:    ModeFailover,
+		AutoNAT: false,
+		Members: []*SDWANMember{
+			{Interface: "lo", Gateway: "127.0.0.1", Weight: 100},
+		},
+	}
+	if err := mgr.Save(group); err != nil {
+		t.Fatalf("failed saving group: %v", err)
+	}
+
+	// Verify virtual device exists in kernel
+	link, err := netlink.LinkByName("sdwantest0")
+	if err != nil {
+		t.Fatalf("expected sdwantest0 virtual device to be created in kernel: %v", err)
+	}
+	if link.Attrs().Flags&net.FlagUp == 0 {
+		t.Fatalf("expected sdwantest0 to be UP")
+	}
+
+	// Delete group and verify virtual device is removed
+	if err := mgr.Delete("sdwantest0"); err != nil {
+		t.Fatalf("failed to delete group: %v", err)
+	}
+	if _, err := netlink.LinkByName("sdwantest0"); err == nil {
+		t.Fatalf("expected sdwantest0 virtual device to be removed from kernel after group delete")
 	}
 }

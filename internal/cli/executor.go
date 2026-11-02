@@ -1391,6 +1391,9 @@ func (e *Executor) handleIPAddress(parts []string, user *auth.PublicUser) string
 
 // --- IP Route ---
 func (e *Executor) handleIPRoute(parts []string, user *auth.PublicUser) string {
+	if e.routingMgr == nil {
+		return ColorRed + "Routing manager not available\n" + ColorReset
+	}
 	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
 		routes := e.routingMgr.ListRoutes()
 		tbl := NewTable("FLAGS", "DST-ADDRESS", "GATEWAY", "DISTANCE", "TABLE", "STATUS")
@@ -1446,6 +1449,13 @@ func (e *Executor) handleIPRoute(parts []string, user *auth.PublicUser) string {
 			dst = params["dst"]
 		}
 		gw := params["gateway"]
+		iface := params["interface"]
+		if gw == "" && iface != "" {
+			gw = iface
+		}
+		if gw != "" && iface == "" && net.ParseIP(gw) == nil {
+			iface = gw
+		}
 		table := params["routing-table"]
 		if table == "" {
 			table = "main"
@@ -1457,13 +1467,14 @@ func (e *Executor) handleIPRoute(parts []string, user *auth.PublicUser) string {
 			}
 		}
 
-		if dst == "" || gw == "" {
-			return ColorRed + "Usage: /ip route add dst-address=<cidr> gateway=<ip> [distance=1] [routing-table=main]\n" + ColorReset
+		if dst == "" || (gw == "" && iface == "") {
+			return ColorRed + "Usage: /ip route add dst-address=<cidr> gateway=<ip|interface> [distance=1] [routing-table=main]\n" + ColorReset
 		}
 
 		r := routing.RouteItem{
 			DstAddress:   dst,
 			Gateway:      gw,
+			Interface:    iface,
 			Distance:     dist,
 			RoutingTable: table,
 			Static:       true,

@@ -617,7 +617,8 @@ func (c *Completer) buildCommandTree() *Node {
 	addEnableDisable(ipRouteNode)
 	ipRouteAdd := ipRouteNode.AddChild(&Node{Name: "add"})
 	ipRouteAdd.AddChild(&Node{Name: "dst-address="})
-	ipRouteAdd.AddChild(&Node{Name: "gateway="})
+	ipRouteAdd.AddChild(&Node{Name: "gateway=", Dynamic: dynInterfaces})
+	ipRouteAdd.AddChild(&Node{Name: "interface=", Dynamic: dynInterfaces})
 	ipRouteAdd.AddChild(&Node{Name: "distance="})
 
 	// /ip route rule

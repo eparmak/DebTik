@@ -145,13 +145,21 @@ func (m *Manager) ListInterfaces() ([]InterfaceInfo, error) {
 		if IsKernelDummyInterface(attrs.Name) {
 			continue
 		}
+		linkType := link.Type()
+		if linkType == "dummy" && strings.HasPrefix(attrs.Name, "sdwan") {
+			linkType = "sdwan"
+		}
+		operState := strings.ToUpper(attrs.OperState.String())
+		if (operState == "UNKNOWN" || operState == "DOWN") && (attrs.Flags&net.FlagUp != 0) {
+			operState = "UP"
+		}
 		info := InterfaceInfo{
 			Index:     attrs.Index,
 			Name:      attrs.Name,
-			Type:      link.Type(),
+			Type:      linkType,
 			MTU:       attrs.MTU,
 			MAC:       attrs.HardwareAddr.String(),
-			OperState: strings.ToUpper(attrs.OperState.String()),
+			OperState: operState,
 			IPv4:      make([]string, 0),
 			IPv6:      make([]string, 0),
 			Flags:     make([]string, 0),

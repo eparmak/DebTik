@@ -59,6 +59,22 @@ func (m *Manager) Stop() {
 	if m.monitor != nil {
 		m.monitor.Stop()
 	}
+	if m.engine != nil {
+		m.engine.mu.Lock()
+		for dev := range m.engine.virtualDevices {
+			m.engine.removeVirtualDevice(dev)
+		}
+		m.engine.virtualDevices = make(map[string]bool)
+		m.engine.cleanupMangle()
+		m.engine.cleanupIPRules()
+		m.engine.mu.Unlock()
+	}
+}
+
+// Has checks if an SD-WAN group exists by ID or name.
+func (m *Manager) Has(idOrName string) bool {
+	_, found := m.Get(idOrName)
+	return found
 }
 
 func (m *Manager) load() {
