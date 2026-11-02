@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"proxmox-router/internal/logging"
+	"debtik/internal/logging"
 )
 
 func (s *Server) handleListServices(w http.ResponseWriter, r *http.Request) {

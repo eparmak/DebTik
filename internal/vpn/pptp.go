@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	PPTPInstancesStorePath = "/etc/proxmox-router/vpn/pptp_instances.json"
+	PPTPInstancesStorePath = "/etc/debtik/vpn/pptp_instances.json"
 )
 
 type PPTPManager struct {

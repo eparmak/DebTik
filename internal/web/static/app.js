@@ -8845,7 +8845,7 @@ async function loadPPPServers() {
       state.pppoeServer = await pppoeRes.json();
       const s = state.pppoeServer;
       document.getElementById('pppoe-server-enabled').checked = !!s.enabled;
-      document.getElementById('pppoe-server-name').value = s.service_name || 'proxmox-pppoe';
+      document.getElementById('pppoe-server-name').value = s.service_name || 'debtik-pppoe';
       populateInterfaceSelect('pppoe-server-iface', s.interface || 'eth0');
       document.getElementById('pppoe-server-profile').value = s.default_profile || 'default';
       document.getElementById('pppoe-server-mtu').value = s.max_mtu || 1480;

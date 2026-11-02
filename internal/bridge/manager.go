@@ -20,7 +20,7 @@ import (
 	"github.com/vishvananda/netlink"
 )
 
-const BridgeConfigFile = "/etc/proxmox-router/bridge.json"
+const BridgeConfigFile = "/etc/debtik/bridge.json"
 
 type BridgeConfigStore struct {
 	Bridges []*BridgeInstance `json:"bridges"`

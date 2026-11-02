@@ -1,6 +1,6 @@
 package vpn
 
-import "proxmox-router/internal/aerotun"
+import "debtik/internal/aerotun"
 
 type Manager struct {
 	PPPoE     *PPPoEManager

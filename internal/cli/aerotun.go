@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"proxmox-router/internal/aerotun"
-	"proxmox-router/internal/auth"
+	"debtik/internal/aerotun"
+	"debtik/internal/auth"
 )
 
 func (e *Executor) handleInterfaceAeroTUN(parts []string, user *auth.PublicUser) string {

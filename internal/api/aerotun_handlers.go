@@ -6,8 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
-	"proxmox-router/internal/aerotun"
-	"proxmox-router/internal/auth"
+	"debtik/internal/aerotun"
+	"debtik/internal/auth"
 	"time"
 )
 

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"proxmox-router/internal/tools"
+	"debtik/internal/tools"
 )
 
 func (s *Server) handleToolsPing(w http.ResponseWriter, r *http.Request) {

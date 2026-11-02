@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	SettingsStorePath = "/etc/proxmox-router/dns/settings.json"
+	SettingsStorePath = "/etc/debtik/dns/settings.json"
 	DnsmasqDNSConf    = "/etc/dnsmasq.d/debtik_dns.conf"
 	SystemResolvConf  = "/etc/resolv.conf"
 )

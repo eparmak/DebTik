@@ -12,7 +12,7 @@ import (
 
 const (
 	SwanctlConfPath = "/etc/swanctl/conf.d/tunnels.conf"
-	IPSecStorePath  = "/etc/proxmox-router/vpn/ipsec.json"
+	IPSecStorePath  = "/etc/debtik/vpn/ipsec.json"
 )
 
 type IPSecManager struct {

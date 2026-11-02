@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"proxmox-router/internal/logging"
+	"debtik/internal/logging"
 	"strings"
 	"time"
 )

@@ -1,6 +1,6 @@
 # AeroTUN live deployment — 2026-10-30
 
-Both `proxmox-router` services were upgraded through independent management SSH.
+Both `debtik` services were upgraded through independent management SSH.
 The local host is Linux amd64 using the veth fallback; `192.168.132.45` is Linux
 arm64 using native TUN. Each received the correct architecture build.
 

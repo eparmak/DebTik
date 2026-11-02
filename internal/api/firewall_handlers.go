@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"proxmox-router/internal/firewall"
-	"proxmox-router/internal/routing"
+	"debtik/internal/firewall"
+	"debtik/internal/routing"
 )
 
 // ======================== Firewall Summary ========================

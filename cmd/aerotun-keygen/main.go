@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"proxmox-router/internal/aerotun"
+	"debtik/internal/aerotun"
 )
 
 func main() {

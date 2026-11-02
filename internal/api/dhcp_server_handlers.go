@@ -3,7 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
-	"proxmox-router/internal/dhcp"
+	"debtik/internal/dhcp"
 )
 
 func (s *Server) handleGetDHCPServerSummary(w http.ResponseWriter, r *http.Request) {

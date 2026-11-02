@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-var defaultMetadataPath = "/etc/proxmox-router/metadata.json"
+var defaultMetadataPath = "/etc/debtik/metadata.json"
 
 var defaultRoles = []RoleTag{
 	{ID: "wan", Name: "WAN", Color: "amber", Description: "Public internet uplink interfaces", Builtin: true},

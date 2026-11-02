@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	DHCPConfigFile = "/etc/proxmox-router/dhcp_clients.json"
+	DHCPConfigFile = "/etc/debtik/dhcp_clients.json"
 	DHCPRunDir     = "/run"
 	DHCPLeaseDir   = "/var/lib/dhcp"
 	DHCPConfDir    = "/etc/dhcp"
@@ -52,7 +52,7 @@ type Manager struct {
 
 // NewManager initializes the DHCP Manager and restores saved clients.
 func NewManager() *Manager {
-	_ = os.MkdirAll("/etc/proxmox-router", 0755)
+	_ = os.MkdirAll("/etc/debtik", 0755)
 	_ = os.MkdirAll(DHCPLeaseDir, 0755)
 	_ = os.MkdirAll(DHCPConfDir, 0755)
 

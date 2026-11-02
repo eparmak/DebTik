@@ -26,7 +26,7 @@ func main() {
 	conn, err := net.DialTimeout("tcp", *addr, 3*time.Second)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "\033[31mError: Could not connect to DebTik CLI service on %s\033[0m\n", *addr)
-		fmt.Fprintf(os.Stderr, "Ensure proxmox-router service is active and listening on port 8282.\n")
+		fmt.Fprintf(os.Stderr, "Ensure debtik service is active and listening on port 8282.\n")
 		os.Exit(1)
 	}
 	defer conn.Close()

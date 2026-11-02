@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"proxmox-router/internal/auth"
+	"debtik/internal/auth"
 )
 
 type contextKey string

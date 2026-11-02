@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"proxmox-router/internal/dhcp"
+	"debtik/internal/dhcp"
 )
 
 func (s *Server) handleListDHCPClients(w http.ResponseWriter, r *http.Request) {

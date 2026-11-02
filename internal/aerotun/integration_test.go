@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"proxmox-router/internal/bwtest"
+	"debtik/internal/bwtest"
 )
 
 // Opt in: AEROTUN_INTEGRATION=1 go test -run TestVethBandwidthIntegration -v ./internal/aerotun

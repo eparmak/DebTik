@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	DHCPServerStoreFile = "/etc/proxmox-router/dhcp_server.json"
+	DHCPServerStoreFile = "/etc/debtik/dhcp_server.json"
 	DnsmasqConfFile     = "/etc/dnsmasq.d/debtik_dhcp.conf"
 	DnsmasqLeasesFile   = "/var/lib/misc/dnsmasq.leases"
 )

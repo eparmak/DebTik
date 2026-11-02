@@ -3,7 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
-	"proxmox-router/internal/vrrp"
+	"debtik/internal/vrrp"
 )
 
 func (s *Server) handleListVRRPInstances(w http.ResponseWriter, r *http.Request) {

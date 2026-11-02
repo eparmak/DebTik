@@ -11,8 +11,8 @@ import (
 
 	"golang.org/x/crypto/ssh/terminal"
 
-	"proxmox-router/internal/auth"
-	"proxmox-router/internal/system"
+	"debtik/internal/auth"
+	"debtik/internal/system"
 )
 
 type Server struct {

@@ -18,13 +18,13 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/terminal"
 
-	"proxmox-router/internal/auth"
-	"proxmox-router/internal/logging"
-	"proxmox-router/internal/system"
+	"debtik/internal/auth"
+	"debtik/internal/logging"
+	"debtik/internal/system"
 )
 
 const (
-	DefaultSSHHostKeyPath = "/etc/proxmox-router/ssh_host_ed25519_key"
+	DefaultSSHHostKeyPath = "/etc/debtik/ssh_host_ed25519_key"
 )
 
 type SSHServer struct {

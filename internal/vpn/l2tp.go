@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	L2TPInstancesStorePath = "/etc/proxmox-router/vpn/l2tp_instances.json"
+	L2TPInstancesStorePath = "/etc/debtik/vpn/l2tp_instances.json"
 	Xl2tpdConfigPath       = "/etc/xl2tpd/xl2tpd.conf"
 	L2TPControlFIFO        = "/var/run/xl2tpd/l2tp-control"
 )

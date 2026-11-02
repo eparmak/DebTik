@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"proxmox-router/internal/aerotun"
-	"proxmox-router/internal/auth"
-	"proxmox-router/internal/vpn"
+	"debtik/internal/aerotun"
+	"debtik/internal/auth"
+	"debtik/internal/vpn"
 )
 
 func TestQuotedCommandArguments(t *testing.T) {

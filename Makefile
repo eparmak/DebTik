@@ -1,4 +1,4 @@
-BINARY_NAME=proxmox-router
+BINARY_NAME=debtik
 BUILD_DIR=bin
 GO=go
 
@@ -21,11 +21,11 @@ install: build
 	cp $(BUILD_DIR)/$(BINARY_NAME) /usr/local/bin/$(BINARY_NAME)
 	cp $(BUILD_DIR)/debtik-cli /usr/local/bin/debtik-cli
 	chmod +x /usr/local/bin/$(BINARY_NAME) /usr/local/bin/debtik-cli
-	@mkdir -p /etc/proxmox-router /etc/network/interfaces.d
-	cp systemd/proxmox-router.service /etc/systemd/system/proxmox-router.service
+	@mkdir -p /etc/debtik /etc/network/interfaces.d
+	cp systemd/debtik.service /etc/systemd/system/debtik.service
 	systemctl daemon-reload
-	systemctl enable --now proxmox-router
-	@echo "Installed and started service proxmox-router successfully!"
+	systemctl enable --now debtik
+	@echo "Installed and started service debtik successfully!"
 
 clean:
 	rm -rf $(BUILD_DIR)

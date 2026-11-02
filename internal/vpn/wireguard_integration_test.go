@@ -13,7 +13,7 @@ func TestWireGuardEditAndClearingInNamespace(t *testing.T) {
 	if os.Getenv("DEBTIK_WG_INTEGRATION") != "1" {
 		t.Skip("isolated mount/network namespaces required")
 	}
-	for _, target := range []string{"/etc/proxmox-router/vpn", "/etc/wireguard"} {
+	for _, target := range []string{"/etc/debtik/vpn", "/etc/wireguard"} {
 		if err := exec.Command("mount", "--bind", t.TempDir(), target).Run(); err != nil {
 			t.Fatal(err)
 		}

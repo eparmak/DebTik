@@ -33,7 +33,7 @@ func (p *PersistenceManager) GenerateDebianConfig() (string, error) {
 
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("# ====================================================\n"))
-	sb.WriteString(fmt.Sprintf("# Proxmox Router Appliance - VLANs Configuration\n"))
+	sb.WriteString(fmt.Sprintf("# DebTik Network Appliance - VLANs Configuration\n"))
 	sb.WriteString(fmt.Sprintf("# Generated: %s\n", time.Now().Format(time.RFC1123)))
 	sb.WriteString(fmt.Sprintf("# DO NOT EDIT MANUALLY - Managed via Router Web UI\n"))
 	sb.WriteString(fmt.Sprintf("# ====================================================\n\n"))
@@ -132,7 +132,7 @@ func (p *PersistenceManager) GenerateInterfacesConfig() (string, error) {
 	existing := declaredInterfaces(string(mainData))
 	var sb strings.Builder
 	sb.WriteString("# ====================================================\n")
-	sb.WriteString("# Proxmox Router Appliance - Interface IP Configuration\n")
+	sb.WriteString("# DebTik Network Appliance - Interface IP Configuration\n")
 	sb.WriteString(fmt.Sprintf("# Generated: %s\n", time.Now().Format(time.RFC1123)))
 	sb.WriteString("# DO NOT EDIT MANUALLY - Managed via Router Web UI\n")
 	sb.WriteString("# ====================================================\n\n")

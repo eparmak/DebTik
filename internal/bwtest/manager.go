@@ -8,7 +8,7 @@ import (
 	"sync"
 )
 
-const DefaultConfigPath = "/etc/proxmox-router/bwtest.json"
+const DefaultConfigPath = "/etc/debtik/bwtest.json"
 
 // Manager coordinates the BwTest server and client subsystems
 type Manager struct {
@@ -67,7 +67,7 @@ func (m *Manager) loadConfig() (*ServerConfig, error) {
 }
 
 func (m *Manager) saveConfigLocked(cfg ServerConfig) error {
-	_ = os.MkdirAll("/etc/proxmox-router", 0755)
+	_ = os.MkdirAll("/etc/debtik", 0755)
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err

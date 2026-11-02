@@ -122,7 +122,7 @@ if ! systemctl cat mstpd.service >/dev/null 2>&1; then
   cat > /etc/systemd/system/mstpd.service <<UNIT
 [Unit]
 Description=Spanning Tree Protocol daemon for DebTik
-Before=proxmox-router.service
+Before=debtik.service
 [Service]
 Type=simple
 ExecStart=$mstpd_binary -d
@@ -132,6 +132,12 @@ RestartSec=2
 WantedBy=multi-user.target
 UNIT
 fi
+install -d -m 0755 /etc/systemd/system/debtik.service.d
+cat > /etc/systemd/system/debtik.service.d/mstpd.conf <<'UNIT'
+[Unit]
+Wants=mstpd.service
+After=mstpd.service
+UNIT
 install -d -m 0755 /etc/systemd/system/proxmox-router.service.d
 cat > /etc/systemd/system/proxmox-router.service.d/mstpd.conf <<'UNIT'
 [Unit]

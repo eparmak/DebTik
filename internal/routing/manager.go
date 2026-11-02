@@ -19,9 +19,9 @@ import (
 )
 
 const (
-	StaticRoutesStorePath = "/etc/proxmox-router/routing/static_routes.json"
-	PolicyRulesStorePath  = "/etc/proxmox-router/routing/policy_rules.json"
-	CustomTablesStorePath = "/etc/proxmox-router/routing/custom_tables.json"
+	StaticRoutesStorePath = "/etc/debtik/routing/static_routes.json"
+	PolicyRulesStorePath  = "/etc/debtik/routing/policy_rules.json"
+	CustomTablesStorePath = "/etc/debtik/routing/custom_tables.json"
 	RTTableFilePath       = "/etc/iproute2/rt_tables"
 )
 
@@ -81,7 +81,7 @@ func (m *RoutingManager) load() {
 }
 
 func (m *RoutingManager) save() error {
-	_ = os.MkdirAll("/etc/proxmox-router/routing", 0755)
+	_ = os.MkdirAll("/etc/debtik/routing", 0755)
 
 	if data, err := json.MarshalIndent(m.staticRoutes, "", "  "); err != nil {
 		return err
@@ -958,7 +958,7 @@ func (m *RoutingManager) ListPolicyRules() []PolicyRuleItem {
 			isDefault = false
 			isSystem = false
 		} else {
-			// System/daemon rule not added by user in proxmox-router (e.g. WireGuard, IPsec)
+			// System/daemon rule not added by user in debtik (e.g. WireGuard, IPsec)
 			isSystem = true
 		}
 

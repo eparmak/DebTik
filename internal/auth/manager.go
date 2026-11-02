@@ -29,7 +29,7 @@ var (
 )
 
 const (
-	DefaultUsersPath = "/etc/proxmox-router/users.json"
+	DefaultUsersPath = "/etc/debtik/users.json"
 	SessionDuration  = 7 * 24 * time.Hour
 )
 

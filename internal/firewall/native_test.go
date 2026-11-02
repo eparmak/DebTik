@@ -58,10 +58,10 @@ func TestFirewallNativeKernel(t *testing.T) {
 	}
 	run("ip", "link", "set", "lo", "up")
 	dir := t.TempDir()
-	run("mount", "--bind", dir, "/etc/proxmox-router/firewall")
+	run("mount", "--bind", dir, "/etc/debtik/firewall")
 	meta := t.TempDir() + "/metadata.json"
 	os.WriteFile(meta, []byte(`{"interfaces":{"wan0":{"role":"WAN"},"lan0":{"role":"LAN"}}}`), 0600)
-	run("mount", "--bind", meta, "/etc/proxmox-router/metadata.json")
+	run("mount", "--bind", meta, "/etc/debtik/metadata.json")
 	os.MkdirAll(GeoIPZonesDir, 0755)
 	os.WriteFile(GeoIPConfigFile, []byte(`{"auto_update":false,"interval_hours":24,"enabled_countries":[]}`), 0600)
 	os.WriteFile(GeoIPZonesDir+"/gr.zone", []byte("192.0.2.0/24\n"), 0600)

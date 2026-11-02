@@ -10,35 +10,35 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	release "proxmox-router"
+	release "debtik"
 	"sync"
 	"syscall"
 	"time"
 
-	"proxmox-router/internal/api"
-	"proxmox-router/internal/auth"
-	"proxmox-router/internal/bridge"
-	"proxmox-router/internal/bwtest"
-	"proxmox-router/internal/certs"
-	"proxmox-router/internal/cli"
-	"proxmox-router/internal/dhcp"
-	"proxmox-router/internal/dns"
-	"proxmox-router/internal/dynamicrouting"
-	"proxmox-router/internal/firewall"
-	"proxmox-router/internal/logging"
-	"proxmox-router/internal/network"
-	"proxmox-router/internal/routing"
-	"proxmox-router/internal/services"
-	"proxmox-router/internal/tools"
-	"proxmox-router/internal/vpn"
-	"proxmox-router/internal/vrrp"
-	"proxmox-router/internal/web"
+	"debtik/internal/api"
+	"debtik/internal/auth"
+	"debtik/internal/bridge"
+	"debtik/internal/bwtest"
+	"debtik/internal/certs"
+	"debtik/internal/cli"
+	"debtik/internal/dhcp"
+	"debtik/internal/dns"
+	"debtik/internal/dynamicrouting"
+	"debtik/internal/firewall"
+	"debtik/internal/logging"
+	"debtik/internal/network"
+	"debtik/internal/routing"
+	"debtik/internal/services"
+	"debtik/internal/tools"
+	"debtik/internal/vpn"
+	"debtik/internal/vrrp"
+	"debtik/internal/web"
 )
 
 func main() {
 	addr := flag.String("addr", ":8080", "HTTP service address (e.g. :8080 or :80)")
 	cliAddr := flag.String("cli-addr", ":8282", "CLI service address for Telnet and debtik-cli (e.g. :8282)")
-	metaPath := flag.String("meta", "/etc/proxmox-router/metadata.json", "Path to interface metadata storage file")
+	metaPath := flag.String("meta", "/etc/debtik/metadata.json", "Path to interface metadata storage file")
 	flag.Parse()
 	if os.Geteuid() == 0 {
 		if err := release.RefreshUpdateHelpers("/usr/local/libexec"); err != nil {

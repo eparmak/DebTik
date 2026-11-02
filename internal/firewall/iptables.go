@@ -86,7 +86,7 @@ func resolveInterfaceList(listName string) []string {
 	if listName == "" {
 		return nil
 	}
-	data, err := os.ReadFile("/etc/proxmox-router/metadata.json")
+	data, err := os.ReadFile("/etc/debtik/metadata.json")
 	if err != nil {
 		return nil
 	}

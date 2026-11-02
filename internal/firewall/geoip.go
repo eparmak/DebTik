@@ -18,9 +18,9 @@ import (
 )
 
 const (
-	GeoIPDir        = "/etc/proxmox-router/firewall/geoip"
-	GeoIPConfigFile = "/etc/proxmox-router/firewall/geoip/config.json"
-	GeoIPZonesDir   = "/etc/proxmox-router/firewall/geoip/zones"
+	GeoIPDir        = "/etc/debtik/firewall/geoip"
+	GeoIPConfigFile = "/etc/debtik/firewall/geoip/config.json"
+	GeoIPZonesDir   = "/etc/debtik/firewall/geoip/zones"
 )
 
 // GeoIPConfig defines interval and enabled country persistence
@@ -419,7 +419,7 @@ func (m *GeoIPManager) SyncCountryZone(code string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	req.Header.Set("User-Agent", "Proxmox-Router/1.0")
+	req.Header.Set("User-Agent", "DebTik/1.0")
 
 	resp, err := client.Do(req)
 	if err != nil {

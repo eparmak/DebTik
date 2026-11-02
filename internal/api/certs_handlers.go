@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"proxmox-router/internal/certs"
+	"debtik/internal/certs"
 )
 
 func (s *Server) handleListCertificates(w http.ResponseWriter, r *http.Request) {

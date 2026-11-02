@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"proxmox-router/internal/auth"
+	"debtik/internal/auth"
 	"strings"
 	"testing"
 )

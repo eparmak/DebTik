@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"proxmox-router/internal/dynamicrouting"
+	"debtik/internal/dynamicrouting"
 )
 
 // Summary

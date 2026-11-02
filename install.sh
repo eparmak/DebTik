@@ -26,27 +26,34 @@ cd "$src"
 build=$(mktemp -d)
 commit=$(git rev-parse HEAD 2>/dev/null || printf unknown)
 echo "Building DebTik server for $(uname -m); the first build may take several minutes..."
-CGO_ENABLED=0 "$go_cmd" build -trimpath -ldflags "-X proxmox-router/internal/api.BuildCommit=$commit" -o "$build/proxmox-router" ./cmd/server
+CGO_ENABLED=0 "$go_cmd" build -trimpath -ldflags "-X debtik/internal/api.BuildCommit=$commit" -o "$build/debtik" ./cmd/server
 echo "Building DebTik CLI..."
 CGO_ENABLED=0 "$go_cmd" build -trimpath -o "$build/debtik-cli" ./cmd/debtik-cli
-install -d -m 0700 /etc/proxmox-router
+install -d -m 0700 /etc/debtik
+if [[ ! -e /etc/proxmox-router ]]; then ln -s /etc/debtik /etc/proxmox-router; fi
 install -d -m 0700 /var/lib/debtik/update
 install -d -m 0755 /usr/local/libexec
 install -m 0750 scripts/debtik-update /usr/local/libexec/debtik-update
 install -m 0750 scripts/release-version.py /usr/local/libexec/debtik-release-version
 install -m 0750 scripts/install-dependencies.sh /usr/local/libexec/debtik-install-dependencies
 install -d -m 0755 /etc/network/interfaces.d
-for name in proxmox-router debtik-cli; do
+for name in debtik debtik-cli; do
   if [[ -f /usr/local/bin/$name ]]; then cp -p "/usr/local/bin/$name" "/usr/local/bin/$name.previous"; fi
   install -m 0755 "$build/$name" "/usr/local/bin/$name.next"
   mv -f "/usr/local/bin/$name.next" "/usr/local/bin/$name"
 done
+# Backward compatibility symlink
+ln -sf /usr/local/bin/debtik /usr/local/bin/proxmox-router
 if [[ -f /etc/network/interfaces ]] && ! grep -Eq '^source[[:space:]]+/etc/network/interfaces\.d/\*' /etc/network/interfaces; then printf '\nsource /etc/network/interfaces.d/*\n' >> /etc/network/interfaces; fi
-install -m 0644 systemd/proxmox-router.service /etc/systemd/system/proxmox-router.service
+install -m 0644 systemd/debtik.service /etc/systemd/system/debtik.service
+if systemctl is-active --quiet proxmox-router.service; then
+  systemctl stop proxmox-router.service || true
+  systemctl disable proxmox-router.service || true
+fi
 systemctl daemon-reload
-systemctl enable proxmox-router.service
-systemctl restart proxmox-router.service
-systemctl is-active --quiet proxmox-router.service
+systemctl enable debtik.service
+systemctl restart debtik.service
+systemctl is-active --quiet debtik.service
 if [[ $commit =~ ^[a-f0-9]{40}$ ]]; then printf '%s\n' "$commit" > /var/lib/debtik/update/installed_commit; fi
 install -m 0600 VERSION /var/lib/debtik/update/installed_version
 install -m 0644 go.mod /var/lib/debtik/update/go.mod

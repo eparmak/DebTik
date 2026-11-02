@@ -13,10 +13,10 @@ import (
 )
 
 const (
-	FilterStorePath       = "/etc/proxmox-router/firewall/filter.json"
-	NATStorePath          = "/etc/proxmox-router/firewall/nat.json"
-	MangleStorePath       = "/etc/proxmox-router/firewall/mangle.json"
-	AddressListsStorePath = "/etc/proxmox-router/firewall/address_lists.json"
+	FilterStorePath       = "/etc/debtik/firewall/filter.json"
+	NATStorePath          = "/etc/debtik/firewall/nat.json"
+	MangleStorePath       = "/etc/debtik/firewall/mangle.json"
+	AddressListsStorePath = "/etc/debtik/firewall/address_lists.json"
 )
 
 type FirewallManager struct {
@@ -161,7 +161,7 @@ func (m *FirewallManager) restore(data []byte) {
 	}
 }
 func (m *FirewallManager) save() error {
-	if err := os.MkdirAll("/etc/proxmox-router/firewall", 0755); err != nil {
+	if err := os.MkdirAll("/etc/debtik/firewall", 0755); err != nil {
 		return err
 	}
 	files := map[string][]byte{}

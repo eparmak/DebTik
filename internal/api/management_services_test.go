@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"proxmox-router/internal/services"
+	"debtik/internal/services"
 )
 
 func TestHTTPAndHTTPSServiceGatesAreIndependent(t *testing.T) {

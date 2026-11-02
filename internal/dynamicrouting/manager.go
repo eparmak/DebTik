@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	defaultConfigPath = "/etc/proxmox-router/routing/dynamic.json"
+	defaultConfigPath = "/etc/debtik/routing/dynamic.json"
 	birdConfigPath    = "/etc/bird/bird.conf"
 )
 
@@ -197,7 +197,7 @@ func (m *Manager) applyBirdConfig() error {
 	}
 
 	sb.WriteString("# /etc/bird/bird.conf\n")
-	sb.WriteString("# Generated dynamically by Proxmox Router (BIRD 2 Engine)\n\n")
+	sb.WriteString("# Generated dynamically by DebTik (BIRD 2 Engine)\n\n")
 	sb.WriteString("timeformat protocol iso long;\n")
 	sb.WriteString("timeformat base iso long;\n")
 	sb.WriteString("timeformat log iso long;\n")
@@ -769,7 +769,7 @@ func (m *Manager) syncKernelBlackholeRoutes() {
 	// Cleanup any obsolete blackhole routes that were previously installed with metric 255
 	// Check static_routes.json first to ensure we don't delete user's manual static routes
 	userManualStaticBlackholes := make(map[string]bool)
-	if data, err := os.ReadFile("/etc/proxmox-router/routing/static_routes.json"); err == nil {
+	if data, err := os.ReadFile("/etc/debtik/routing/static_routes.json"); err == nil {
 		var userRoutes []struct {
 			DstAddress string `json:"dst_address"`
 			Gateway    string `json:"gateway"`

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"proxmox-router/internal/bridge"
+	"debtik/internal/bridge"
 )
 
 func (s *Server) handleBridgeSummary(w http.ResponseWriter, r *http.Request) {

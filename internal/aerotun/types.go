@@ -10,7 +10,7 @@ const (
 	MagicHeader       = 0xAE70 // "AE"
 	FlagCompressedLZ4 = 0x01
 	FlagKeepalive     = 0x02
-	StoragePath       = "/etc/proxmox-router/vpn/aerotun_instances.json"
+	StoragePath       = "/etc/debtik/vpn/aerotun_instances.json"
 )
 
 // TunnelInstance represents a configured AeroTUN interface and its live status

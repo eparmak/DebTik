@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"proxmox-router/internal/dns"
+	"debtik/internal/dns"
 )
 
 // handleGetDNSSettings returns the current router DNS configuration.

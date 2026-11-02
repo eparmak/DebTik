@@ -1,4 +1,4 @@
-module proxmox-router
+module debtik
 
 go 1.26.0
 

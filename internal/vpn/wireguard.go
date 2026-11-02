@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	WGInterfacesStorePath = "/etc/proxmox-router/vpn/wireguard_interfaces.json"
-	WGPeersStorePath      = "/etc/proxmox-router/vpn/wireguard_peers.json"
+	WGInterfacesStorePath = "/etc/debtik/vpn/wireguard_interfaces.json"
+	WGPeersStorePath      = "/etc/debtik/vpn/wireguard_peers.json"
 )
 
 type WireGuardManager struct {

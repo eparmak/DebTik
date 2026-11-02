@@ -51,7 +51,7 @@ type EoIPManager struct {
 
 func NewEoIPManager() *EoIPManager {
 	mgr := &EoIPManager{
-		storePath: "/etc/proxmox-router/vpn/eoip.json",
+		storePath: "/etc/debtik/vpn/eoip.json",
 		tunnels:   make(map[string]*EoIPInstance),
 		workers:   make(map[string]*eoipTunnelWorker),
 	}

@@ -121,13 +121,13 @@ type PPPServerManager struct {
 
 func NewPPPServerManager() *PPPServerManager {
 	mgr := &PPPServerManager{
-		baseDir:      "/etc/proxmox-router/vpn",
+		baseDir:      "/etc/debtik/vpn",
 		profiles:     make(map[string]*PPPProfile),
 		secrets:      make(map[string]*PPPSecret),
-		pppoePIDFile: "/var/run/proxmox-pppoe-server.pid",
+		pppoePIDFile: "/var/run/debtik-pppoe-server.pid",
 		pppoeServer: PPPoEServerConfig{
 			Enabled:        false,
-			ServiceName:    "proxmox-pppoe",
+			ServiceName:    "debtik-pppoe",
 			Interface:      "eth0",
 			DefaultProfile: "default",
 			MaxMTU:         1480,
@@ -148,7 +148,7 @@ func NewPPPServerManager() *PPPServerManager {
 		ipsecServer: IPSecServerConfig{
 			Enabled:      false,
 			PoolAddress:  "10.10.30.0/24",
-			PresharedKey: "ProxmoxRouterSecret123",
+			PresharedKey: "DebTikSecret123",
 			LocalSubnet:  "0.0.0.0/0",
 			DNSServers:   "1.1.1.1,8.8.8.8",
 		},

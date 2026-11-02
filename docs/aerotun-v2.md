@@ -118,22 +118,22 @@ interface is deliberately reported as an error rather than deleted blindly.
 ## Coordinated installation
 
 The prepared binary is at:
-`/root/.local/share/debtik-builds/aerotun-v2/proxmox-router`.
-The ARM64 build is alongside it as `proxmox-router-linux-arm64`. Both hosts were
+`/root/.local/share/debtik-builds/aerotun-v2/debtik`.
+The ARM64 build is alongside it as `debtik-linux-arm64`. Both hosts were
 subsequently upgraded; see [the deployment report](aerotun-live-deployment.md).
 For future upgrades, ensure both ends have v2 and management access independent
 of this AeroTUN connection. Preserve the
-old binary and `/etc/proxmox-router/vpn/aerotun_instances.json` on each host.
+old binary and `/etc/debtik/vpn/aerotun_instances.json` on each host.
 
 On each end, after coordinating the restart:
 
 ```sh
-cp /usr/local/bin/proxmox-router /usr/local/bin/proxmox-router.pre-aerotun-v2
-install -m 0755 /path/to/new/proxmox-router /usr/local/bin/proxmox-router.next
-systemctl stop proxmox-router
-mv /usr/local/bin/proxmox-router.next /usr/local/bin/proxmox-router
-systemctl start proxmox-router
-journalctl -u proxmox-router -n 50 --no-pager
+cp /usr/local/bin/debtik /usr/local/bin/debtik.pre-aerotun-v2
+install -m 0755 /path/to/new/debtik /usr/local/bin/debtik.next
+systemctl stop debtik
+mv /usr/local/bin/debtik.next /usr/local/bin/debtik
+systemctl start debtik
+journalctl -u debtik -n 50 --no-pager
 ```
 
 If an old veth remains after stopping the OLD service, verify its ownership and

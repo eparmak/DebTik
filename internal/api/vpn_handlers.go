@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"proxmox-router/internal/vpn"
+	"debtik/internal/vpn"
 )
 
 func (s *Server) handleOverallVPNStatus(w http.ResponseWriter, r *http.Request) {

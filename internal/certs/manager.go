@@ -25,11 +25,11 @@ import (
 	"time"
 
 	"golang.org/x/crypto/acme"
-	"proxmox-router/internal/logging"
+	"debtik/internal/logging"
 )
 
 const (
-	DefaultCertsDir     = "/etc/proxmox-router/certs"
+	DefaultCertsDir     = "/etc/debtik/certs"
 	DefaultMetadataFile = "certs.json"
 
 	TypeCA     = "ca"

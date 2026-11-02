@@ -16,9 +16,9 @@ import (
 )
 
 const (
-	VRRPStorePath        = "/etc/proxmox-router/vrrp.json"
+	VRRPStorePath        = "/etc/debtik/vrrp.json"
 	KeepalivedConfPath   = "/etc/keepalived/keepalived.conf"
-	VRRPStatusDir        = "/run/proxmox-router/vrrp"
+	VRRPStatusDir        = "/run/debtik/vrrp"
 	VRRPNotifyScriptPath = "/usr/local/bin/vrrp-notify.sh"
 )
 
@@ -53,8 +53,8 @@ func (m *Manager) ensureNotifyScript() {
 	scriptContent := `#!/bin/bash
 STATE="$1"
 NAME="$2"
-mkdir -p /run/proxmox-router/vrrp
-echo "$STATE $(date -Iseconds)" > "/run/proxmox-router/vrrp/${NAME}.state"
+mkdir -p /run/debtik/vrrp
+echo "$STATE $(date -Iseconds)" > "/run/debtik/vrrp/${NAME}.state"
 `
 	_ = os.WriteFile(VRRPNotifyScriptPath, []byte(scriptContent), 0755)
 }
@@ -322,7 +322,7 @@ func (m *Manager) applyConfigLocked() error {
 	sb.WriteString("# ==================================================================\n\n")
 
 	sb.WriteString("global_defs {\n")
-	sb.WriteString("    router_id proxmox-router\n")
+	sb.WriteString("    router_id debtik\n")
 	sb.WriteString("    vrrp_version 3\n")
 	sb.WriteString("    script_user root\n")
 	sb.WriteString("    enable_script_security\n")

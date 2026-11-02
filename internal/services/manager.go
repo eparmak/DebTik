@@ -9,11 +9,11 @@ import (
 	"sync"
 	"time"
 
-	"proxmox-router/internal/logging"
+	"debtik/internal/logging"
 )
 
 const (
-	DefaultServicesPath = "/etc/proxmox-router/services.json"
+	DefaultServicesPath = "/etc/debtik/services.json"
 
 	ServiceTelnet = "telnet"
 	ServiceSSH    = "ssh"

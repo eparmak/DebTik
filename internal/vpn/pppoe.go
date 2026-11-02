@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	PPPoEInstancesStorePath = "/etc/proxmox-router/vpn/pppoe_instances.json"
+	PPPoEInstancesStorePath = "/etc/debtik/vpn/pppoe_instances.json"
 )
 
 type PPPoEManager struct {

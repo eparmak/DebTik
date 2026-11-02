@@ -70,7 +70,7 @@ func TestMoveNATRulesWithinChainInNamespace(t *testing.T) {
 		t.Skip("isolated mount and network namespaces required")
 	}
 	dir := t.TempDir()
-	if out, err := exec.Command("mount", "--bind", dir, "/etc/proxmox-router/firewall").CombinedOutput(); err != nil {
+	if out, err := exec.Command("mount", "--bind", dir, "/etc/debtik/firewall").CombinedOutput(); err != nil {
 		t.Fatalf("bind: %s: %v", out, err)
 	}
 	m := &FirewallManager{natRules: []NATRule{
@@ -101,7 +101,7 @@ func TestFirewallFailedSaveRollsBack(t *testing.T) {
 		t.Skip("requires isolated mount and network namespaces")
 	}
 	dir := t.TempDir()
-	if err := exec.Command("mount", "--bind", dir, "/etc/proxmox-router/firewall").Run(); err != nil {
+	if err := exec.Command("mount", "--bind", dir, "/etc/debtik/firewall").Run(); err != nil {
 		t.Fatal(err)
 	}
 	m := NewFirewallManager()
@@ -143,14 +143,14 @@ func TestProductionFirewallMigration(t *testing.T) {
 	}
 	dir := t.TempDir()
 	if _, err := os.Stat(fixture + "/metadata.json"); err == nil {
-		if err = exec.Command("mount", "--bind", fixture+"/metadata.json", "/etc/proxmox-router/metadata.json").Run(); err != nil {
+		if err = exec.Command("mount", "--bind", fixture+"/metadata.json", "/etc/debtik/metadata.json").Run(); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if out, err := exec.Command("cp", "-a", fixture+"/config/.", dir).CombinedOutput(); err != nil {
 		t.Fatal(string(out), err)
 	}
-	if err := exec.Command("mount", "--bind", dir, "/etc/proxmox-router/firewall").Run(); err != nil {
+	if err := exec.Command("mount", "--bind", dir, "/etc/debtik/firewall").Run(); err != nil {
 		t.Fatal(err)
 	}
 	restore := func(binary, path string) {

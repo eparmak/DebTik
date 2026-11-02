@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"proxmox-router/internal/bwtest"
+	"debtik/internal/bwtest"
 )
 
 // handleGetBwTestServer returns status and metrics for the local BwTest server

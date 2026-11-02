@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
-	"proxmox-router/internal/auth"
+	"debtik/internal/auth"
 )
 
 func TestSSHExecReportsFailureAndPreservesLongCommands(t *testing.T) {

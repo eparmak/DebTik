@@ -3,7 +3,7 @@
 **Software Version:** 1.3.11+  
 **Routing Engine:** BIRD 2 (v2.17+)  
 **Syntax Layer:** MikroTik RouterOS v7 Scripting Layer  
-**Corresponding PDF Document:** [`docs/RoutingFilters.pdf`](file:///root/.gemini/antigravity-cli/scratch/proxmox-router/docs/RoutingFilters.pdf)  
+**Corresponding PDF Document:** [`docs/RoutingFilters.pdf`](RoutingFilters.pdf)  
 
 ---
 
