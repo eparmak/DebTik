@@ -451,8 +451,8 @@ func validateChainPlacement(kind string, rule any) error {
 	if kind == "filter" && (chain == "prerouting" || chain == "postrouting") || kind == "nat" && chain == "forward" {
 		return fmt.Errorf("chain %s is not available in the %s table", chain, kind)
 	}
-	if (chain == "output" || chain == "postrouting") && (text(v, "in_interface") != "" || text(v, "in_interface_list") != "" || text(v, "in_bridge_port") != "") {
-		return fmt.Errorf("chain %s cannot match an incoming interface", chain)
+	if (chain == "output" || chain == "postrouting") && (text(v, "in_interface") != "" || text(v, "in_interface_list") != "" || text(v, "in_bridge_port") != "" || text(v, "src_mac_address") != "") {
+		return fmt.Errorf("chain %s cannot match an incoming interface or source MAC", chain)
 	}
 	if (chain == "input" || chain == "prerouting") && (text(v, "out_interface") != "" || text(v, "out_interface_list") != "" || text(v, "out_bridge_port") != "") {
 		return fmt.Errorf("chain %s cannot match an outgoing interface", chain)
