@@ -446,6 +446,17 @@
           <span id="badge-certs-count" class="text-[10px] bg-amber-950 text-amber-300 border border-amber-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
         </a>
 
+        <a href="#reverse_proxy" onclick="navigate('reverse_proxy')" id="nav-reverse_proxy"
+           class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
+          <div class="flex items-center space-x-2.5">
+            <svg class="w-4 h-4 text-violet-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+            </svg>
+            <span>Reverse Proxy</span>
+          </div>
+          <span id="badge-proxy-count" class="text-[10px] bg-violet-950 text-violet-300 border border-violet-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
+        </a>
+
         <a href="#services" onclick="navigate('services')" id="nav-services"
            class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
           <div class="flex items-center space-x-2.5">
@@ -4614,6 +4625,96 @@
                 </thead>
                 <tbody id="certs-table-body" class="divide-y divide-slate-800 font-mono">
                   <!-- Rendered dynamically -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= SECTION: REVERSE PROXY ================= -->
+        <section id="section-reverse_proxy" class="hidden space-y-6">
+          <!-- Header and Stats Banner -->
+          <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h3 class="text-base font-bold text-white flex items-center gap-2">
+                <svg class="w-5 h-5 text-violet-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                </svg>
+                <span>Reverse Proxy & Application Gateway</span>
+              </h3>
+              <p class="text-xs text-slate-400 mt-1">Route HTTP/HTTPS domains and IP path prefixes to backend targets with subfolder forwarding and SSL/TLS termination.</p>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <button onclick="openProxyConfigModal()" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition">
+                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                <span>Global Settings</span>
+              </button>
+              <button onclick="loadReverseProxy(true)" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition">
+                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                <span>Refresh</span>
+              </button>
+              <button onclick="openAddProxyRuleModal()" class="px-3.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-violet-600/20 transition">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
+                <span>Add Proxy Rule</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Quick Metrics Cards -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 shadow-sm">
+              <div class="text-[11px] font-mono text-slate-400 uppercase tracking-wider">Engine Status</div>
+              <div class="text-xl font-bold mt-1.5 flex items-center gap-2" id="proxy-metric-status">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span class="text-white">Active</span>
+              </div>
+              <div class="text-[10px] text-slate-500 mt-1" id="proxy-metric-ports">HTTP: 80 | HTTPS: 443</div>
+            </div>
+
+            <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 shadow-sm">
+              <div class="text-[11px] font-mono text-slate-400 uppercase tracking-wider">Configured Rules</div>
+              <div class="text-2xl font-bold text-violet-400 mt-1" id="proxy-metric-rules">0</div>
+              <div class="text-[10px] text-slate-500 mt-1">Active proxy routes</div>
+            </div>
+
+            <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 shadow-sm">
+              <div class="text-[11px] font-mono text-slate-400 uppercase tracking-wider">SSL Certificates</div>
+              <div class="text-2xl font-bold text-amber-400 mt-1" id="proxy-metric-certs">0</div>
+              <div class="text-[10px] text-slate-500 mt-1">Bound to proxy routes</div>
+            </div>
+
+            <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 shadow-sm">
+              <div class="text-[11px] font-mono text-slate-400 uppercase tracking-wider">Total Requests Proxied</div>
+              <div class="text-2xl font-bold text-emerald-400 font-mono mt-1" id="proxy-metric-requests">0</div>
+              <div class="text-[10px] text-slate-500 mt-1">Cumulative HTTP/S hits</div>
+            </div>
+          </div>
+
+          <!-- Proxy Rules Table -->
+          <div class="bg-slate-900/80 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+            <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+              <h4 class="text-xs font-bold text-slate-300 uppercase tracking-wider font-mono">Proxy Routes & Rules</h4>
+              <span class="text-[11px] text-slate-500">Supports wildcards, subpath nesting and SSL termination</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-950/60 text-slate-400 uppercase font-mono text-[10px] tracking-wider border-b border-slate-800">
+                  <tr>
+                    <th class="py-3 px-4">State</th>
+                    <th class="py-3 px-4">Name / Comment</th>
+                    <th class="py-3 px-4">Inbound Domain / IP</th>
+                    <th class="py-3 px-4">Inbound Path</th>
+                    <th class="py-3 px-4">Target Backend</th>
+                    <th class="py-3 px-4">Protocol & SSL</th>
+                    <th class="py-3 px-4">Strip Path</th>
+                    <th class="py-3 px-4">Requests</th>
+                    <th class="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="proxy-rules-table-body" class="divide-y divide-slate-800 font-mono">
+                  <tr>
+                    <td colspan="9" class="py-8 text-center text-slate-500 text-xs font-sans">Loading proxy rules...</td>
+                  </tr>
                 </tbody>
               </table>
             </div>
@@ -11293,7 +11394,159 @@
     </div>
   </div>
 
+  <!-- ================= MODAL: ADD / EDIT REVERSE PROXY RULE ================= -->
+  <div id="modal-proxy-rule" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/50">
+        <h3 id="proxy-rule-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <svg class="w-4 h-4 text-violet-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>
+          <span>Add Reverse Proxy Rule</span>
+        </h3>
+        <button type="button" onclick="closeProxyRuleModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form id="proxy-rule-form" onsubmit="saveProxyRule(event)" class="p-5 space-y-4 overflow-y-auto flex-1">
+        <input type="hidden" id="proxy-rule-id">
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Rule Name *</label>
+            <input type="text" id="proxy-rule-name" placeholder="e.g. Nextcloud or WebApp" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-violet-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Protocol</label>
+            <select id="proxy-rule-proto" onchange="onProxyProtoChange()" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-violet-500">
+              <option value="both">HTTP & HTTPS (Both)</option>
+              <option value="https">HTTPS Only</option>
+              <option value="http">HTTP Only</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Inbound Domain / Hostname / IP</label>
+          <input type="text" id="proxy-rule-domains" placeholder="e.g. example.com, app.example.com, 192.168.1.100, or * for any" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-violet-500">
+          <p class="text-[10px] text-slate-500 mt-1">Leave empty or specify * to match all hostnames and IPs on the router.</p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Inbound Path Prefix *</label>
+            <input type="text" id="proxy-rule-path" value="/" required placeholder="e.g. /app1 or /" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-violet-500">
+            <p class="text-[10px] text-slate-500 mt-1">Subfolders (e.g. /app1/module1/attribute1) are automatically routed.</p>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">SSL/TLS Certificate</label>
+            <select id="proxy-rule-cert" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-violet-500">
+              <option value="">(None / Use Default Cert)</option>
+            </select>
+            <p class="text-[10px] text-slate-500 mt-1">Loaded dynamically from Certificates module.</p>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Target Backend URL *</label>
+          <input type="text" id="proxy-rule-target" placeholder="e.g. http://10.0.0.5:8080 or http://example.com/app1" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-violet-500">
+          <p class="text-[10px] text-slate-500 mt-1">Can be internal IP or external domain, with or without subfolder.</p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <label class="flex items-center gap-2 cursor-pointer bg-slate-950/60 border border-slate-800/80 p-2.5 rounded-xl">
+            <input type="checkbox" id="proxy-rule-strip-path" class="rounded bg-slate-800 border-slate-700 text-violet-600 focus:ring-0">
+            <div>
+              <span class="text-xs font-semibold text-slate-300 block">Strip Path Prefix</span>
+              <span class="text-[10px] text-slate-500">Strip inbound path prefix before sending to target</span>
+            </div>
+          </label>
+
+          <label class="flex items-center gap-2 cursor-pointer bg-slate-950/60 border border-slate-800/80 p-2.5 rounded-xl">
+            <input type="checkbox" id="proxy-rule-http-to-https" class="rounded bg-slate-800 border-slate-700 text-violet-600 focus:ring-0">
+            <div>
+              <span class="text-xs font-semibold text-slate-300 block">Force HTTPS</span>
+              <span class="text-[10px] text-slate-500">Redirect plain HTTP requests to HTTPS (301)</span>
+            </div>
+          </label>
+
+          <label class="flex items-center gap-2 cursor-pointer bg-slate-950/60 border border-slate-800/80 p-2.5 rounded-xl">
+            <input type="checkbox" id="proxy-rule-preserve-host" class="rounded bg-slate-800 border-slate-700 text-violet-600 focus:ring-0">
+            <div>
+              <span class="text-xs font-semibold text-slate-300 block">Preserve Host Header</span>
+              <span class="text-[10px] text-slate-500">Pass original client Host instead of target Host</span>
+            </div>
+          </label>
+
+          <label class="flex items-center gap-2 cursor-pointer bg-slate-950/60 border border-slate-800/80 p-2.5 rounded-xl">
+            <input type="checkbox" id="proxy-rule-insecure-tls" class="rounded bg-slate-800 border-slate-700 text-violet-600 focus:ring-0">
+            <div>
+              <span class="text-xs font-semibold text-slate-300 block">Insecure Backend TLS</span>
+              <span class="text-[10px] text-slate-500">Allow self-signed certificates on backend</span>
+            </div>
+          </label>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Description / Comment</label>
+          <input type="text" id="proxy-rule-comment" placeholder="Optional notes for this route" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-500">
+        </div>
+
+        <div class="flex items-center gap-2 pt-1">
+          <input type="checkbox" id="proxy-rule-enabled" checked class="rounded bg-slate-800 border-slate-700 text-emerald-500 focus:ring-0">
+          <label for="proxy-rule-enabled" class="text-xs font-semibold text-slate-300 cursor-pointer">Enable this rule immediately</label>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+          <button type="button" onclick="closeProxyRuleModal()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 transition">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white shadow-lg shadow-violet-600/30 transition">Save Rule</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: REVERSE PROXY GLOBAL CONFIG ================= -->
+  <div id="modal-proxy-config" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/50">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+          <span>Reverse Proxy Engine Settings</span>
+        </h3>
+        <button type="button" onclick="closeProxyConfigModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form id="proxy-config-form" onsubmit="saveProxyConfig(event)" class="p-5 space-y-4">
+        <div class="flex items-center gap-2 p-3 rounded-xl bg-slate-950/60 border border-slate-800">
+          <input type="checkbox" id="proxy-cfg-enabled" class="rounded bg-slate-800 border-slate-700 text-emerald-500 focus:ring-0">
+          <label for="proxy-cfg-enabled" class="text-xs font-semibold text-white cursor-pointer">
+            Master Switch: Enable Reverse Proxy Engine
+          </label>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">HTTP Port</label>
+            <input type="number" id="proxy-cfg-http-port" min="1" max="65535" value="80" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-violet-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">HTTPS Port</label>
+            <input type="number" id="proxy-cfg-https-port" min="1" max="65535" value="443" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-violet-500">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Default Fallback SSL Certificate</label>
+          <select id="proxy-cfg-default-cert" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-violet-500">
+            <option value="">(None / First Available Cert)</option>
+          </select>
+          <p class="text-[10px] text-slate-500 mt-1">Used for HTTPS clients when no rule-specific certificate matches.</p>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+          <button type="button" onclick="closeProxyConfigModal()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 transition">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-xs font-semibold text-white shadow-lg shadow-violet-600/30 transition">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <datalist id="fw-addrlist-datalist"></datalist>
-  <script src="app.js?v=20.0"></script>
+  <script src="app.js?v=21.0"></script>
 </body>
 </html>

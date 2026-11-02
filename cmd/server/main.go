@@ -27,6 +27,7 @@ import (
 	"debtik/internal/firewall"
 	"debtik/internal/logging"
 	"debtik/internal/network"
+	"debtik/internal/reverseproxy"
 	"debtik/internal/routing"
 	"debtik/internal/services"
 	"debtik/internal/tools"
@@ -76,6 +77,10 @@ func main() {
 	renewCtx, stopRenewal := context.WithCancel(context.Background())
 	defer stopRenewal()
 	go certMgr.RunRenewal(renewCtx)
+
+	proxyMgr := reverseproxy.NewManager("", certMgr)
+	defer proxyMgr.Stop()
+
 	webHandler := web.Handler()
 
 	// Build Unified RouterOS CLI Executor
@@ -94,6 +99,7 @@ func main() {
 		bwtestMgr,
 		servicesMgr,
 		certMgr,
+		proxyMgr,
 	)
 
 	// Determine Telnet & SSH addresses from services config or flags
@@ -167,8 +173,80 @@ func main() {
 		authMgr,
 		servicesMgr,
 		certMgr,
+		proxyMgr,
 		webHandler,
 	)
+
+	// Standalone HTTPS Proxy listener when www-ssl is disabled
+	var (
+		proxyHTTPSServer  *http.Server
+		proxyHTTPSMu      sync.Mutex
+		proxyHTTPSRunning bool
+	)
+
+	startOrRestartProxyHTTPS := func() error {
+		proxyHTTPSMu.Lock()
+		defer proxyHTTPSMu.Unlock()
+
+		if proxyHTTPSRunning && proxyHTTPSServer != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = proxyHTTPSServer.Shutdown(ctx)
+			cancel()
+			proxyHTTPSRunning = false
+			proxyHTTPSServer = nil
+		}
+
+		// If www-ssl service is running, port 443 is already served by it
+		sslSvc, ok := servicesMgr.GetService("www-ssl")
+		if ok && !sslSvc.Disabled {
+			return nil
+		}
+
+		cfg := proxyMgr.GetConfig()
+		if !cfg.Enabled || cfg.HTTPSPort <= 0 {
+			return nil
+		}
+
+		tlsConfig := &tls.Config{
+			GetCertificate: proxyMgr.GetTLSCertificate,
+		}
+
+		listenAddr := fmt.Sprintf(":%d", cfg.HTTPSPort)
+		newSrv := &http.Server{
+			Addr:         listenAddr,
+			Handler:      srv,
+			TLSConfig:    tlsConfig,
+			ReadTimeout:  60 * time.Second,
+			WriteTimeout: 60 * time.Second,
+			IdleTimeout:  120 * time.Second,
+		}
+		listener, err := tls.Listen("tcp", listenAddr, tlsConfig)
+		if err != nil {
+			return err
+		}
+		proxyHTTPSServer = newSrv
+		proxyHTTPSRunning = true
+
+		go func() {
+			log.Printf("[Proxy-HTTPS] Standalone reverse proxy HTTPS server listening on %s", listenAddr)
+			if err := newSrv.Serve(listener); err != nil && err != http.ErrServerClosed {
+				log.Printf("[Proxy-HTTPS] Server error: %v", err)
+				proxyHTTPSMu.Lock()
+				proxyHTTPSRunning = false
+				proxyHTTPSMu.Unlock()
+			}
+		}()
+		return nil
+	}
+	defer func() {
+		proxyHTTPSMu.Lock()
+		if proxyHTTPSServer != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = proxyHTTPSServer.Shutdown(ctx)
+			cancel()
+		}
+		proxyHTTPSMu.Unlock()
+	}()
 
 	// HTTPS (www-ssl) Dynamic Server Listener
 	var (
@@ -207,6 +285,10 @@ func main() {
 		tlsConfig := &tls.Config{
 			Certificates: []tls.Certificate{tlsCert},
 			GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+				// Priority: Check if reverse proxy has a rule matching this SNI domain with a certificate
+				if cert, err := proxyMgr.GetTLSCertificate(hello); err == nil {
+					return cert, nil
+				}
 				curSvc, ok := servicesMgr.GetService("www-ssl")
 				if ok && curSvc.Certificate != "" {
 					if c, err := certMgr.GetTLSCertificate(curSvc.Certificate); err == nil {
@@ -246,12 +328,19 @@ func main() {
 	}
 
 	servicesMgr.RegisterHook("www-ssl", func(serviceName string, port int, disabled bool) error {
-		return startOrRestartHTTPS(port, disabled)
+		err := startOrRestartHTTPS(port, disabled)
+		_ = startOrRestartProxyHTTPS()
+		return err
 	})
 
 	if sslSvc, ok := servicesMgr.GetService("www-ssl"); ok && !sslSvc.Disabled {
 		if err := startOrRestartHTTPS(sslSvc.Port, sslSvc.Disabled); err != nil {
 			log.Printf("HTTPS startup failed: %v", err)
+		}
+	} else {
+		// If www-ssl is disabled, start standalone proxy HTTPS listener
+		if err := startOrRestartProxyHTTPS(); err != nil {
+			log.Printf("Standalone HTTPS proxy startup note: %v", err)
 		}
 	}
 	defer func() {

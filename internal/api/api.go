@@ -18,6 +18,7 @@ import (
 	"debtik/internal/dynamicrouting"
 	"debtik/internal/firewall"
 	"debtik/internal/network"
+	"debtik/internal/reverseproxy"
 	"debtik/internal/routing"
 	"debtik/internal/services"
 	"debtik/internal/system"
@@ -46,11 +47,12 @@ type Server struct {
 	authMgr       *auth.Manager
 	servicesMgr   *services.Manager
 	certMgr       *certs.CertManager
+	proxyMgr      *reverseproxy.Manager
 	mux           *http.ServeMux
 	fsHandler     http.Handler
 }
 
-func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, dhcpServerMgr *dhcp.ServerManager, vrrpMgr *vrrp.Manager, bwtestMgr *bwtest.Manager, dnsMgr *dns.Manager, authMgr *auth.Manager, servicesMgr *services.Manager, certMgr *certs.CertManager, fsHandler http.Handler) *Server {
+func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, dhcpServerMgr *dhcp.ServerManager, vrrpMgr *vrrp.Manager, bwtestMgr *bwtest.Manager, dnsMgr *dns.Manager, authMgr *auth.Manager, servicesMgr *services.Manager, certMgr *certs.CertManager, proxyMgr *reverseproxy.Manager, fsHandler http.Handler) *Server {
 	s := &Server{
 		netMgr:        netMgr,
 		persistMgr:    persistMgr,
@@ -69,6 +71,7 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 		authMgr:       authMgr,
 		servicesMgr:   servicesMgr,
 		certMgr:       certMgr,
+		proxyMgr:      proxyMgr,
 		mux:           http.NewServeMux(),
 		fsHandler:     fsHandler,
 	}
@@ -446,6 +449,17 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/certificates/{name}/export", s.handleExportCertificate)
 	s.mux.HandleFunc("DELETE /api/certificates/{name}", s.handleDeleteCertificate)
 
+	// Reverse Proxy & Application Gateway (/reverse-proxy)
+	s.mux.HandleFunc("GET /api/proxy/config", s.handleGetProxyConfig)
+	s.mux.HandleFunc("POST /api/proxy/config", s.handleUpdateProxyConfig)
+	s.mux.HandleFunc("GET /api/proxy/rules", s.handleListProxyRules)
+	s.mux.HandleFunc("POST /api/proxy/rules", s.handleSaveProxyRule)
+	s.mux.HandleFunc("GET /api/proxy/rules/{id}", s.handleGetProxyRule)
+	s.mux.HandleFunc("PUT /api/proxy/rules/{id}", s.handleSaveProxyRule)
+	s.mux.HandleFunc("DELETE /api/proxy/rules/{id}", s.handleDeleteProxyRule)
+	s.mux.HandleFunc("POST /api/proxy/rules/{id}/state", s.handleSetProxyRuleState)
+	s.mux.HandleFunc("GET /api/proxy/status", s.handleGetProxyStatus)
+
 	// ACME HTTP-01 Challenge responder for Let's Encrypt
 	s.mux.HandleFunc("GET /.well-known/acme-challenge/{token}", s.handleACMEChallenge)
 
@@ -495,8 +509,21 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Authentication protection for API routes
 	path := r.URL.Path
+
+	// Reverse Proxy interceptor (prior to authentication and static handlers)
+	if s.proxyMgr != nil && s.proxyMgr.IsEnabled() {
+		isACME := strings.HasPrefix(path, "/.well-known/acme-challenge/")
+		isMgmtAPI := strings.HasPrefix(path, "/api/")
+
+		if !isACME && !isMgmtAPI {
+			if s.proxyMgr.HandleHTTP(w, r) {
+				return
+			}
+		}
+	}
+
+	// Authentication protection for API routes
 	if strings.HasPrefix(path, "/api/") {
 		// Public endpoint: Login
 		if path != "/api/auth/login" {

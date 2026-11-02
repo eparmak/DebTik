@@ -20,6 +20,7 @@ import (
 	"debtik/internal/firewall"
 	"debtik/internal/logging"
 	"debtik/internal/network"
+	"debtik/internal/reverseproxy"
 	"debtik/internal/routing"
 	"debtik/internal/services"
 	"debtik/internal/system"
@@ -42,6 +43,7 @@ type Executor struct {
 	bwtestMgr     *bwtest.Manager
 	servicesMgr   *services.Manager
 	certMgr       *certs.CertManager
+	proxyMgr      *reverseproxy.Manager
 }
 
 func NewExecutor(
@@ -59,6 +61,7 @@ func NewExecutor(
 	bwtestMgr *bwtest.Manager,
 	servicesMgr *services.Manager,
 	certMgr *certs.CertManager,
+	proxyMgr *reverseproxy.Manager,
 ) *Executor {
 	return &Executor{
 		authMgr:       authMgr,
@@ -75,6 +78,7 @@ func NewExecutor(
 		bwtestMgr:     bwtestMgr,
 		servicesMgr:   servicesMgr,
 		certMgr:       certMgr,
+		proxyMgr:      proxyMgr,
 	}
 }
 
@@ -145,6 +149,9 @@ func (e *Executor) Execute(rawCmd string, user *auth.PublicUser) (output string,
 
 	case "certificate", "certificates":
 		return e.handleCertificate(parts[1:], user), false
+
+	case "reverse-proxy", "reverseproxy":
+		return e.handleIPReverseProxy(parts[1:], user), false
 
 	default:
 		return fmt.Sprintf(ColorRed+"Unknown command or syntax error: %q. Type 'help' or '?' for command list.\n"+ColorReset, cmd), false
@@ -1020,6 +1027,9 @@ func (e *Executor) handleIP(parts []string, user *auth.PublicUser) string {
 
 	case "service", "services":
 		return e.handleIPService(parts[1:], user)
+
+	case "reverse-proxy", "reverseproxy", "proxy":
+		return e.handleIPReverseProxy(parts[1:], user)
 
 	default:
 		return ColorRed + "Unknown IP command: " + sub + "\n" + ColorReset
@@ -2548,6 +2558,146 @@ func formatBytes(bytes int64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %ciB", float64(bytes)/float64(div), "KMGTPE"[exp])
+}
+
+func (e *Executor) handleIPReverseProxy(parts []string, user *auth.PublicUser) string {
+	if e.proxyMgr == nil {
+		return ColorRed + "Reverse proxy service not available\n" + ColorReset
+	}
+
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
+		rules := e.proxyMgr.ListRules()
+		cfg := e.proxyMgr.GetConfig()
+
+		var out strings.Builder
+		stateStr := ColorGreen + "enabled" + ColorReset
+		if !cfg.Enabled {
+			stateStr = ColorRed + "disabled" + ColorReset
+		}
+		out.WriteString(fmt.Sprintf("Flags: X - disabled\nReverse Proxy Master: %s | HTTP Port: %d | HTTPS Port: %d\n", stateStr, cfg.HTTPPort, cfg.HTTPSPort))
+
+		tbl := NewTable("Flags", "Name", "Domains", "Path", "Target", "Proto", "SSL Cert", "Requests")
+		for _, r := range rules {
+			flag := " "
+			if !r.Enabled {
+				flag = "X"
+			}
+			doms := strings.Join(r.Domains, ",")
+			if doms == "" {
+				doms = "*"
+			}
+			cert := r.Certificate
+			if cert == "" {
+				cert = "none"
+			}
+			reqCount := fmt.Sprintf("%d", r.Stats.Requests)
+			tbl.AddRow(flag, r.Name, doms, r.Path, r.TargetURL, r.Protocol, cert, reqCount)
+		}
+		out.WriteString(tbl.String())
+		return out.String()
+	}
+
+	if parts[0] == "status" {
+		cfg := e.proxyMgr.GetConfig()
+		var totalReq uint64
+		for _, r := range cfg.Rules {
+			totalReq += r.Stats.Requests
+		}
+		return fmt.Sprintf("Reverse Proxy Status:\n  Enabled:        %v\n  HTTP Port:      %d\n  HTTPS Port:     %d\n  Rules Count:    %d\n  Total Requests: %d\n  Default Cert:   %s\n",
+			cfg.Enabled, cfg.HTTPPort, cfg.HTTPSPort, len(cfg.Rules), totalReq, cfg.DefaultCert)
+	}
+
+	if user.Role != auth.RoleFull {
+		return ColorRed + "Permission denied: admin role required\n" + ColorReset
+	}
+
+	sub := strings.ToLower(parts[0])
+	switch sub {
+	case "add":
+		_, params := parseArgs(parts[1:])
+		name := params["name"]
+		target := params["target"]
+		if target == "" {
+			target = params["target-url"]
+		}
+		if name == "" || target == "" {
+			return ColorRed + "Usage: /ip reverse-proxy add name=<name> target=<url> [domains=d1,d2] [path=<path>] [protocol=http|https|both] [certificate=<cert>] [strip-path=yes|no] [http-to-https=yes|no]\n" + ColorReset
+		}
+
+		var domains []string
+		if dStr, ok := params["domains"]; ok {
+			for _, d := range strings.Split(dStr, ",") {
+				if d = strings.TrimSpace(d); d != "" {
+					domains = append(domains, d)
+				}
+			}
+		}
+
+		pfx := params["path"]
+		if pfx == "" {
+			pfx = "/"
+		}
+
+		proto := params["protocol"]
+		if proto == "" {
+			proto = "both"
+		}
+
+		stripPath := (params["strip-path"] == "yes" || params["strip-path"] == "true")
+		httpToHttps := (params["http-to-https"] == "yes" || params["http-to-https"] == "true")
+		insecureTLS := (params["insecure-tls"] == "yes" || params["insecure-tls"] == "true")
+
+		rule, err := e.proxyMgr.SaveRule(&reverseproxy.Rule{
+			Name:        name,
+			Enabled:     true,
+			Domains:     domains,
+			Path:        pfx,
+			TargetURL:   target,
+			StripPath:   stripPath,
+			Protocol:    proto,
+			Certificate: params["certificate"],
+			HTTPToHTTPS: httpToHttps,
+			InsecureTLS: insecureTLS,
+			Comment:     params["comment"],
+		})
+		if err != nil {
+			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("Proxy rule %q (ID: %s) added successfully.\n", rule.Name, rule.ID) + ColorReset
+
+	case "remove", "delete":
+		if len(parts) < 2 {
+			return ColorRed + "Usage: /ip reverse-proxy remove <id>\n" + ColorReset
+		}
+		id := parts[1]
+		if err := e.proxyMgr.DeleteRule(id); err != nil {
+			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("Rule %q removed.\n", id) + ColorReset
+
+	case "enable":
+		if len(parts) < 2 {
+			return ColorRed + "Usage: /ip reverse-proxy enable <id>\n" + ColorReset
+		}
+		id := parts[1]
+		if err := e.proxyMgr.SetRuleState(id, true); err != nil {
+			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("Rule %q enabled.\n", id) + ColorReset
+
+	case "disable":
+		if len(parts) < 2 {
+			return ColorRed + "Usage: /ip reverse-proxy disable <id>\n" + ColorReset
+		}
+		id := parts[1]
+		if err := e.proxyMgr.SetRuleState(id, false); err != nil {
+			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("Rule %q disabled.\n", id) + ColorReset
+
+	default:
+		return ColorRed + "Usage: /ip reverse-proxy [print|status|add|set|remove|enable|disable]\n" + ColorReset
+	}
 }
 
 // Helpers for sorting/filtering
