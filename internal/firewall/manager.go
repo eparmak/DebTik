@@ -349,6 +349,9 @@ func (m *FirewallManager) ListFilterRules() []FilterRule {
 func (m *FirewallManager) SaveFilterRule(r FilterRule) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := validateChainPlacement("filter", r); err != nil {
+		return err
+	}
 
 	if r.ID == "" {
 		r.ID = fmt.Sprintf("filter-%d", time.Now().UnixNano())
@@ -452,8 +455,8 @@ func (m *FirewallManager) ListNATRules() []NATRule {
 func (m *FirewallManager) SaveNATRule(r NATRule) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if strings.EqualFold(strings.TrimSpace(r.Action), "dst-nat") && !strings.EqualFold(strings.TrimSpace(r.Chain), "dstnat") {
-		return fmt.Errorf("dst-nat action requires the dstnat chain")
+	if err := validateChainPlacement("nat", r); err != nil {
+		return err
 	}
 
 	if r.ID == "" {
@@ -558,6 +561,9 @@ func (m *FirewallManager) ListMangleRules() []MangleRule {
 func (m *FirewallManager) SaveMangleRule(r MangleRule) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := validateChainPlacement("mangle", r); err != nil {
+		return err
+	}
 
 	if r.ID == "" {
 		r.ID = fmt.Sprintf("mangle-%d", time.Now().UnixNano())

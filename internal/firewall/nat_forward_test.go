@@ -105,3 +105,44 @@ print('UDP and TCP forwarded successfully',flush=True)`
 		t.Fatal("client timed out")
 	}
 }
+
+func TestLocalOutputDNATInNamespace(t *testing.T) {
+	if os.Getenv("DEBTIK_NAT_INTEGRATION") != "1" {
+		t.Skip("isolated network namespace required")
+	}
+	if out, err := exec.Command("ip", "link", "set", "lo", "up").CombinedOutput(); err != nil {
+		t.Fatalf("loopback: %s: %v", out, err)
+	}
+	server, err := net.ListenPacket("udp4", "127.0.0.2:1053")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	go func() {
+		b := make([]byte, 16)
+		n, a, e := server.ReadFrom(b)
+		if e == nil {
+			server.WriteTo(b[:n], a)
+		}
+	}()
+	rule := NATRule{ID: "nat-local", Chain: "output", Action: "dst-nat", Protocol: "udp", DstAddress: "127.0.0.1", DstPort: "53", ToAddresses: "127.0.0.2", ToPorts: "1053"}
+	if err := ValidateRule("nat", rule); err != nil {
+		t.Fatal(err)
+	}
+	if err := ApplyDualStack(nil, []NATRule{rule}, nil); err != nil {
+		t.Fatal(err)
+	}
+	client, err := net.DialTimeout("udp4", "127.0.0.1:53", 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	client.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err := client.Write([]byte("dns")); err != nil {
+		t.Fatal(err)
+	}
+	b := make([]byte, 3)
+	if n, err := client.Read(b); err != nil || string(b[:n]) != "dns" {
+		t.Fatalf("local DNAT response %q: %v", b[:n], err)
+	}
+}

@@ -360,5 +360,55 @@ func ValidateRule(kind string, rule any) error {
 	if kind != "filter" && kind != "nat" && kind != "mangle" {
 		return fmt.Errorf("unknown firewall rule kind")
 	}
-	return validateRule(kind, rule)
+	if err := validateRule(kind, rule); err != nil {
+		return err
+	}
+	return validateChainPlacement(kind, rule)
+}
+
+// Validate new and edited rules without changing the interpretation of saved rules.
+func validateChainPlacement(kind string, rule any) error {
+	v := values(rule)
+	chain := strings.ToLower(strings.TrimSpace(text(v, "chain")))
+	if kind != "nat" && (chain == "srcnat" || chain == "dstnat") {
+		return fmt.Errorf("chain %s is available in the nat table only", chain)
+	}
+	if kind == "nat" {
+		switch chain {
+		case "dstnat":
+			chain = "prerouting"
+		case "srcnat":
+			chain = "postrouting"
+		}
+	}
+	reserved := map[string]bool{"input": true, "output": true, "forward": true, "prerouting": true, "postrouting": true}
+	if !reserved[chain] {
+		return nil
+	} // User chains are reached through an explicit jump.
+	if kind == "filter" && (chain == "prerouting" || chain == "postrouting") || kind == "nat" && chain == "forward" {
+		return fmt.Errorf("chain %s is not available in the %s table", chain, kind)
+	}
+	if (chain == "output" || chain == "postrouting") && (text(v, "in_interface") != "" || text(v, "in_interface_list") != "" || text(v, "in_bridge_port") != "") {
+		return fmt.Errorf("chain %s cannot match an incoming interface", chain)
+	}
+	if (chain == "input" || chain == "prerouting") && (text(v, "out_interface") != "" || text(v, "out_interface_list") != "" || text(v, "out_bridge_port") != "") {
+		return fmt.Errorf("chain %s cannot match an outgoing interface", chain)
+	}
+	if kind == "nat" {
+		switch text(v, "action") {
+		case "dst-nat", "redirect":
+			if chain != "prerouting" && chain != "output" {
+				return fmt.Errorf("%s requires prerouting/dstnat or output", text(v, "action"))
+			}
+		case "masquerade":
+			if chain != "postrouting" {
+				return fmt.Errorf("masquerade requires postrouting/srcnat")
+			}
+		case "src-nat":
+			if chain != "postrouting" && chain != "input" {
+				return fmt.Errorf("src-nat requires postrouting/srcnat or input")
+			}
+		}
+	}
+	return nil
 }
