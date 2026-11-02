@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -230,6 +231,9 @@ func (m *Manager) applyBirdConfig() error {
 	sb.WriteString("            if source = RTS_RIP then {\n")
 	sb.WriteString("                krt_metric = 120;\n")
 	sb.WriteString("            }\n")
+	sb.WriteString("            if source ~ [ RTS_STATIC, RTS_INHERIT ] then {\n")
+	sb.WriteString("                krt_metric = 255;\n")
+	sb.WriteString("            }\n")
 	sb.WriteString("            accept;\n")
 	sb.WriteString("        };\n")
 	sb.WriteString("    };\n")
@@ -439,7 +443,7 @@ func (m *Manager) applyBirdConfig() error {
 					exportSources = append(exportSources, `source = RTS_DEVICE`)
 				}
 				if peer.RedistStatic || m.config.BGPInstance.RedistributeStatic {
-					exportSources = append(exportSources, `source = RTS_STATIC`)
+					exportSources = append(exportSources, `source ~ [ RTS_STATIC, RTS_INHERIT ]`)
 				}
 				if peer.RedistOSPF || m.config.BGPInstance.RedistributeOSPF {
 					exportSources = append(exportSources, `source = RTS_OSPF`)
@@ -490,7 +494,7 @@ func (m *Manager) applyBirdConfig() error {
 		sb.WriteString("        import filter { krt_metric = 110; accept; };\n")
 
 		var ospfExports []string
-		ospfExports = append(ospfExports, "RTS_STATIC")
+		ospfExports = append(ospfExports, "RTS_STATIC", "RTS_INHERIT")
 		if inst.RedistributeConnected || m.config.OSPFInstance.RedistributeConnected {
 			ospfExports = append(ospfExports, "RTS_DEVICE")
 		}
@@ -667,11 +671,103 @@ func (m *Manager) applyBirdConfig() error {
 		return fmt.Errorf("BIRD reload failed: %s: %w", string(reloadOut), reloadErr)
 	}
 
+	// Synchronize kernel blackhole routes (distance 255) for all active advertised prefixes
+	m.syncKernelBlackholeRoutes()
+
 	return nil
 }
 
 func birdcExec(cmd string) ([]byte, error) {
 	return exec.Command("birdc", cmd).CombinedOutput()
+}
+
+// syncKernelBlackholeRoutes ensures all BGP advertised networks (global BGP networks and peer OutputNetworks)
+// have corresponding blackhole routes with metric 255 installed in the Linux kernel routing table.
+// This guarantees that BGP can announce these prefixes reliably into the RIB/FIB, while ensuring any active
+// connected/local routes take precedence (metric 0 < metric 255) and prevents routing loops if subnets are incomplete.
+func (m *Manager) syncKernelBlackholeRoutes() {
+	desired := make(map[string]bool)
+	if m.config.BGPInstance.Enabled {
+		for _, n := range m.config.BGPNetworks {
+			cidr := strings.TrimSpace(n.Network)
+			if !n.Disabled && cidr != "" {
+				if _, _, err := net.ParseCIDR(cidr); err == nil {
+					desired[cidr] = true
+				}
+			}
+		}
+		for _, p := range m.config.BGPPeers {
+			if p.Disabled {
+				continue
+			}
+			for _, on := range p.OutputNetworks {
+				cidr := strings.TrimSpace(on)
+				if cidr != "" {
+					if _, _, err := net.ParseCIDR(cidr); err == nil {
+						desired[cidr] = true
+					}
+				}
+			}
+		}
+	}
+
+	// Query existing kernel blackhole routes with metric 255
+	out, err := exec.Command("ip", "route", "show", "type", "blackhole").Output()
+	existing := make(map[string]bool)
+	if err == nil {
+		lines := strings.Split(string(out), "\n")
+		for _, line := range lines {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			parts := strings.Fields(line)
+			if len(parts) >= 2 && parts[0] == "blackhole" {
+				dst := parts[1]
+				if strings.Contains(line, "metric 255") {
+					existing[dst] = true
+				}
+			}
+		}
+	}
+
+	// Install desired blackhole routes with metric 255 proto static
+	for cidr := range desired {
+		if !existing[cidr] {
+			cmd := exec.Command("ip", "route", "replace", "blackhole", cidr, "metric", "255", "proto", "static")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				log.Printf("[DynamicRouting] Warning: failed to install kernel blackhole route %s: %s (%v)", cidr, string(out), err)
+			} else {
+				log.Printf("[DynamicRouting] Installed kernel blackhole route %s with metric 255 (BGP advertised)", cidr)
+			}
+		}
+	}
+
+	// Cleanup any obsolete blackhole routes that were previously installed with metric 255
+	// Check static_routes.json first to ensure we don't delete user's manual static routes
+	userManualStaticBlackholes := make(map[string]bool)
+	if data, err := os.ReadFile("/etc/proxmox-router/routing/static_routes.json"); err == nil {
+		var userRoutes []struct {
+			DstAddress string `json:"dst_address"`
+			Gateway    string `json:"gateway"`
+			Action     string `json:"action"`
+			Disabled   bool   `json:"disabled"`
+		}
+		if json.Unmarshal(data, &userRoutes) == nil {
+			for _, ur := range userRoutes {
+				if !ur.Disabled && (strings.EqualFold(ur.Gateway, "blackhole") || strings.EqualFold(ur.Action, "blackhole")) {
+					userManualStaticBlackholes[strings.TrimSpace(ur.DstAddress)] = true
+				}
+			}
+		}
+	}
+
+	for cidr := range existing {
+		if !desired[cidr] && !userManualStaticBlackholes[cidr] {
+			_ = exec.Command("ip", "route", "del", "blackhole", cidr, "metric", "255").Run()
+			log.Printf("[DynamicRouting] Removed obsolete kernel blackhole route %s metric 255", cidr)
+		}
+	}
 }
 
 // -------------------------------------------------------------

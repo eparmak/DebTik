@@ -17,6 +17,7 @@ type RouteItem struct {
 	ECMP         bool   `json:"ecmp"`          // Equal-Cost Multi-Path route (MikroTik 'E' flag)
 	Multicast    bool   `json:"multicast"`     // Multicast / IGMP route (224.0.0.0/4 or kernel multicast)
 	IsMultiPath  bool   `json:"is_multipath"`  // Linux kernel multipath nexthop
+	Action       string `json:"action,omitempty"`      // "lookup", "blackhole", "unreachable"
 	Disabled     bool   `json:"disabled"`      // MikroTik 'X' flag
 	Comment      string `json:"comment,omitempty"`
 

@@ -416,6 +416,11 @@ func (m *RoutingManager) listLiveRoutesLocked() []RouteItem {
 			}
 
 			ifName := linkMap[r.LinkIndex]
+			act := "lookup"
+			if r.Type == 6 { // RTN_BLACKHOLE
+				gw = "blackhole"
+				act = "blackhole"
+			}
 
 			cleanDst := strings.ReplaceAll(dst, "/", "_")
 			cleanGw := gw
@@ -428,6 +433,7 @@ func (m *RoutingManager) listLiveRoutesLocked() []RouteItem {
 				ID:           routeID,
 				DstAddress:   dst,
 				Gateway:      gw,
+				Action:       act,
 				Interface:    ifName,
 				Distance:     r.Priority,
 				Protocol:     protoName,
@@ -797,26 +803,43 @@ func (m *RoutingManager) syncRouteGroupToKernel(dstAddress, routingTable string,
 		}
 		args = append(args, "proto", "static")
 		_ = exec.Command("ip", args...).Run()
+
+		// Also delete blackhole route variant if it existed
+		bhArgs := []string{"route", "del", "blackhole", normDst}
+		if distance > 0 {
+			bhArgs = append(bhArgs, "metric", strconv.Itoa(distance))
+		}
+		if tbl != "main" {
+			bhArgs = append(bhArgs, "table", tbl)
+		}
+		_ = exec.Command("ip", bhArgs...).Run()
 		return nil
 	}
 
 	if len(activeRoutes) == 1 {
 		r := activeRoutes[0]
-		args := []string{"route", "replace", normDst}
 		gw := strings.TrimSpace(r.Gateway)
-		if gw != "" {
-			if net.ParseIP(gw) != nil {
-				args = append(args, "via", gw)
-			} else {
-				args = append(args, "dev", gw)
+		isBlackhole := strings.EqualFold(gw, "blackhole") || strings.EqualFold(r.Action, "blackhole")
+
+		var args []string
+		if isBlackhole {
+			args = []string{"route", "replace", "blackhole", normDst}
+		} else {
+			args = []string{"route", "replace", normDst}
+			if gw != "" {
+				if net.ParseIP(gw) != nil {
+					args = append(args, "via", gw)
+				} else {
+					args = append(args, "dev", gw)
+				}
 			}
-		}
-		iface := strings.TrimSpace(r.Interface)
-		if iface != "" && gw != iface && (gw == "" || net.ParseIP(gw) != nil) {
-			args = append(args, "dev", iface)
-		}
-		if gw != "" && iface != "" && net.ParseIP(gw) != nil {
-			args = append(args, "onlink")
+			iface := strings.TrimSpace(r.Interface)
+			if iface != "" && gw != iface && (gw == "" || net.ParseIP(gw) != nil) {
+				args = append(args, "dev", iface)
+			}
+			if gw != "" && iface != "" && net.ParseIP(gw) != nil {
+				args = append(args, "onlink")
+			}
 		}
 		if distance > 0 {
 			args = append(args, "metric", strconv.Itoa(distance))
