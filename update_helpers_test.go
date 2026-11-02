@@ -27,7 +27,11 @@ func TestRefreshLegacyUpdater(t *testing.T) {
 	if err = RefreshUpdateHelpers(dir); err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]string{"debtik-update": string(updateHelper), "debtik-release-version": string(versionHelper)} {
+	for name, want := range map[string]string{
+		"debtik-update":               string(updateHelper),
+		"debtik-release-version":      string(versionHelper),
+		"debtik-install-dependencies": string(dependenciesHelper),
+	} {
 		got, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil || string(got) != want {
 			t.Fatalf("%s was not refreshed: %v", name, err)

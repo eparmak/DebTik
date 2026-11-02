@@ -16,6 +16,9 @@ var updateHelper []byte
 //go:embed scripts/release-version.py
 var versionHelper []byte
 
+//go:embed scripts/install-dependencies.sh
+var dependenciesHelper []byte
+
 // RefreshUpdateHelpers refreshes an existing installation, without creating one
 // when the server is run from a development checkout.
 func RefreshUpdateHelpers(dir string) error {
@@ -27,7 +30,11 @@ func RefreshUpdateHelpers(dir string) error {
 	for _, helper := range []struct {
 		name string
 		data []byte
-	}{{"debtik-update", updateHelper}, {"debtik-release-version", versionHelper}} {
+	}{
+		{"debtik-update", updateHelper},
+		{"debtik-release-version", versionHelper},
+		{"debtik-install-dependencies", dependenciesHelper},
+	} {
 		if err := writeHelper(dir, helper.name, helper.data); err != nil {
 			return err
 		}

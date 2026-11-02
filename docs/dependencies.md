@@ -1,15 +1,15 @@
-# Installation dependencies (1.2.2)
+# Installation and update dependencies
 
 `install.sh` invokes `scripts/install-dependencies.sh` as the single dependency
-manifest. Both the full installation and `--dependencies-only` use it;
-`--check-dependencies` verifies package status, executable availability and Go
-version without installing anything. Debian 13, systemd and root are required.
+manifest. Full installation, `--dependencies-only`, and Git upgrades (`debtik-update`)
+all use it; `--check-dependencies` verifies package status, executable availability and Go
+version without installing anything. Debian 13 (or Proxmox VE), systemd and root are required.
 
 | Feature | Debian packages |
 | --- | --- |
 | Shell and system management | bash, coreutils, grep, gawk, sed, findutils, util-linux, systemd, procps, kmod, tzdata |
 | Downloads, Git, SSH repositories and helpers | ca-certificates, curl, git, openssh-client, tar, python3, openssl |
-| Interfaces, bridges and firewall | iproute2, bridge-utils, iptables, ipset, conntrack |
+| Interfaces, bridges, diagnostics and firewall | iproute2, bridge-utils, iptables, ipset, conntrack, ethtool, tcpdump |
 | WireGuard | wireguard-tools |
 | VRRP and dynamic routing | keepalived, bird2 |
 | DHCP/DNS | dnsmasq, isc-dhcp-client |
@@ -52,9 +52,16 @@ ACME issuance and renewal are implemented in Go; external certbot is not a
 runtime dependency. Kernel capabilities such as WireGuard, bridge networking and
 network administration permissions must be provided by the host/container.
 
-Git application updates currently replace binaries and updater helpers. Use the
-latest checkout's `./install.sh --dependencies-only` to synchronize dependencies
-on an existing installation; the updater does not run apt automatically.
+Git application updates (`debtik-update`, triggered from the Web UI or CLI)
+automatically synchronize and install dependencies prior to compiling and activating
+the new release. The updater runs `scripts/install-dependencies.sh` from the target
+release, ensuring newly required Debian packages, mstpd bridge routing tools, and
+matching Go toolchains are fully installed and verified before building. If dependency
+synchronization fails, the update aborts cleanly before stopping or modifying the
+active DebTik service.
+The dependency installer helper is also installed to `/usr/local/libexec/debtik-install-dependencies`
+and refreshed automatically on startup. Standalone checks can be performed via
+`install.sh --check-dependencies` or `/usr/local/libexec/debtik-install-dependencies --check`.
 
 ## Verification
 
