@@ -73,6 +73,49 @@ func (m *RoutingManager) load() {
 	if data, err := os.ReadFile(CustomTablesStorePath); err == nil {
 		_ = json.Unmarshal(data, &m.customTables)
 	}
+
+	// Deduplicate static routes: if duplicates exist, keep the latest entry
+	seenIDs := make(map[string]bool)
+	seenKeys := make(map[string]bool)
+	var dedupedRev []RouteItem
+	hasDups := false
+
+	// Traverse from end to start so latest updates take precedence
+	for i := len(m.staticRoutes) - 1; i >= 0; i-- {
+		r := m.staticRoutes[i]
+		if r.ID == "" {
+			r.ID = fmt.Sprintf("route-%d", time.Now().UnixNano())
+		}
+		normDst := normalizeDst(r.DstAddress)
+		tbl := r.RoutingTable
+		if tbl == "" {
+			tbl = "main"
+		}
+		gw := strings.TrimSpace(r.Gateway)
+		iface := strings.TrimSpace(r.Interface)
+		routeKey := fmt.Sprintf("%s|%s|%s|%s|%d", normDst, tbl, gw, iface, r.Distance)
+
+		if seenIDs[r.ID] || seenKeys[routeKey] {
+			log.Printf("[RouteManager] Pruning duplicate static route on load: ID=%s dst=%s gw=%s iface=%s", r.ID, r.DstAddress, r.Gateway, r.Interface)
+			hasDups = true
+			continue
+		}
+		seenIDs[r.ID] = true
+		seenKeys[routeKey] = true
+		dedupedRev = append(dedupedRev, r)
+	}
+
+	// Reverse back to original order
+	var deduped []RouteItem
+	for i := len(dedupedRev) - 1; i >= 0; i-- {
+		deduped = append(deduped, dedupedRev[i])
+	}
+
+	if hasDups {
+		m.staticRoutes = deduped
+		_ = m.save()
+	}
+
 	for i := range m.staticRoutes {
 		if !m.staticRoutes[i].Disabled && m.staticRoutes[i].HealthStatus != "offline" {
 			m.staticRoutes[i].Active = true
@@ -458,11 +501,23 @@ func (m *RoutingManager) ListRoutes() []RouteItem {
 	liveRoutes := m.listLiveRoutesLocked()
 
 	// Merge static routes that might be disabled or have custom metadata
+	matchedLive := make(map[int]bool)
 	for _, sr := range m.staticRoutes {
+		normSrDst := normalizeDst(sr.DstAddress)
 		found := false
 		for i, lr := range liveRoutes {
+			if matchedLive[i] {
+				continue
+			}
+			if normalizeDst(lr.DstAddress) != normSrDst {
+				continue
+			}
+			if lr.RoutingTable != sr.RoutingTable {
+				continue
+			}
 			gwMatches := sr.Gateway == "" || lr.Gateway == sr.Gateway || lr.Interface == sr.Gateway || (sr.Interface != "" && lr.Interface == sr.Interface)
-			if lr.DstAddress == sr.DstAddress && lr.RoutingTable == sr.RoutingTable && gwMatches {
+			if gwMatches {
+				matchedLive[i] = true
 				liveRoutes[i].Comment = sr.Comment
 				liveRoutes[i].Static = true
 				liveRoutes[i].Dynamic = false
@@ -502,13 +557,13 @@ func (m *RoutingManager) ListRoutes() []RouteItem {
 	groupCounts := make(map[string]int)
 	for _, r := range liveRoutes {
 		if r.Active && !r.Disabled {
-			key := fmt.Sprintf("%s|%s|%d", r.DstAddress, r.RoutingTable, r.Distance)
+			key := fmt.Sprintf("%s|%s|%d", normalizeDst(r.DstAddress), r.RoutingTable, r.Distance)
 			groupCounts[key]++
 		}
 	}
 
 	for i := range liveRoutes {
-		key := fmt.Sprintf("%s|%s|%d", liveRoutes[i].DstAddress, liveRoutes[i].RoutingTable, liveRoutes[i].Distance)
+		key := fmt.Sprintf("%s|%s|%d", normalizeDst(liveRoutes[i].DstAddress), liveRoutes[i].RoutingTable, liveRoutes[i].Distance)
 		if liveRoutes[i].IsMultiPath || (liveRoutes[i].Active && !liveRoutes[i].Disabled && groupCounts[key] > 1) {
 			liveRoutes[i].ECMP = true
 		}
@@ -561,53 +616,62 @@ func (m *RoutingManager) SaveRoute(r RouteItem) (err error) {
 	dirty = true
 	r.Static = true
 
-	// 1. If old route details are provided from edit modal, remove old route first
-	if r.OldDstAddress != "" {
-		oldDist := 0
-		if r.OldDistance != nil {
-			oldDist = *r.OldDistance
-		}
-		oldRoute := RouteItem{
-			DstAddress:   r.OldDstAddress,
-			Gateway:      r.OldGateway,
-			RoutingTable: r.OldRoutingTable,
-			Distance:     oldDist,
-			Interface:    r.OldInterface,
-		}
-		_ = m.removeRouteFromKernel(oldRoute)
-	}
-
-	// 2. If existing entry in m.staticRoutes exists, remove its old route from kernel
+	origID := r.ID
 	foundIndex := -1
-	for i, existing := range m.staticRoutes {
-		matchByID := r.ID != "" && existing.ID == r.ID
-		matchByExactParams := r.ID == "" &&
-			normalizeDst(existing.DstAddress) == normalizeDst(r.DstAddress) &&
-			existing.RoutingTable == r.RoutingTable &&
-			existing.Gateway == r.Gateway &&
-			existing.Interface == r.Interface &&
-			existing.Distance == r.Distance
 
-		if matchByID || matchByExactParams {
-			foundIndex = i
-			_ = m.removeRouteFromKernel(existing)
-			break
-		}
-	}
-
-	// 3. If r.ID starts with kr- (kernel static route being edited/adopted), remove it from kernel
-	if strings.HasPrefix(r.ID, "kr-") {
-		for _, lr := range m.listLiveRoutesLocked() {
-			if lr.ID == r.ID {
-				_ = m.removeRouteFromKernel(lr)
+	// 1. Direct ID match in static routes (if not a temporary/kernel route ID)
+	if r.ID != "" && !strings.HasPrefix(r.ID, "kr-") {
+		for i, existing := range m.staticRoutes {
+			if existing.ID == r.ID {
+				foundIndex = i
 				break
 			}
 		}
-		r.ID = fmt.Sprintf("route-%d", time.Now().UnixNano())
 	}
 
-	if r.ID == "" {
-		r.ID = fmt.Sprintf("route-%d", time.Now().UnixNano())
+	// 2. Match by OldDstAddress / OldGateway passed from the edit modal
+	if foundIndex == -1 && r.OldDstAddress != "" {
+		normOldDst := normalizeDst(r.OldDstAddress)
+		oldTable := r.OldRoutingTable
+		if oldTable == "" {
+			oldTable = "main"
+		}
+		for i, existing := range m.staticRoutes {
+			exTbl := existing.RoutingTable
+			if exTbl == "" {
+				exTbl = "main"
+			}
+			if normalizeDst(existing.DstAddress) == normOldDst && exTbl == oldTable {
+				oldGwMatches := r.OldGateway == "" ||
+					existing.Gateway == r.OldGateway ||
+					existing.Interface == r.OldGateway ||
+					(r.OldInterface != "" && existing.Interface == r.OldInterface)
+				if oldGwMatches {
+					foundIndex = i
+					break
+				}
+			}
+		}
+	}
+
+	// 3. Match by target DstAddress + Table + Gateway/Interface (prevent duplicates on re-save)
+	if foundIndex == -1 {
+		normNewDst := normalizeDst(r.DstAddress)
+		for i, existing := range m.staticRoutes {
+			exTbl := existing.RoutingTable
+			if exTbl == "" {
+				exTbl = "main"
+			}
+			if normalizeDst(existing.DstAddress) == normNewDst && exTbl == r.RoutingTable {
+				gwMatches := (existing.Gateway != "" && existing.Gateway == r.Gateway) ||
+					(existing.Interface != "" && existing.Interface == r.Interface) ||
+					(existing.Gateway == "" && r.Gateway == "")
+				if gwMatches {
+					foundIndex = i
+					break
+				}
+			}
+		}
 	}
 
 	if r.CheckInterval <= 0 {
@@ -628,16 +692,55 @@ func (m *RoutingManager) SaveRoute(r RouteItem) (err error) {
 		r.HealthStatus = "none"
 	}
 
+	var oldRouteToClean *RouteItem
 	if foundIndex >= 0 {
-		if r.HealthStatus == "checking" && m.staticRoutes[foundIndex].HealthStatus != "" && m.staticRoutes[foundIndex].CheckGateway == r.CheckGateway {
-			r.HealthStatus = m.staticRoutes[foundIndex].HealthStatus
-			r.HealthRTT = m.staticRoutes[foundIndex].HealthRTT
-			r.HealthLossPct = m.staticRoutes[foundIndex].HealthLossPct
-			r.HealthLastCheck = m.staticRoutes[foundIndex].HealthLastCheck
+		oldExisting := m.staticRoutes[foundIndex]
+		r.ID = oldExisting.ID // Preserve persistent ID!
+
+		if normalizeDst(oldExisting.DstAddress) != normalizeDst(r.DstAddress) ||
+			oldExisting.RoutingTable != r.RoutingTable ||
+			oldExisting.Distance != r.Distance {
+			oldCopy := oldExisting
+			oldRouteToClean = &oldCopy
+		}
+
+		if r.HealthStatus == "checking" && oldExisting.HealthStatus != "" && oldExisting.CheckGateway == r.CheckGateway {
+			r.HealthStatus = oldExisting.HealthStatus
+			r.HealthRTT = oldExisting.HealthRTT
+			r.HealthLossPct = oldExisting.HealthLossPct
+			r.HealthLastCheck = oldExisting.HealthLastCheck
 		}
 		m.staticRoutes[foundIndex] = r
 	} else {
+		if r.ID == "" || strings.HasPrefix(r.ID, "kr-") {
+			r.ID = fmt.Sprintf("route-%d", time.Now().UnixNano())
+		}
+		// If adopting a live kernel route not in staticRoutes, remove it from direct kernel routes
+		if strings.HasPrefix(origID, "kr-") {
+			for _, lr := range m.listLiveRoutesLocked() {
+				if lr.ID == origID {
+					_ = m.deleteDirectKernelRoute(lr)
+					break
+				}
+			}
+		}
 		m.staticRoutes = append(m.staticRoutes, r)
+	}
+
+	if r.OldDstAddress != "" {
+		oldDist := 0
+		if r.OldDistance != nil {
+			oldDist = *r.OldDistance
+		}
+		if normalizeDst(r.OldDstAddress) != normalizeDst(r.DstAddress) || r.OldRoutingTable != r.RoutingTable || oldDist != r.Distance {
+			oldRouteToClean = &RouteItem{
+				DstAddress:   r.OldDstAddress,
+				Gateway:      r.OldGateway,
+				RoutingTable: r.OldRoutingTable,
+				Distance:     oldDist,
+				Interface:    r.OldInterface,
+			}
+		}
 	}
 
 	for i := range m.staticRoutes {
@@ -655,21 +758,16 @@ func (m *RoutingManager) SaveRoute(r RouteItem) (err error) {
 		return saveErr
 	}
 
+	// Clean up old route group if destination, routing table or distance changed
+	if oldRouteToClean != nil {
+		_ = m.syncRouteGroupToKernel(oldRouteToClean.DstAddress, oldRouteToClean.RoutingTable, oldRouteToClean.Distance)
+	}
+
+	// Apply updated/new route group to kernel
 	if err := m.syncRouteGroupToKernel(r.DstAddress, r.RoutingTable, r.Distance); err != nil {
 		return err
 	}
 	applied = true
-	if r.OldDstAddress != "" {
-		oldDist := 0
-		if r.OldDistance != nil {
-			oldDist = *r.OldDistance
-		}
-		if r.OldDstAddress != r.DstAddress || r.OldRoutingTable != r.RoutingTable || oldDist != r.Distance {
-			if err := m.syncRouteGroupToKernel(r.OldDstAddress, r.OldRoutingTable, oldDist); err != nil {
-				return err
-			}
-		}
-	}
 
 	return nil
 }
@@ -680,11 +778,45 @@ func (m *RoutingManager) DeleteRoute(id string) error {
 
 	var updated []RouteItem
 	var target *RouteItem
+
+	// 1. Direct ID match in static routes
 	for _, r := range m.staticRoutes {
 		if r.ID == id {
-			target = &r
+			targetCopy := r
+			target = &targetCopy
 		} else {
 			updated = append(updated, r)
+		}
+	}
+
+	// 2. If not found by direct ID, check if it's a live kernel route ID (e.g. kr-...)
+	if target == nil {
+		for _, lr := range m.listLiveRoutesLocked() {
+			if lr.ID == id {
+				// Check if any static route corresponds to this live route
+				matchIdx := -1
+				normLrDst := normalizeDst(lr.DstAddress)
+				for i, sr := range m.staticRoutes {
+					gwMatches := sr.Gateway == "" || lr.Gateway == sr.Gateway || lr.Interface == sr.Gateway || (sr.Interface != "" && lr.Interface == sr.Interface)
+					if normalizeDst(sr.DstAddress) == normLrDst && sr.RoutingTable == lr.RoutingTable && gwMatches {
+						matchIdx = i
+						break
+					}
+				}
+				if matchIdx >= 0 {
+					targetCopy := m.staticRoutes[matchIdx]
+					target = &targetCopy
+					for idx, r := range m.staticRoutes {
+						if idx != matchIdx {
+							updated = append(updated, r)
+						}
+					}
+					break
+				} else {
+					// Pure kernel route, not managed in static_routes.json
+					return m.deleteDirectKernelRoute(lr)
+				}
+			}
 		}
 	}
 
@@ -693,14 +825,6 @@ func (m *RoutingManager) DeleteRoute(id string) error {
 		_ = m.save()
 		_ = m.syncRouteGroupToKernel(target.DstAddress, target.RoutingTable, target.Distance)
 		return nil
-	}
-
-	// If not in staticRoutes, could be a live route (e.g. kr-...)
-	for _, lr := range m.listLiveRoutesLocked() {
-		if lr.ID == id {
-			_ = m.removeRouteFromKernel(lr)
-			return nil
-		}
 	}
 
 	return fmt.Errorf("route not found")
@@ -724,10 +848,28 @@ func (m *RoutingManager) SetRouteState(id string, disabled bool) error {
 		}
 	}
 
-	// If not in staticRoutes, could be a kernel static route to disable
-	if disabled {
-		for _, lr := range m.listLiveRoutesLocked() {
-			if lr.ID == id {
+	// If not in staticRoutes, could be a live route ID (kr-...)
+	for _, lr := range m.listLiveRoutesLocked() {
+		if lr.ID == id {
+			// Check if any static route corresponds to this live route
+			normLrDst := normalizeDst(lr.DstAddress)
+			for i := range m.staticRoutes {
+				gwMatches := m.staticRoutes[i].Gateway == "" || lr.Gateway == m.staticRoutes[i].Gateway || lr.Interface == m.staticRoutes[i].Gateway || (m.staticRoutes[i].Interface != "" && lr.Interface == m.staticRoutes[i].Interface)
+				if normalizeDst(m.staticRoutes[i].DstAddress) == normLrDst && m.staticRoutes[i].RoutingTable == lr.RoutingTable && gwMatches {
+					m.staticRoutes[i].Disabled = disabled
+					if !disabled && m.staticRoutes[i].HealthStatus != "offline" {
+						m.staticRoutes[i].Active = true
+					} else if disabled {
+						m.staticRoutes[i].Active = false
+					}
+					_ = m.save()
+					_ = m.syncRouteGroupToKernel(m.staticRoutes[i].DstAddress, m.staticRoutes[i].RoutingTable, m.staticRoutes[i].Distance)
+					return nil
+				}
+			}
+
+			// If pure kernel static route, adopt into staticRoutes as disabled
+			if disabled {
 				lr.Disabled = true
 				lr.Static = true
 				lr.Active = false
@@ -807,6 +949,19 @@ func (m *RoutingManager) syncRouteGroupToKernel(dstAddress, routingTable string,
 		}
 		args = append(args, "proto", "static")
 		_ = exec.Command("ip", args...).Run()
+
+		// Also delete without proto static in case route protocol differed
+		fbArgs := []string{"route", "del", normDst}
+		if distance > 0 {
+			fbArgs = append(fbArgs, "metric", strconv.Itoa(distance))
+		}
+		if tbl != "main" {
+			fbArgs = append(fbArgs, "table", tbl)
+		}
+		_ = exec.Command("ip", fbArgs...).Run()
+
+		// Bare fallback
+		_ = exec.Command("ip", "route", "del", normDst).Run()
 
 		// Also delete blackhole route variant if it existed
 		bhArgs := []string{"route", "del", "blackhole", normDst}
@@ -902,6 +1057,44 @@ func (m *RoutingManager) applyRouteToKernel(r RouteItem) error {
 
 func (m *RoutingManager) removeRouteFromKernel(r RouteItem) error {
 	return m.syncRouteGroupToKernel(r.DstAddress, r.RoutingTable, r.Distance)
+}
+
+func (m *RoutingManager) deleteDirectKernelRoute(r RouteItem) error {
+	normDst := normalizeDst(r.DstAddress)
+	args := []string{"route", "del", normDst}
+	gw := strings.TrimSpace(r.Gateway)
+	if gw != "" && net.ParseIP(gw) != nil {
+		args = append(args, "via", gw)
+	}
+	iface := strings.TrimSpace(r.Interface)
+	if iface != "" {
+		args = append(args, "dev", iface)
+	}
+	if r.RoutingTable != "" && r.RoutingTable != "main" {
+		args = append(args, "table", r.RoutingTable)
+	}
+	if r.Distance > 0 {
+		args = append(args, "metric", strconv.Itoa(r.Distance))
+	}
+	cmd := exec.Command("ip", args...)
+	if out, err := cmd.CombinedOutput(); err == nil {
+		return nil
+	} else {
+		log.Printf("[RouteManager] direct ip route del (%s): %s (%v), attempting fallback", strings.Join(args, " "), string(out), err)
+	}
+
+	fbArgs := []string{"route", "del", normDst}
+	if r.RoutingTable != "" && r.RoutingTable != "main" {
+		fbArgs = append(fbArgs, "table", r.RoutingTable)
+	}
+	if r.Distance > 0 {
+		fbArgs = append(fbArgs, "metric", strconv.Itoa(r.Distance))
+	}
+	if err := exec.Command("ip", fbArgs...).Run(); err == nil {
+		return nil
+	}
+
+	return exec.Command("ip", "route", "del", normDst).Run()
 }
 
 // ==================== Policy Rules (/ip route rule) ====================
