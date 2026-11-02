@@ -87,9 +87,9 @@ func (t *TunnelRunner) txLoopSecure() {
 	}
 	var packets [secureBatchSize]*securePacket
 	var nonce [24]byte
-	var comp []byte
+	var comp *adaptiveCompressor
 	if t.cfg.Compression {
-		comp = make([]byte, lz4.CompressBlockBound(t.cfg.MTU))
+		comp = newAdaptiveCompressor(t.cfg.MTU)
 	}
 	for {
 		var first *securePacket
@@ -125,12 +125,12 @@ func (t *TunnelRunner) txLoopSecure() {
 			flags := byte(0)
 			p.compressed = false
 			p.wire = p.n
-			if target != nil && t.secure.compressionEnabled() && len(comp) > 0 && p.n > 40 {
-				if n, err := lz4.CompressBlock(payload, comp, nil); err == nil && n > 0 && n < p.n-16 {
-					payload = comp[:n]
+			if target != nil && t.secure.compressionEnabled() && comp != nil {
+				if compressed, ok := comp.Compress(payload); ok {
+					payload = compressed
 					flags = FlagCompressedLZ4
 					p.compressed = true
-					p.wire = n
+					p.wire = len(compressed)
 				}
 			}
 			if target == nil {

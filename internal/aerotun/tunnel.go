@@ -188,7 +188,10 @@ func (t *TunnelRunner) txLoop() {
 		return
 	}
 	buf := make([]byte, maxPacketSize)
-	comp := make([]byte, lz4.CompressBlockBound(maxPacketSize))
+	var comp *adaptiveCompressor
+	if t.cfg.Compression {
+		comp = newAdaptiveCompressor(maxPacketSize)
+	}
 	for {
 		n, err := t.dev.Read(buf)
 		if err != nil {
@@ -211,10 +214,9 @@ func (t *TunnelRunner) txLoop() {
 		}
 		payload := buf[:n]
 		flags := byte(0)
-		if t.cfg.Compression && n > 40 {
-			size, err := lz4.CompressBlock(payload, comp, nil)
-			if err == nil && size > 0 && size < n-16 {
-				payload = comp[:size]
+		if comp != nil {
+			if compressed, ok := comp.Compress(payload); ok {
+				payload = compressed
 				flags = FlagCompressedLZ4
 			}
 		}
