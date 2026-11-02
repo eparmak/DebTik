@@ -4,13 +4,16 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"debtik/internal/auth"
+	"debtik/internal/backup"
 	"debtik/internal/bridge"
 	"debtik/internal/bwtest"
 	"debtik/internal/certs"
@@ -44,6 +47,7 @@ type Executor struct {
 	servicesMgr   *services.Manager
 	certMgr       *certs.CertManager
 	proxyMgr      *reverseproxy.Manager
+	backupMgr     *backup.Manager
 }
 
 func NewExecutor(
@@ -62,7 +66,11 @@ func NewExecutor(
 	servicesMgr *services.Manager,
 	certMgr *certs.CertManager,
 	proxyMgr *reverseproxy.Manager,
+	backupMgr *backup.Manager,
 ) *Executor {
+	if backupMgr == nil {
+		backupMgr = backup.NewManager("", "", "", nil)
+	}
 	return &Executor{
 		authMgr:       authMgr,
 		netMgr:        netMgr,
@@ -79,6 +87,7 @@ func NewExecutor(
 		servicesMgr:   servicesMgr,
 		certMgr:       certMgr,
 		proxyMgr:      proxyMgr,
+		backupMgr:     backupMgr,
 	}
 }
 
@@ -2327,6 +2336,93 @@ func (e *Executor) handleSystem(parts []string, user *auth.PublicUser) string {
 		}()
 		return ColorYellow + "System reboot initiated! Connection will terminate.\n" + ColorReset
 
+	case "backup":
+		if e.backupMgr == nil {
+			e.backupMgr = backup.NewManager("", "", "", nil)
+		}
+		if len(parts) < 2 {
+			return ColorYellow + "Usage: /system backup [save [name=...] [comment=...]] | [load name=...] | [print]\n" + ColorReset
+		}
+		action := parts[1]
+		switch action {
+		case "save":
+			if user.Role != auth.RoleFull {
+				return ColorRed + "Permission denied: admin role required\n" + ColorReset
+			}
+			_, params := parseArgs(parts[2:])
+			name := params["name"]
+			comment := params["comment"]
+			savedPath, manifest, err := e.backupMgr.SaveBackup(name, comment)
+			if err != nil {
+				return ColorRed + "Error creating backup: " + err.Error() + ColorReset + "\n"
+			}
+			fi, _ := os.Stat(savedPath)
+			size := int64(0)
+			if fi != nil {
+				size = fi.Size()
+			}
+			return ColorGreen + fmt.Sprintf("Configuration backup saved successfully:\n  File: %s\n  Size: %d bytes\n  Hostname: %s\n", filepath.Base(savedPath), size, manifest.Hostname) + ColorReset
+
+		case "print":
+			backups, err := e.backupMgr.ListLocalBackups()
+			if err != nil {
+				return ColorRed + "Error listing backups: " + err.Error() + ColorReset + "\n"
+			}
+			if len(backups) == 0 {
+				return "No backup archives found.\n"
+			}
+			b := strings.Builder{}
+			b.WriteString(ColorCyan + fmt.Sprintf("%-3s %-42s %-10s %-20s %s\n", "#", "NAME", "SIZE", "CREATED", "COMMENT") + ColorReset)
+			for i, bk := range backups {
+				sizeStr := fmt.Sprintf("%d B", bk.Size)
+				if bk.Size >= 1024*1024 {
+					sizeStr = fmt.Sprintf("%.1f MB", float64(bk.Size)/(1024*1024))
+				} else if bk.Size >= 1024 {
+					sizeStr = fmt.Sprintf("%.1f KB", float64(bk.Size)/1024)
+				}
+				b.WriteString(fmt.Sprintf("%-3d %-42s %-10s %-20s %s\n",
+					i,
+					bk.Filename,
+					sizeStr,
+					bk.ModTime.Format("2006-01-02 15:04:05"),
+					bk.Comment,
+				))
+			}
+			return b.String()
+
+		case "load":
+			if user.Role != auth.RoleFull {
+				return ColorRed + "Permission denied: admin role required to restore configuration\n" + ColorReset
+			}
+			_, params := parseArgs(parts[2:])
+			name := params["name"]
+			if name == "" {
+				return ColorRed + "Usage: /system backup load name=<backup-filename.zip>\n" + ColorReset
+			}
+			fullPath, err := e.backupMgr.GetLocalBackup(name)
+			if err != nil {
+				return ColorRed + "Backup file not found: " + err.Error() + ColorReset + "\n"
+			}
+			f, err := os.Open(fullPath)
+			if err != nil {
+				return ColorRed + "Cannot read backup file: " + err.Error() + ColorReset + "\n"
+			}
+			defer f.Close()
+			fi, err := f.Stat()
+			if err != nil {
+				return ColorRed + "Cannot stat backup file: " + err.Error() + ColorReset + "\n"
+			}
+			res, err := e.backupMgr.RestoreBackup(f, fi.Size())
+			if err != nil {
+				return ColorRed + "Restore failed: " + err.Error() + ColorReset + "\n"
+			}
+			e.backupMgr.TriggerRestart(1 * time.Second)
+			return ColorGreen + fmt.Sprintf("Configuration restored successfully from %s.\nAutomatic fallback saved: %s\nDebTik controller is reloading now...\n", name, filepath.Base(res.SafetyBackup)) + ColorReset
+
+		default:
+			return ColorRed + "Unknown backup action: " + action + ". Use save, load, or print.\n" + ColorReset
+		}
+
 	default:
 		return ColorRed + "Unknown system subcommand: " + sub + "\n" + ColorReset
 	}
@@ -2368,6 +2464,7 @@ func (e *Executor) showHelp() string {
 	b.WriteString("  /system                        - Router hardware and core controls\n")
 	b.WriteString("    /system resource print       - CPU, RAM, disk, uptime metrics\n")
 	b.WriteString("    /system identity             - Hostname identity (print, set name=...)\n")
+	b.WriteString("    /system backup               - Configuration backups (save, load, print)\n")
 	b.WriteString("    /system reboot               - Safe system restart\n")
 	b.WriteString("  quit / exit                    - Disconnect session\n")
 	return b.String()

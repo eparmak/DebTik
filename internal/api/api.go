@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"debtik/internal/auth"
+	"debtik/internal/backup"
 	"debtik/internal/bridge"
 	"debtik/internal/bwtest"
 	"debtik/internal/certs"
@@ -48,11 +49,15 @@ type Server struct {
 	servicesMgr   *services.Manager
 	certMgr       *certs.CertManager
 	proxyMgr      *reverseproxy.Manager
+	backupMgr     *backup.Manager
 	mux           *http.ServeMux
 	fsHandler     http.Handler
 }
 
-func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, dhcpServerMgr *dhcp.ServerManager, vrrpMgr *vrrp.Manager, bwtestMgr *bwtest.Manager, dnsMgr *dns.Manager, authMgr *auth.Manager, servicesMgr *services.Manager, certMgr *certs.CertManager, proxyMgr *reverseproxy.Manager, fsHandler http.Handler) *Server {
+func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, metaMgr *network.MetadataManager, vpnMgr *vpn.Manager, fwMgr *firewall.FirewallManager, routingMgr *routing.RoutingManager, dynRoutingMgr *dynamicrouting.Manager, bridgeMgr *bridge.BridgeManager, toolsMgr *tools.Manager, dhcpMgr *dhcp.Manager, dhcpServerMgr *dhcp.ServerManager, vrrpMgr *vrrp.Manager, bwtestMgr *bwtest.Manager, dnsMgr *dns.Manager, authMgr *auth.Manager, servicesMgr *services.Manager, certMgr *certs.CertManager, proxyMgr *reverseproxy.Manager, backupMgr *backup.Manager, fsHandler http.Handler) *Server {
+	if backupMgr == nil {
+		backupMgr = backup.NewManager("", "", "", nil)
+	}
 	s := &Server{
 		netMgr:        netMgr,
 		persistMgr:    persistMgr,
@@ -72,6 +77,7 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 		servicesMgr:   servicesMgr,
 		certMgr:       certMgr,
 		proxyMgr:      proxyMgr,
+		backupMgr:     backupMgr,
 		mux:           http.NewServeMux(),
 		fsHandler:     fsHandler,
 	}
@@ -84,6 +90,16 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/update/config", s.handleUpdateConfig)
 	s.mux.HandleFunc("POST /api/update/check", s.handleUpdateCheck)
 	s.mux.HandleFunc("POST /api/update/{action}", s.handleUpdateAction)
+
+	// Backup & Restore Endpoints
+	s.mux.HandleFunc("GET /api/system/backup/export", s.handleBackupExport)
+	s.mux.HandleFunc("GET /api/system/backup/download", s.handleBackupExport)
+	s.mux.HandleFunc("POST /api/system/backup/inspect", s.handleBackupInspect)
+	s.mux.HandleFunc("POST /api/system/backup/restore", s.handleBackupRestore)
+	s.mux.HandleFunc("GET /api/system/backups", s.handleBackupList)
+	s.mux.HandleFunc("GET /api/system/backups/{filename}", s.handleBackupDownloadLocal)
+	s.mux.HandleFunc("POST /api/system/backups/{filename}/restore", s.handleBackupRestoreLocal)
+
 	// API Endpoints
 	s.mux.HandleFunc("GET /api/system/status", s.handleSystemStatus)
 

@@ -17,6 +17,7 @@ import (
 
 	"debtik/internal/api"
 	"debtik/internal/auth"
+	"debtik/internal/backup"
 	"debtik/internal/bridge"
 	"debtik/internal/bwtest"
 	"debtik/internal/certs"
@@ -81,6 +82,8 @@ func main() {
 	proxyMgr := reverseproxy.NewManager("", certMgr)
 	defer proxyMgr.Stop()
 
+	backupMgr := backup.NewManager("", "", "", nil)
+
 	webHandler := web.Handler()
 
 	// Build Unified RouterOS CLI Executor
@@ -100,6 +103,7 @@ func main() {
 		servicesMgr,
 		certMgr,
 		proxyMgr,
+		backupMgr,
 	)
 
 	// Determine Telnet & SSH addresses from services config or flags
@@ -174,6 +178,7 @@ func main() {
 		servicesMgr,
 		certMgr,
 		proxyMgr,
+		backupMgr,
 		webHandler,
 	)
 

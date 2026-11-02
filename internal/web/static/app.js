@@ -16086,35 +16086,42 @@ function switchSettingsSubTab(sub) {
   state.settingsSubTab = sub;
   const btnDns = document.getElementById('btn-settings-subtab-dns');
   const btnSys = document.getElementById('btn-settings-subtab-system');
+  const btnBak = document.getElementById('btn-settings-subtab-backup');
   const tabDns = document.getElementById('settings-subtab-dns');
   const tabSys = document.getElementById('settings-subtab-system');
+  const tabBak = document.getElementById('settings-subtab-backup');
+
+  const activeClass = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 text-white transition flex items-center gap-1.5 cursor-pointer';
+  const inactiveClass = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white transition flex items-center gap-1.5 cursor-pointer';
+
+  if (btnDns) btnDns.className = inactiveClass;
+  if (btnSys) btnSys.className = inactiveClass;
+  if (btnBak) btnBak.className = inactiveClass;
+
+  tabDns?.classList.add('hidden');
+  tabSys?.classList.add('hidden');
+  tabBak?.classList.add('hidden');
 
   if (sub === 'dns') {
-    if (btnDns) {
-      btnDns.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 text-white transition flex items-center gap-1.5';
-    }
-    if (btnSys) {
-      btnSys.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white transition flex items-center gap-1.5';
-    }
+    if (btnDns) btnDns.className = activeClass;
     tabDns?.classList.remove('hidden');
-    tabSys?.classList.add('hidden');
     loadDNSSettings();
-  } else {
-    if (btnSys) {
-      btnSys.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-600 text-white transition flex items-center gap-1.5';
-    }
-    if (btnDns) {
-      btnDns.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:text-white transition flex items-center gap-1.5';
-    }
+  } else if (sub === 'system') {
+    if (btnSys) btnSys.className = activeClass;
     tabSys?.classList.remove('hidden');
-    tabDns?.classList.add('hidden');
     loadSystemSettings();
+  } else if (sub === 'backup') {
+    if (btnBak) btnBak.className = activeClass;
+    tabBak?.classList.remove('hidden');
+    loadBackupList();
   }
 }
 
 async function loadSettingsData(showLoading = false) {
   if (state.settingsSubTab === 'system') {
     await loadSystemSettings();
+  } else if (state.settingsSubTab === 'backup') {
+    await loadBackupList();
   } else {
     await loadDNSSettings();
   }
@@ -16451,6 +16458,329 @@ async function saveSystemSettings(e) {
     }
   } catch (err) {
     showToast('Error', err.message, 'error');
+  }
+}
+
+// =============================================================================
+//                       BACKUP & RESTORE MANAGER
+// =============================================================================
+
+state.selectedBackupFile = null;
+state.inspectedBackupManifest = null;
+state.pendingRestoreTarget = null;
+state.backupsList = [];
+
+async function exportBackupDownload() {
+  const btn = document.getElementById('btn-export-backup');
+  const commentInput = document.getElementById('backup-export-comment');
+  const comment = (commentInput?.value || '').trim();
+
+  const originalHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<span class="w-3.5 h-3.5 rounded-full border-2 border-white border-t-transparent animate-spin inline-block"></span> Generating Backup...`;
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/system/backup/export?comment=${encodeURIComponent(comment)}`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      showToast('Export Failed', err.message || 'Failed to generate backup archive', 'error');
+      return;
+    }
+
+    const blob = await res.blob();
+    const disposition = res.headers.get('Content-Disposition') || '';
+    let filename = 'debtik-backup.zip';
+    const match = disposition.match(/filename="?([^";]+)"?/);
+    if (match && match[1]) {
+      filename = match[1];
+    }
+
+    const blobUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      window.URL.revokeObjectURL(blobUrl);
+      a.remove();
+    }, 1000);
+
+    showToast('Backup Created', `Full configuration archive saved as ${filename}`, 'success');
+  } catch (err) {
+    showToast('Export Error', err.message || 'Network error during download', 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = originalHtml;
+    }
+  }
+}
+
+async function onBackupFileSelected(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+
+  const label = document.getElementById('backup-file-label');
+  if (label) {
+    label.innerText = `Selected: ${file.name} (${formatBytes(file.size)})`;
+  }
+
+  await inspectBackupFile(file);
+}
+
+async function inspectBackupFile(file) {
+  const preview = document.getElementById('backup-inspect-preview');
+  const restoreBtn = document.getElementById('btn-restore-backup');
+
+  const formData = new FormData();
+  formData.append('backup', file);
+
+  try {
+    const res = await fetch(`${API_BASE}/system/backup/inspect`, {
+      method: 'POST',
+      body: formData
+    });
+
+    const data = await res.json();
+    if (!res.ok || !data.success || !data.manifest) {
+      if (preview) preview.classList.add('hidden');
+      if (restoreBtn) restoreBtn.disabled = true;
+      showToast('Validation Error', data.message || 'Invalid or corrupted DebTik backup archive', 'error');
+      return;
+    }
+
+    const mf = data.manifest;
+    state.selectedBackupFile = file;
+    state.inspectedBackupManifest = mf;
+
+    const vEl = document.getElementById('backup-inspect-version');
+    const hEl = document.getElementById('backup-inspect-hostname');
+    const fEl = document.getElementById('backup-inspect-files');
+    const dEl = document.getElementById('backup-inspect-date');
+    const cEl = document.getElementById('backup-inspect-comment');
+
+    if (vEl) vEl.innerText = `DebTik v${escapeHtml(mf.debtik_version || '1.0')}`;
+    if (hEl) hEl.innerText = escapeHtml(mf.hostname || 'DebTik');
+    if (fEl) fEl.innerText = `${mf.files?.length || 0} items`;
+    if (dEl) dEl.innerText = mf.created_at ? new Date(mf.created_at).toLocaleString() : 'N/A';
+    if (cEl) cEl.innerText = mf.comment ? `"${escapeHtml(mf.comment)}"` : '';
+
+    if (preview) preview.classList.remove('hidden');
+    if (restoreBtn) restoreBtn.disabled = false;
+  } catch (err) {
+    if (preview) preview.classList.add('hidden');
+    if (restoreBtn) restoreBtn.disabled = true;
+    showToast('Inspection Failed', err.message || 'Failed to inspect backup file', 'error');
+  }
+}
+
+function confirmRestoreBackup(localFilename = null) {
+  const modal = document.getElementById('modal-restore-confirm');
+  const details = document.getElementById('modal-restore-details');
+  const progress = document.getElementById('modal-restore-progress');
+  const cancelBtn = document.getElementById('btn-cancel-restore');
+  const execBtn = document.getElementById('btn-execute-restore');
+
+  if (progress) progress.classList.add('hidden');
+  if (cancelBtn) cancelBtn.disabled = false;
+  if (execBtn) {
+    execBtn.disabled = false;
+    execBtn.innerText = 'Yes, Restore & Reload';
+  }
+
+  if (localFilename) {
+    state.pendingRestoreTarget = { type: 'local', filename: localFilename };
+    if (details) {
+      details.innerHTML = `<div>Source: <span class="text-white font-bold">Local Safety Backup</span></div>
+<div>File: <span class="text-cyan-400 font-bold">${escapeHtml(localFilename)}</span></div>`;
+    }
+  } else {
+    if (!state.selectedBackupFile || !state.inspectedBackupManifest) {
+      showToast('Error', 'Please select a valid backup archive first', 'error');
+      return;
+    }
+    state.pendingRestoreTarget = { type: 'file', file: state.selectedBackupFile };
+    const mf = state.inspectedBackupManifest;
+    if (details) {
+      details.innerHTML = `<div>Archive: <span class="text-white font-bold">${escapeHtml(state.selectedBackupFile.name)}</span> (${formatBytes(state.selectedBackupFile.size)})</div>
+<div>Origin Hostname: <span class="text-cyan-400 font-bold">${escapeHtml(mf.hostname)}</span></div>
+<div>Created: <span class="text-slate-300">${mf.created_at ? new Date(mf.created_at).toLocaleString() : 'N/A'}</span></div>
+<div>Files: <span class="text-emerald-400">${mf.files?.length || 0} configuration files</span></div>`;
+    }
+  }
+
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closeRestoreModal() {
+  const modal = document.getElementById('modal-restore-confirm');
+  if (modal) modal.classList.add('hidden');
+}
+
+async function executeRestoreBackup() {
+  const target = state.pendingRestoreTarget;
+  if (!target) return;
+
+  const progress = document.getElementById('modal-restore-progress');
+  const progressText = document.getElementById('modal-restore-progress-text');
+  const cancelBtn = document.getElementById('btn-cancel-restore');
+  const execBtn = document.getElementById('btn-execute-restore');
+
+  if (cancelBtn) cancelBtn.disabled = true;
+  if (execBtn) execBtn.disabled = true;
+  if (progress) progress.classList.remove('hidden');
+  if (progressText) progressText.innerText = 'Restoring configuration files into appliance...';
+
+  try {
+    let res;
+    if (target.type === 'file') {
+      const formData = new FormData();
+      formData.append('backup', target.file);
+      res = await fetch(`${API_BASE}/system/backup/restore`, {
+        method: 'POST',
+        body: formData
+      });
+    } else {
+      res = await fetch(`${API_BASE}/system/backups/${encodeURIComponent(target.filename)}/restore`, {
+        method: 'POST'
+      });
+    }
+
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      showToast('Restore Failed', data.message || 'Error occurred while restoring configuration', 'error');
+      if (cancelBtn) cancelBtn.disabled = false;
+      if (execBtn) execBtn.disabled = false;
+      if (progress) progress.classList.add('hidden');
+      return;
+    }
+
+    if (progressText) {
+      progressText.innerText = 'Configuration applied! DebTik appliance is reloading services, reconnecting...';
+    }
+
+    pollAfterRestoreReconnect();
+  } catch (err) {
+    showToast('Restore Error', err.message || 'Network error during restore', 'error');
+    if (cancelBtn) cancelBtn.disabled = false;
+    if (execBtn) execBtn.disabled = false;
+    if (progress) progress.classList.add('hidden');
+  }
+}
+
+function pollAfterRestoreReconnect() {
+  let attempts = 0;
+  const maxAttempts = 25;
+
+  const timer = setInterval(async () => {
+    attempts++;
+    try {
+      const res = await fetch(`${API_BASE}/system/status`, { cache: 'no-store' });
+      if (res.ok) {
+        clearInterval(timer);
+        closeRestoreModal();
+        showToast('Restoration Complete', 'DebTik configuration restored and appliance is back online!', 'success');
+        setTimeout(() => {
+          window.location.reload();
+        }, 1200);
+      }
+    } catch (_) {
+      // Still restarting, retry
+    }
+
+    if (attempts >= maxAttempts) {
+      clearInterval(timer);
+      closeRestoreModal();
+      showToast('Reload Notice', 'Restore applied. Please refresh your browser to re-authenticate.', 'info');
+    }
+  }, 1500);
+}
+
+async function loadBackupList() {
+  const tbody = document.getElementById('backups-table-tbody');
+  const empty = document.getElementById('backups-empty-state');
+  if (!tbody) return;
+
+  try {
+    const res = await fetch(`${API_BASE}/system/backups`);
+    if (!res.ok) return;
+
+    const list = await res.json();
+    state.backupsList = list || [];
+    renderBackupsTable(state.backupsList);
+  } catch (err) {
+    console.error('Failed to load backup list:', err);
+  }
+}
+
+function renderBackupsTable(backups) {
+  const tbody = document.getElementById('backups-table-tbody');
+  const empty = document.getElementById('backups-empty-state');
+  if (!tbody) return;
+
+  if (!backups || backups.length === 0) {
+    tbody.innerHTML = '';
+    if (empty) empty.classList.remove('hidden');
+    return;
+  }
+
+  if (empty) empty.classList.add('hidden');
+
+  tbody.innerHTML = backups.map(bk => {
+    const isAuto = bk.filename && bk.filename.startsWith('pre-restore-');
+    const badge = isAuto
+      ? `<span class="px-2 py-0.5 rounded text-[9px] font-mono bg-amber-500/10 text-amber-300 border border-amber-500/20">PRE-RESTORE</span>`
+      : `<span class="px-2 py-0.5 rounded text-[9px] font-mono bg-cyan-500/10 text-cyan-300 border border-cyan-500/20">MANUAL</span>`;
+
+    const dateStr = bk.mod_time ? new Date(bk.mod_time).toLocaleString() : 'N/A';
+
+    return `<tr class="hover:bg-slate-800/40 transition">
+      <td class="py-3 px-4 font-bold text-white flex items-center gap-2">
+        ${badge}
+        <span>${escapeHtml(bk.filename)}</span>
+      </td>
+      <td class="py-3 px-4 text-slate-300">${escapeHtml(bk.debtik_version || '1.0')}</td>
+      <td class="py-3 px-4 text-cyan-400 font-bold">${escapeHtml(bk.hostname || 'DebTik')}</td>
+      <td class="py-3 px-4 text-slate-400">${dateStr}</td>
+      <td class="py-3 px-4 text-slate-300">${formatBytes(bk.size)}</td>
+      <td class="py-3 px-4 text-slate-400 italic">${escapeHtml(bk.comment || '—')}</td>
+      <td class="py-3 px-4 text-right space-x-2">
+        <button type="button" onclick="downloadLocalBackup('${escapeHtml(bk.filename)}')"
+                class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-cyan-400 border border-slate-700 transition cursor-pointer">
+          Download
+        </button>
+        <button type="button" onclick="confirmRestoreBackup('${escapeHtml(bk.filename)}')"
+                class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/30 transition cursor-pointer">
+          Restore
+        </button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+async function downloadLocalBackup(filename) {
+  try {
+    const res = await fetch(`${API_BASE}/system/backups/${encodeURIComponent(filename)}`);
+    if (!res.ok) {
+      showToast('Download Error', 'Failed to retrieve backup file', 'error');
+      return;
+    }
+    const blob = await res.blob();
+    const blobUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      window.URL.revokeObjectURL(blobUrl);
+      a.remove();
+    }, 1000);
+  } catch (err) {
+    showToast('Download Error', err.message, 'error');
   }
 }
 
