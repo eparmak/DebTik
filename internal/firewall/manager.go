@@ -125,6 +125,15 @@ func (m *FirewallManager) load() error {
 	if m.filterRules == nil {
 		m.filterRules = []FilterRule{}
 	}
+	// Older releases implicitly compiled port matches with protocol=all as TCP.
+	// Keep the existing kernel behavior and expose the actual protocol on edit.
+	for i := range m.natRules {
+		r := &m.natRules[i]
+		if (r.Protocol == "" || r.Protocol == "all") && (r.SrcPort != "" || r.DstPort != "" || r.AnyPort != "") {
+			r.Protocol = "tcp"
+			log.Printf("NAT rule %s: migrated legacy implicit TCP port match", r.ID)
+		}
+	}
 	if m.natRules == nil {
 		m.natRules = []NATRule{}
 	}

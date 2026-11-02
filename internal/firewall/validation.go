@@ -232,6 +232,13 @@ func validateRule(kind string, rule any) error {
 		return err
 	}
 	if kind == "nat" {
+		if text(v, "src_port") != "" || text(v, "dst_port") != "" || text(v, "any_port") != "" || text(v, "to_ports") != "" {
+			_, protocol := plain(text(v, "protocol"))
+			if protocol != "tcp" && protocol != "udp" {
+				return fmt.Errorf("NAT ports require an explicit TCP or UDP protocol; create separate rules for both")
+			}
+		}
+
 		if action == "netmap" && text(v, "to_ports") != "" {
 			return fmt.Errorf("netmap translates addresses only; use src-nat/dst-nat to translate ports")
 		}

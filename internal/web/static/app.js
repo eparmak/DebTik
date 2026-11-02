@@ -4793,6 +4793,7 @@ function renderNATRules() {
 // ==================== FIREWALL NAT MODAL (DEBTIK WEBFIG / WINBOX V4) ====================
 
 function switchNATRuleTab(tab) {
+  if (!document.getElementById(`nat-pane-${tab}`)) tab = 'general';
   state.activeNATRuleTab = tab;
   document.querySelectorAll('.nat-rule-tab-btn').forEach(btn => {
     btn.classList.remove('bg-[#182638]', 'text-white', 'border-sky-400');
@@ -4921,7 +4922,7 @@ function toggleNATActionFields() {
 
   if (['src-nat', 'dst-nat', 'netmap'].includes(act)) {
     if (rowAddr) rowAddr.classList.remove('hidden');
-    if (rowPort) rowPort.classList.remove('hidden');
+    if (rowPort && act !== 'netmap') rowPort.classList.remove('hidden');
   } else if (act === 'redirect' || act === 'masquerade') {
     if (rowPort) rowPort.classList.remove('hidden');
   } else if (act === 'jump') {
@@ -5164,6 +5165,13 @@ async function applyNATRule(closeAfter = false) {
 
   const usesAddr = ['src-nat', 'dst-nat', 'netmap'].includes(action);
   const usesPort = ['src-nat', 'dst-nat', 'redirect', 'masquerade'].includes(action);
+  if (!chain.trim()) { switchNATRuleTab('general'); showToast('NAT rule', 'Enter a chain.', 'error'); document.getElementById('nat-modal-chain').focus(); return; }
+  if (usesAddr && !document.getElementById('nat-modal-toaddr').value.trim()) { switchNATRuleTab('general'); showToast('NAT rule', 'Enter the destination IP / address for this action.', 'error'); document.getElementById('nat-modal-toaddr').focus(); return; }
+  if ((sport || dport || anyport || (usesPort && document.getElementById('nat-modal-toport').value.trim())) && !['tcp', 'udp'].includes(proto)) {
+    switchNATRuleTab('general'); toggleNATField('proto', true); document.getElementById('nat-val-proto').value = proto || 'all';
+    showToast('Select protocol', 'Port rules require TCP or UDP. For DNS, create one UDP and one TCP rule.', 'error'); document.getElementById('nat-val-proto').focus(); return;
+  }
+
 
   const payload = {
     ip_version: Number(document.getElementById('nat-modal-family').value),

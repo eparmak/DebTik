@@ -190,3 +190,21 @@ func TestFirewallNativeKernel(t *testing.T) {
 	}
 	t.Log("Native firewall integration complete")
 }
+func TestNATPortProtocolMustBeExplicit(t *testing.T) {
+	r := NATRule{Chain: "dstnat", Action: "dst-nat", Protocol: "all", DstPort: "53", ToAddresses: "192.0.2.53"}
+	if err := validateRule("nat", r); err == nil || !strings.Contains(err.Error(), "TCP or UDP") {
+		t.Fatalf("protocol all accepted: %v", err)
+	}
+	for _, protocol := range []string{"tcp", "udp"} {
+		r.Protocol = protocol
+		if err := validateRule("nat", r); err != nil {
+			t.Fatal(err)
+		}
+		payload := BuildIPTablesRestore(nil, []NATRule{r}, nil)
+		for _, want := range []string{"-p " + protocol, "--dport 53", "-j DNAT --to-destination 192.0.2.53"} {
+			if !strings.Contains(payload, want) {
+				t.Fatalf("missing %s: %s", want, payload)
+			}
+		}
+	}
+}

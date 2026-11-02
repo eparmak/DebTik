@@ -94,3 +94,7 @@ Version 1.3.1 also restores existing country sets whose creation limits differ
 from the current defaults, using atomic swap without recreating the existing
 set. Startup exposes `is_restoring`; migration verification waits for all
 country restores and checks `last_error` before declaring success.
+
+In 1.3.2 NAT action and destination fields are together on the General tab.
+NAT port matches require explicit TCP or UDP; configure both for DNS. Existing
+legacy `all` port matches are displayed as TCP, preserving their prior kernel behavior.
