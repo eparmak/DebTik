@@ -452,6 +452,9 @@ func (m *FirewallManager) ListNATRules() []NATRule {
 func (m *FirewallManager) SaveNATRule(r NATRule) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if strings.EqualFold(strings.TrimSpace(r.Action), "dst-nat") && !strings.EqualFold(strings.TrimSpace(r.Chain), "dstnat") {
+		return fmt.Errorf("dst-nat action requires the dstnat chain")
+	}
 
 	if r.ID == "" {
 		r.ID = fmt.Sprintf("nat-%d", time.Now().UnixNano())
