@@ -72,3 +72,60 @@ func TestAeroTUNPrivateIdentityRedacted(t *testing.T) {
 		t.Fatal("private identity exposed or public identity lost")
 	}
 }
+
+func TestAeroTUNDraftIdentityIsSessionBoundAndSaved(t *testing.T) {
+	m := aerotun.NewManagerWithPath(filepath.Join(t.TempDir(), "aerotun.json"))
+	defer m.StopAll()
+	s := &Server{vpnMgr: &vpn.Manager{AeroTUN: m}}
+	request := func(method, path, body, session string, role auth.Role) *http.Request {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		return r.WithContext(context.WithValue(r.Context(), sessionContextKey, &auth.Session{Role: role, Token: session}))
+	}
+	w := httptest.NewRecorder()
+	s.handleCreateAeroIdentityDraft(w, request("POST", "/", "", "owner", auth.RoleRead))
+	if w.Code != http.StatusForbidden {
+		t.Fatal("read-only user generated an identity")
+	}
+	w = httptest.NewRecorder()
+	s.handleCreateAeroIdentityDraft(w, request("POST", "/", "", "owner", auth.RoleFull))
+	var draft struct {
+		ID     string `json:"draft_id"`
+		Public string `json:"public_key"`
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &draft) != nil || draft.ID == "" || draft.Public == "" || strings.Contains(w.Body.String(), "private") || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("invalid or unsafe identity response")
+	}
+	payload := map[string]any{"identity_draft_id": draft.ID, "protocol_version": 3, "name": "atest", "mode": "server", "local_address": "10.99.0.1/24", "allowed_ips": []string{"10.99.0.2/32"}, "psk": strings.Repeat("12", 32), "disabled": true}
+	body, _ := json.Marshal(payload)
+	w = httptest.NewRecorder()
+	s.handleSaveAeroTUNTunnel(w, request("POST", "/", string(body), "other", auth.RoleFull))
+	if w.Code != 422 {
+		t.Fatalf("other session used identity: %d", w.Code)
+	}
+	bad := make(map[string]any)
+	for k, v := range payload {
+		bad[k] = v
+	}
+	bad["local_address"] = "invalid"
+	badBody, _ := json.Marshal(bad)
+	w = httptest.NewRecorder()
+	s.handleSaveAeroTUNTunnel(w, request("POST", "/", string(badBody), "owner", auth.RoleFull))
+	if w.Code == 200 {
+		t.Fatal("invalid draft configuration was saved")
+	}
+	w = httptest.NewRecorder()
+	s.handleSaveAeroTUNTunnel(w, request("POST", "/", string(body), "owner", auth.RoleFull))
+	var saved aerotun.TunnelInstance
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &saved) != nil || saved.PublicKey != draft.Public || strings.Contains(w.Body.String(), `"private_key":`) {
+		t.Fatalf("identity not preserved on save: %d", w.Code)
+	}
+	stored, ok := m.Get(saved.ID)
+	if !ok || stored.PublicKey != draft.Public || stored.PrivateKey == "" {
+		t.Fatal("identity was not stored")
+	}
+	w = httptest.NewRecorder()
+	s.handleSaveAeroTUNTunnel(w, request("POST", "/", string(body), "owner", auth.RoleFull))
+	if w.Code != 422 {
+		t.Fatalf("identity draft reused: %d", w.Code)
+	}
+}

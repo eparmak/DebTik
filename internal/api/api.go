@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"proxmox-router/internal/auth"
@@ -26,6 +27,8 @@ import (
 )
 
 type Server struct {
+	aeroDraftMu   sync.Mutex
+	aeroDrafts    map[string]aeroIdentityDraft
 	netMgr        *network.Manager
 	persistMgr    *network.PersistenceManager
 	metaMgr       *network.MetadataManager
@@ -252,6 +255,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/vpn/aerotun/tunnels/{id}/start", s.handleStartAeroTUNTunnel)
 	s.mux.HandleFunc("POST /api/vpn/aerotun/tunnels/{id}/stop", s.handleStopAeroTUNTunnel)
 	s.mux.HandleFunc("GET /api/vpn/aerotun/genkey", s.handleGenerateAeroTUNKey)
+	s.mux.HandleFunc("POST /api/vpn/aerotun/identity-drafts", s.handleCreateAeroIdentityDraft)
+	s.mux.HandleFunc("DELETE /api/vpn/aerotun/identity-drafts/{id}", s.handleDeleteAeroIdentityDraft)
 	s.mux.HandleFunc("GET /api/vpn/aerotun/stats", s.handleGetAeroTUNStats)
 
 	// PPP Profiles (/ppp profile)

@@ -1,11 +1,72 @@
 package api
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"proxmox-router/internal/aerotun"
 	"proxmox-router/internal/auth"
+	"time"
 )
+
+type aeroIdentityDraft struct {
+	private, public, session string
+	expires                  time.Time
+}
+
+func (s *Server) handleCreateAeroIdentityDraft(w http.ResponseWriter, r *http.Request) {
+	if !requireAeroTUNAdmin(w, r) {
+		return
+	}
+	private, public, err := aerotun.GenerateIdentity()
+	if err != nil {
+		http.Error(w, "failed to generate identity", http.StatusInternalServerError)
+		return
+	}
+	b := make([]byte, 32)
+	if _, err = rand.Read(b); err != nil {
+		http.Error(w, "failed to generate identity token", http.StatusInternalServerError)
+		return
+	}
+	token := hex.EncodeToString(b)
+	session := getSessionFromContext(r.Context()).Token
+	s.aeroDraftMu.Lock()
+	if s.aeroDrafts == nil {
+		s.aeroDrafts = make(map[string]aeroIdentityDraft)
+	}
+	now := time.Now()
+	count := 0
+	for id, d := range s.aeroDrafts {
+		if now.After(d.expires) {
+			delete(s.aeroDrafts, id)
+		} else if d.session == session {
+			count++
+		}
+	}
+	if count >= 16 {
+		s.aeroDraftMu.Unlock()
+		http.Error(w, "too many pending identities; close an open form and try again", http.StatusTooManyRequests)
+		return
+	}
+	s.aeroDrafts[token] = aeroIdentityDraft{private: private, public: public, session: session, expires: now.Add(2 * time.Hour)}
+	s.aeroDraftMu.Unlock()
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{"draft_id": token, "public_key": public})
+}
+
+func (s *Server) handleDeleteAeroIdentityDraft(w http.ResponseWriter, r *http.Request) {
+	if !requireAeroTUNAdmin(w, r) {
+		return
+	}
+	s.aeroDraftMu.Lock()
+	if d, ok := s.aeroDrafts[r.PathValue("id")]; ok && d.session == getSessionFromContext(r.Context()).Token {
+		delete(s.aeroDrafts, r.PathValue("id"))
+	}
+	s.aeroDraftMu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
+}
 
 func (s *Server) handleListAeroTUNTunnels(w http.ResponseWriter, r *http.Request) {
 	tunnels := s.vpnMgr.AeroTUN.List()
@@ -48,13 +109,38 @@ func (s *Server) handleSaveAeroTUNTunnel(w http.ResponseWriter, r *http.Request)
 	if !requireAeroTUNAdmin(w, r) {
 		return
 	}
-	var inst aerotun.TunnelInstance
-	if err := json.NewDecoder(r.Body).Decode(&inst); err != nil {
+	var req struct {
+		aerotun.TunnelInstance
+		IdentityDraftID string `json:"identity_draft_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
 
+	inst := req.TunnelInstance
+	if req.IdentityDraftID != "" {
+		if inst.ID != "" || inst.Protocol != 3 || inst.PrivateKey != "" {
+			http.Error(w, "identity draft is only valid for a new v3 tunnel", http.StatusBadRequest)
+			return
+		}
+		s.aeroDraftMu.Lock()
+		defer s.aeroDraftMu.Unlock()
+		d, ok := s.aeroDrafts[req.IdentityDraftID]
+		if !ok || d.session != getSessionFromContext(r.Context()).Token || time.Now().After(d.expires) {
+			http.Error(w, "identity draft expired or is unavailable; reopen the form to create a new key", http.StatusUnprocessableEntity)
+			return
+		}
+		inst.PrivateKey, inst.PublicKey = d.private, d.public
+	}
 	saved, err := s.vpnMgr.AeroTUN.Save(inst)
+	if req.IdentityDraftID != "" {
+		if err == nil {
+			delete(s.aeroDrafts, req.IdentityDraftID)
+		} else if existing, ok := s.vpnMgr.AeroTUN.Get(saved.ID); ok && existing.PublicKey == inst.PublicKey {
+			delete(s.aeroDrafts, req.IdentityDraftID)
+		}
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

@@ -108,9 +108,13 @@ Configuration and generated identity files are mode 0600. Existing management
 credentials and listeners are preserved; strong authentication and HTTPS/trusted
 management access are still required for appliance administration.
 
-New v3 tunnels can be saved disabled to generate a local identity. Copy its public
-key to the other endpoint over a trusted channel, set allowed prefixes, then enable
-both sides. Static private keys are never returned by the UI/API.
+Opening the new v3 tunnel form generates a temporary local identity immediately.
+Copy its public key to the other endpoint over a trusted channel and configure the
+peer key, shared PSK and allowed prefixes. Saving associates that same identity
+with the tunnel; save disabled if the peer is not ready. The unsaved private key
+stays in server memory, bound to the administrator session, and expires after two
+hours or a service restart. Closing the form discards the draft. Static private
+keys are never returned by the UI/API.
 
 For bootstrap on the owner host:
 
