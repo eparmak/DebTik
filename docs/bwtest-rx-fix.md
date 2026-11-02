@@ -90,3 +90,15 @@ automatic/zero limit, one stream and requested 1472-byte packet size. RX no long
 starved. Both services are active, installed hashes match the built artifacts,
 rollback timers were cancelled after verification, and the persistent AeroTUN
 configuration/PSK remained unchanged.
+
+## Loss-aware automatic UDP pacing (1.3.8)
+
+Automatic UDP senders use receiver packet and loss counters as well as delivered
+bytes. On observed loss the sender backs off and delays its next rate increase;
+explicit bandwidth limits are unchanged. An update is required on the sending
+side of each direction: for a local RX test, update the remote bandwidth-test
+server as well. Existing receiver-v1 peers remain compatible.
+
+A UDP test with no data received or confirmed now reports an error rather than
+a successful zero-loss result, and failed tests are excluded from successful
+history. TCP control connectivity alone does not establish UDP reachability.

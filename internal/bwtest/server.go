@@ -380,7 +380,7 @@ func (s *BwTestServer) handleClientControl(serverCtx context.Context, conn net.C
 				break
 			}
 			if msg.Type == "report" && msg.SessionID == sess.id {
-				sess.udpPacing.observe(msg.RxBytes, time.Now())
+				sess.udpPacing.observe(msg.RxBytes, msg.RxPackets, msg.LostPackets, time.Now())
 			}
 		}
 	}

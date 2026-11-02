@@ -333,12 +333,26 @@ func (c *BwTestClient) executeTest(ctx context.Context, cancel context.CancelFun
 				serverRxBytes.Store(rep.RxBytes)
 				serverRxPackets.Store(rep.RxPackets)
 				serverLostPackets.Store(rep.LostPackets)
-				udpPacing.observe(rep.RxBytes, time.Now())
+				udpPacing.observe(rep.RxBytes, rep.RxPackets, rep.LostPackets, time.Now())
 			}
 		}
 	}()
 
 	var wg sync.WaitGroup
+	if req.Protocol == "udp" {
+		defer func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if c.status.Error != "" || time.Since(c.status.StartTime) < time.Second {
+				return
+			}
+			if req.Direction != "tx" && localRxPackets.Load() == 0 {
+				c.status.Error = "No UDP data received; check UDP connectivity and firewall rules"
+			} else if req.Direction != "rx" && serverRxPackets.Load() == 0 && serverRxBytes.Load() == 0 {
+				c.status.Error = "No UDP delivery confirmed by the receiver; check UDP connectivity and firewall rules"
+			}
+		}()
+	}
 
 	// UDP Data path
 	if req.Protocol == "udp" {

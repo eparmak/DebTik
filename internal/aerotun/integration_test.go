@@ -253,7 +253,7 @@ func runBandwidthPair(t *testing.T, compress bool) {
 		t.Logf("%s: %.1f Mbit/s, %d received bytes", mode, result.End.Received.BPS/1e6, result.End.Received.Bytes)
 	}
 	if !compress {
-		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		defer cancel()
 		for i, name := range []string{"atest-a", "atest-b"} {
 			out, err := nsCmd(ctx, i, "tc", "qdisc", "add", "dev", name, "root", "netem", "rate", "5mbit", "delay", "15ms", "limit", "64").CombinedOutput()
@@ -320,10 +320,10 @@ func TestUDPOverAeroTunConstrainedLink(t *testing.T) {
 		t.Run(direction, func(t *testing.T) {
 			client := bwtest.NewClient()
 			defer client.Stop()
-			if err := client.Run(t.Context(), bwtest.SessionRequest{Target: "10.99.0.1", Port: 15200, Protocol: "udp", Direction: direction, Streams: 4, PacketSize: 1472, Duration: 4}); err != nil {
+			if err := client.Run(t.Context(), bwtest.SessionRequest{Target: "10.99.0.1", Port: 15200, Protocol: "udp", Direction: direction, Streams: 4, PacketSize: 1472, Duration: 10}); err != nil {
 				t.Fatal(err)
 			}
-			deadline := time.Now().Add(6 * time.Second)
+			deadline := time.Now().Add(13 * time.Second)
 			for client.GetStatus().Running && time.Now().Before(deadline) {
 				time.Sleep(20 * time.Millisecond)
 			}

@@ -29,6 +29,21 @@ func TestSummaryCoversSamplesBeyondRetentionWindow(t *testing.T) {
 	}
 }
 
+func TestFailedSessionIsNotRecordedAsSuccessfulHistory(t *testing.T) {
+	c := NewClient()
+	c.status = TestStatus{SessionID: "failed", Error: "No UDP data received", Summary: &TestSummary{}}
+	m := &Manager{client: c}
+	m.GetTestStatus()
+	if len(m.GetHistory()) != 0 {
+		t.Fatal("failed session was recorded as successful")
+	}
+	c.status.Error = ""
+	m.GetTestStatus()
+	if len(m.GetHistory()) != 1 {
+		t.Fatal("successful session not recorded")
+	}
+}
+
 func TestObserversReceiveBroadcastAndCanUnsubscribe(t *testing.T) {
 	c := NewClient()
 	a, stopA := c.Subscribe()

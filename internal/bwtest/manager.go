@@ -119,7 +119,7 @@ func (m *Manager) GetTestStatus() TestStatus {
 	st := m.client.GetStatus()
 
 	// If test completed with a summary, persist into history
-	if !st.Running && st.Summary != nil {
+	if !st.Running && st.Summary != nil && st.Error == "" {
 		m.mu.Lock()
 		alreadyExists := false
 		for _, h := range m.history {

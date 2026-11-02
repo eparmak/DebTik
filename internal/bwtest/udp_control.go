@@ -21,7 +21,9 @@ type udpPacer struct {
 	automatic                         bool
 	rate                              int64
 	started, lastFeedback, lastChange time.Time
+	lastLoss                          time.Time
 	delivered                         int64
+	adjustPackets, adjustLost         int64
 }
 
 func newUDPPacer(limit int64) *udpPacer {
@@ -69,7 +71,7 @@ func (p *udpPacer) wait(ctx context.Context, n int) bool {
 	}
 }
 func (p *udpPacer) setRate(rate int64) { p.rate = rate; p.limiter.bps = rate }
-func (p *udpPacer) observe(bytes int64, now time.Time) {
+func (p *udpPacer) observe(bytes, packets, lost int64, now time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	dt := now.Sub(p.lastFeedback).Seconds()
@@ -82,12 +84,21 @@ func (p *udpPacer) observe(bytes int64, now time.Time) {
 	if !p.automatic || now.Sub(p.started) < time.Second || now.Sub(p.lastChange) < 450*time.Millisecond {
 		return
 	}
+	// Loss counts can decrease when delayed packets arrive. Compare cumulative
+	// counters since the previous decision and never interpret reordering as
+	// negative loss. Older peers without packet counts still use byte feedback.
+	packetDelta := max(int64(0), packets-p.adjustPackets)
+	lossDelta := max(int64(0), lost-p.adjustLost)
+	p.adjustPackets, p.adjustLost = packets, lost
 	deliveredRate := int64(float64(delta) * 8 / dt)
 	switch {
+	case packetDelta+lossDelta >= 10 && lossDelta*200 >= packetDelta+lossDelta:
+		p.setRate(max(int64(128000), min(p.rate*8/10, deliveredRate*9/10)))
+		p.lastLoss = now
 	case deliveredRate < p.rate*7/10:
 		p.setRate(max(int64(128000), deliveredRate*11/10))
-	case deliveredRate >= p.rate*85/100:
-		p.setRate(min(int64(10_000_000_000), p.rate*5/4))
+	case deliveredRate >= p.rate*85/100 && (p.lastLoss.IsZero() || now.Sub(p.lastLoss) >= 2*time.Second):
+		p.setRate(min(int64(10_000_000_000), p.rate*115/100))
 	}
 	p.lastChange = now
 }
