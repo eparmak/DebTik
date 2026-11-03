@@ -149,6 +149,9 @@ func (e *Executor) Execute(rawCmd string, user *auth.PublicUser) (output string,
 	case "interface":
 		return e.handleInterface(parts[1:], user), false
 
+	case "ppp":
+		return e.handlePPP(parts[1:], user), false
+
 	case "ip":
 		return e.handleIP(parts[1:], user), false
 
@@ -271,6 +274,15 @@ func (e *Executor) handleInterface(parts []string, user *auth.PublicUser) string
 
 	case "pppoe-client":
 		return e.handleInterfacePPPoE(parts[1:], user)
+
+	case "l2tp-server":
+		return e.handleInterfaceL2TPServer(parts[1:], user)
+
+	case "pptp-server":
+		return e.handleInterfacePPTPServer(parts[1:], user)
+
+	case "pppoe-server":
+		return e.handleInterfacePPPoEServer(parts[1:], user)
 
 	case "enable":
 		if len(parts) < 2 {
@@ -5858,6 +5870,13 @@ func (e *Executor) showHelp() string {
 	b.WriteString("    /interface vxlan             - VXLAN overlay tunnels & VTEPs (print, add, set, remove, enable, disable, vteps)\n")
 	b.WriteString("    /interface vrrp              - Virtual Router Redundancy Protocol (print, add, remove)\n")
 	b.WriteString("    /interface pppoe-client      - PPPoE WAN Client sessions (print, add, connect)\n")
+	b.WriteString("    /interface l2tp-server       - L2TP Server configuration (server print, server set)\n")
+	b.WriteString("    /interface pptp-server       - PPTP Server configuration (server print, server set)\n")
+	b.WriteString("    /interface pppoe-server      - PPPoE Access Concentrator Server (server print, server set)\n")
+	b.WriteString("  /ppp                           - PPP Subscribers & Profiles manager\n")
+	b.WriteString("    /ppp profile                 - PPP Profiles & IP pools (print, add, set, remove)\n")
+	b.WriteString("    /ppp secret                  - PPP Subscriber accounts (print, add, set, remove, enable, disable)\n")
+	b.WriteString("    /ppp active                  - Active PPP sessions (print, remove)\n")
 	b.WriteString("  /ip\n")
 	b.WriteString("    /ip address                  - IP address assignments (print, add, remove)\n")
 	b.WriteString("    /ip route                    - Static routes & tables (print, add, remove, rule)\n")

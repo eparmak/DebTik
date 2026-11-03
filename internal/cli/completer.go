@@ -345,8 +345,9 @@ func colorizeCandidate(s string) string {
 	switch s {
 	case "print", "add", "remove", "enable", "disable", "set", "reboot", "flush", "renew", "release", "connect", "disconnect", "status":
 		return ColorGreen + s + ColorReset
-	case "interface", "ip", "routing", "tool", "log", "user", "system", "certificate", "certificates",
-		"vlan", "bridge", "wireguard", "eoip", "vxlan", "vrrp", "pppoe-client",
+	case "interface", "ip", "routing", "tool", "log", "user", "system", "certificate", "certificates", "ppp",
+		"vlan", "bridge", "wireguard", "eoip", "vxlan", "vrrp", "pppoe-client", "l2tp-server", "pptp-server", "pppoe-server",
+		"profile", "secret", "active",
 		"address", "route", "dhcp-client", "dhcp-server", "dns", "firewall", "service", "reverse-proxy", "sdwan", "sd-wan", "member", "members",
 		"filter", "nat", "mangle", "address-list", "bgp", "ospf", "port", "peers", "lease", "network", "cache", "static", "rule", "table", "instance", "area", "neighbor", "resource", "identity":
 		return ColorCyan + s + ColorReset
@@ -597,6 +598,110 @@ func (c *Completer) buildCommandTree() *Node {
 	pppoeAdd.AddChild(&Node{Name: "interface=", Dynamic: dynInterfaces})
 	pppoeAdd.AddChild(&Node{Name: "user="})
 	pppoeAdd.AddChild(&Node{Name: "password="})
+
+	// /interface l2tp-server
+	l2tpNode := ifaceNode.AddChild(&Node{Name: "l2tp-server"})
+	addPrint(l2tpNode)
+	l2tpSet := l2tpNode.AddChild(&Node{Name: "set"})
+	l2tpSet.AddChild(&Node{Name: "enabled="})
+	l2tpSet.AddChild(&Node{Name: "port="})
+	l2tpSet.AddChild(&Node{Name: "default-profile="})
+	l2tpSet.AddChild(&Node{Name: "use-ipsec="})
+	l2tpSet.AddChild(&Node{Name: "ipsec-secret="})
+	l2tpSrv := l2tpNode.AddChild(&Node{Name: "server"})
+	addPrint(l2tpSrv)
+	l2tpSrvSet := l2tpSrv.AddChild(&Node{Name: "set"})
+	l2tpSrvSet.AddChild(&Node{Name: "enabled="})
+	l2tpSrvSet.AddChild(&Node{Name: "port="})
+	l2tpSrvSet.AddChild(&Node{Name: "default-profile="})
+	l2tpSrvSet.AddChild(&Node{Name: "use-ipsec="})
+	l2tpSrvSet.AddChild(&Node{Name: "ipsec-secret="})
+
+	// /interface pptp-server
+	pptpNode := ifaceNode.AddChild(&Node{Name: "pptp-server"})
+	addPrint(pptpNode)
+	pptpSet := pptpNode.AddChild(&Node{Name: "set"})
+	pptpSet.AddChild(&Node{Name: "enabled="})
+	pptpSet.AddChild(&Node{Name: "port="})
+	pptpSet.AddChild(&Node{Name: "default-profile="})
+	pptpSet.AddChild(&Node{Name: "require-mppe="})
+	pptpSrv := pptpNode.AddChild(&Node{Name: "server"})
+	addPrint(pptpSrv)
+	pptpSrvSet := pptpSrv.AddChild(&Node{Name: "set"})
+	pptpSrvSet.AddChild(&Node{Name: "enabled="})
+	pptpSrvSet.AddChild(&Node{Name: "port="})
+	pptpSrvSet.AddChild(&Node{Name: "default-profile="})
+	pptpSrvSet.AddChild(&Node{Name: "require-mppe="})
+
+	// /interface pppoe-server
+	pppoeSrvNode := ifaceNode.AddChild(&Node{Name: "pppoe-server"})
+	addPrint(pppoeSrvNode)
+	pppoeSrvSet := pppoeSrvNode.AddChild(&Node{Name: "set"})
+	pppoeSrvSet.AddChild(&Node{Name: "enabled="})
+	pppoeSrvSet.AddChild(&Node{Name: "interface=", Dynamic: dynInterfaces})
+	pppoeSrvSet.AddChild(&Node{Name: "default-profile="})
+	pppoeSrvSet.AddChild(&Node{Name: "service-name="})
+	pppoeSrvSet.AddChild(&Node{Name: "one-session-per-host="})
+	pppoeSrvSub := pppoeSrvNode.AddChild(&Node{Name: "server"})
+	addPrint(pppoeSrvSub)
+	pppoeSrvSubSet := pppoeSrvSub.AddChild(&Node{Name: "set"})
+	pppoeSrvSubSet.AddChild(&Node{Name: "enabled="})
+	pppoeSrvSubSet.AddChild(&Node{Name: "interface=", Dynamic: dynInterfaces})
+	pppoeSrvSubSet.AddChild(&Node{Name: "default-profile="})
+	pppoeSrvSubSet.AddChild(&Node{Name: "service-name="})
+	pppoeSrvSubSet.AddChild(&Node{Name: "one-session-per-host="})
+
+	// /ppp
+	pppNode := root.AddChild(&Node{Name: "ppp"})
+
+	// /ppp profile
+	profNode := pppNode.AddChild(&Node{Name: "profile"})
+	addPrint(profNode)
+	addRemove(profNode)
+	profAdd := profNode.AddChild(&Node{Name: "add"})
+	profAdd.AddChild(&Node{Name: "name="})
+	profAdd.AddChild(&Node{Name: "local-address="})
+	profAdd.AddChild(&Node{Name: "remote-address="})
+	profAdd.AddChild(&Node{Name: "dns-server="})
+	profAdd.AddChild(&Node{Name: "use-encryption="})
+	profAdd.AddChild(&Node{Name: "only-one="})
+	profAdd.AddChild(&Node{Name: "comment="})
+	profSet := profNode.AddChild(&Node{Name: "set"})
+	profSet.AddChild(&Node{Name: "local-address="})
+	profSet.AddChild(&Node{Name: "remote-address="})
+	profSet.AddChild(&Node{Name: "dns-server="})
+	profSet.AddChild(&Node{Name: "use-encryption="})
+	profSet.AddChild(&Node{Name: "only-one="})
+	profSet.AddChild(&Node{Name: "comment="})
+
+	// /ppp secret
+	secretNode := pppNode.AddChild(&Node{Name: "secret"})
+	addPrint(secretNode)
+	addRemove(secretNode)
+	addEnableDisable(secretNode)
+	secAdd := secretNode.AddChild(&Node{Name: "add"})
+	secAdd.AddChild(&Node{Name: "name="})
+	secAdd.AddChild(&Node{Name: "password="})
+	secAdd.AddChild(&Node{Name: "profile="})
+	secAdd.AddChild(&Node{Name: "service="})
+	secAdd.AddChild(&Node{Name: "local-address="})
+	secAdd.AddChild(&Node{Name: "remote-address="})
+	secAdd.AddChild(&Node{Name: "caller-id="})
+	secAdd.AddChild(&Node{Name: "comment="})
+	secSet := secretNode.AddChild(&Node{Name: "set"})
+	secSet.AddChild(&Node{Name: "password="})
+	secSet.AddChild(&Node{Name: "profile="})
+	secSet.AddChild(&Node{Name: "service="})
+	secSet.AddChild(&Node{Name: "local-address="})
+	secSet.AddChild(&Node{Name: "remote-address="})
+	secSet.AddChild(&Node{Name: "caller-id="})
+	secSet.AddChild(&Node{Name: "comment="})
+	secSet.AddChild(&Node{Name: "disabled="})
+
+	// /ppp active
+	actNode := pppNode.AddChild(&Node{Name: "active"})
+	addPrint(actNode)
+	addRemove(actNode)
 
 	// 2. /ip
 	ipNode := root.AddChild(&Node{Name: "ip"})
