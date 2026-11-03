@@ -10912,6 +10912,10 @@
                     <input type="checkbox" id="modal-bgp-peer-nexthop-self" class="rounded text-cyan-500 bg-slate-800 border-slate-700">
                     <span>Next-Hop Self (Rewrite next-hop to local router address)</span>
                   </label>
+                  <label class="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" id="modal-bgp-peer-use-bfd" class="rounded text-amber-500 bg-slate-800 border-slate-700">
+                    <span class="text-amber-300 font-medium">Use BFD (Fast session fault detection via BFD)</span>
+                  </label>
                 </div>
               </div>
 
@@ -11486,6 +11490,14 @@
               </div>
 
               <div class="grid grid-cols-3 items-center gap-3">
+                <label class="text-slate-400 font-medium">Use BFD</label>
+                <div class="col-span-2">
+                  <input type="checkbox" id="modal-ospf-tmpl-bfd" class="rounded text-amber-500 bg-slate-800 border-slate-700">
+                  <span class="text-[11px] text-amber-300 ml-1.5 font-medium">Enable fast link failure detection via BFD</span>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-3 items-center gap-3">
                 <label class="text-slate-400 font-medium">Timers (Hello / Dead)</label>
                 <div class="col-span-2 grid grid-cols-2 gap-2">
                   <input type="number" id="modal-ospf-tmpl-hello" value="10" min="1" max="65535" placeholder="Hello 10s" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
@@ -12004,7 +12016,8 @@
         <input type="hidden" id="modal-bfd-iface-id">
         <div>
           <label class="block font-semibold text-slate-300 mb-1">Interface Pattern *</label>
-          <input type="text" id="modal-bfd-iface-pattern" required placeholder="e.g. eth*, wg*, or *" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          <input type="text" id="modal-bfd-iface-pattern" list="bfd-iface-datalist" required placeholder="e.g. eth*, wg*, or *" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          <datalist id="bfd-iface-datalist"></datalist>
         </div>
         <div class="grid grid-cols-2 gap-4">
           <div>
@@ -12065,7 +12078,8 @@
         </div>
         <div>
           <label class="block font-semibold text-slate-300 mb-1">Interface (Device)</label>
-          <input type="text" id="modal-bfd-peer-interface" placeholder="Optional e.g. eth0" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          <input type="text" id="modal-bfd-peer-interface" list="bfd-peer-iface-datalist" placeholder="Optional e.g. eth0" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          <datalist id="bfd-peer-iface-datalist"></datalist>
         </div>
         <div>
           <label class="block font-semibold text-slate-300 mb-1">Comment</label>
@@ -13664,6 +13678,6 @@
   </div>
 
   <datalist id="fw-addrlist-datalist"></datalist>
-  <script src="app.js?v=23.0"></script>
+  <script src="app.js?v=24.0"></script>
 </body>
 </html>

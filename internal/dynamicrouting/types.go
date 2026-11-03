@@ -378,12 +378,13 @@ type BFDInterface struct {
 
 // BFDNeighbor represents an explicit BFD neighbor / peer (/routing bfd peer)
 type BFDNeighbor struct {
-	ID        string `json:"id"`
-	Address   string `json:"address"`
-	Interface string `json:"interface,omitempty"`
-	Multihop  bool   `json:"multihop"`
-	Disabled  bool   `json:"disabled"`
-	Comment   string `json:"comment,omitempty"`
+	ID           string `json:"id"`
+	Address      string `json:"address"`
+	Interface    string `json:"interface,omitempty"`
+	LocalAddress string `json:"local_address,omitempty"`
+	Multihop     bool   `json:"multihop"`
+	Disabled     bool   `json:"disabled"`
+	Comment      string `json:"comment,omitempty"`
 }
 
 // BFDSession represents a live BFD session (/routing bfd session)

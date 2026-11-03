@@ -243,3 +243,97 @@ func TestBabelFallbackInterfaceAndInstanceManagement(t *testing.T) {
 		}
 	}
 }
+
+func TestBFDAndRIPAndRAdvManagement(t *testing.T) {
+	tmpDir, err := os.MkdirTemp("", "debtik_protocols_test_*")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	mgr := &Manager{
+		configPath: tmpDir + "/dynamic.json",
+	}
+
+	// 1. Save BFD instance
+	err = mgr.SaveBFDInstance(BFDInstance{Enabled: true})
+	if err != nil {
+		t.Fatalf("SaveBFDInstance failed: %v", err)
+	}
+	bfdInst := mgr.GetBFDInstance()
+	if !bfdInst.Enabled {
+		t.Errorf("Expected bfdInst.Enabled to be true")
+	}
+
+	// 2. Check BFD config generation with 0 interfaces - should contain fallback interface "*"
+	cfg := mgr.generateBirdConfig()
+	if !strings.Contains(cfg, `protocol bfd bfd_main`) {
+		t.Errorf("Expected protocol bfd bfd_main in config, got:\n%s", cfg)
+	}
+	if !strings.Contains(cfg, `interface "*"`) {
+		t.Errorf("Expected fallback interface \"*\" in BFD config, got:\n%s", cfg)
+	}
+
+	// 3. Save BFD multihop neighbor with local address
+	_, err = mgr.SaveBFDNeighbor(BFDNeighbor{
+		Address:      "10.0.0.1",
+		LocalAddress: "10.0.0.2",
+		Multihop:     true,
+	})
+	if err != nil {
+		t.Fatalf("SaveBFDNeighbor failed: %v", err)
+	}
+
+	// 4. Save RIP instance without explicit enabled flag
+	ripInst, err := mgr.SaveRIPInstance(RIPInstance{
+		Name:    "rip1",
+		Version: 2,
+	})
+	if err != nil {
+		t.Fatalf("SaveRIPInstance failed: %v", err)
+	}
+	if !ripInst.Enabled {
+		t.Errorf("Expected ripInst.Enabled to be true, got false")
+	}
+
+	// 5. Save RAdv instance without explicit enabled flag
+	radvInst, err := mgr.SaveRAdvInstance(RAdvInstance{
+		Name: "radv1",
+	})
+	if err != nil {
+		t.Fatalf("SaveRAdvInstance failed: %v", err)
+	}
+	if !radvInst.Enabled {
+		t.Errorf("Expected radvInst.Enabled to be true, got false")
+	}
+
+	// 6. Verify config with BIRD compiler
+	cfgAll := mgr.generateBirdConfig()
+	if !strings.Contains(cfgAll, "neighbor 10.0.0.1 local 10.0.0.2 multihop;") {
+		t.Errorf("Expected multihop neighbor with local address, got:\n%s", cfgAll)
+	}
+	if !strings.Contains(cfgAll, `protocol rip rip_rip1_0`) {
+		t.Errorf("Expected protocol rip in config, got:\n%s", cfgAll)
+	}
+	if !strings.Contains(cfgAll, `protocol radv radv_radv1_0`) {
+		t.Errorf("Expected protocol radv in config, got:\n%s", cfgAll)
+	}
+
+	if _, err := exec.LookPath("bird"); err == nil {
+		tmpFile, err := os.CreateTemp("", "bird_all_val_*.conf")
+		if err != nil {
+			t.Fatalf("Failed to create temp file: %v", err)
+		}
+		defer os.Remove(tmpFile.Name())
+		if _, err := tmpFile.WriteString(cfgAll); err != nil {
+			t.Fatalf("Failed to write temp file: %v", err)
+		}
+		tmpFile.Close()
+
+		cmd := exec.Command("bird", "-p", "-c", tmpFile.Name())
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("bird -p validation failed on all protocols config: %s\nConfig:\n%s", string(out), cfgAll)
+		}
+	}
+}

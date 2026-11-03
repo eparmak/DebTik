@@ -3140,11 +3140,23 @@ func (e *Executor) handleRoutingBFD(parts []string, user *auth.PublicUser) strin
 func (e *Executor) handleBFDInstance(parts []string, user *auth.PublicUser) string {
 	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
 		inst := e.dynRoutingMgr.GetBFDInstance()
-		out := "  /routing bfd instance\n"
-		out += fmt.Sprintf("       enabled: %t\n", inst.Enabled)
-		out += fmt.Sprintf("      disabled: %t\n", inst.Disabled)
-		out += fmt.Sprintf("       running: %t\n", inst.Running)
-		return out
+		flags := "I"
+		if inst.Disabled {
+			flags = "X"
+		} else if inst.Running {
+			flags = "R"
+		}
+		tbl := NewTable("FLAGS", "ENABLED", "DISABLED", "RUNNING", "STATUS")
+		st := "inactive"
+		if inst.Disabled {
+			st = "disabled"
+		} else if inst.Running {
+			st = "running"
+		} else if inst.Enabled {
+			st = "configured"
+		}
+		tbl.AddRow(flags, fmt.Sprintf("%t", inst.Enabled), fmt.Sprintf("%t", inst.Disabled), fmt.Sprintf("%t", inst.Running), st)
+		return tbl.String()
 	}
 
 	if user.Role == auth.RoleRead {
@@ -3177,17 +3189,19 @@ func (e *Executor) handleBFDInstance(parts []string, user *auth.PublicUser) stri
 func (e *Executor) handleBFDInterface(parts []string, user *auth.PublicUser) string {
 	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
 		ifaces := e.dynRoutingMgr.ListBFDInterfaces()
-		tbl := NewTable("#", "INTERFACE", "MIN-RX", "MIN-TX", "MULTIPLIER", "PASSIVE", "STATUS")
+		tbl := NewTable("#", "FLAGS", "INTERFACE", "MIN-RX", "MIN-TX", "MULTIPLIER", "PASSIVE", "STATUS", "COMMENT")
 		for idx, iface := range ifaces {
 			st := "enabled"
+			flags := "B"
 			if iface.Disabled {
 				st = "disabled"
+				flags = "X"
 			}
 			passStr := "no"
 			if iface.Passive {
 				passStr = "yes"
 			}
-			tbl.AddRow(fmt.Sprintf("%d", idx), iface.Interface, fmt.Sprintf("%dms", iface.MinRxInterval), fmt.Sprintf("%dms", iface.MinTxInterval), fmt.Sprintf("%d", iface.Multiplier), passStr, st)
+			tbl.AddRow(fmt.Sprintf("%d", idx), flags, iface.Interface, fmt.Sprintf("%dms", iface.MinRxInterval), fmt.Sprintf("%dms", iface.MinTxInterval), fmt.Sprintf("%d", iface.Multiplier), passStr, st, iface.Comment)
 		}
 		return tbl.String()
 	}
@@ -3224,6 +3238,8 @@ func (e *Executor) handleBFDInterface(parts []string, user *auth.PublicUser) str
 			Passive:       parseCLIEnableDisable(params["passive"], false),
 			Auth:          params["auth"],
 			AuthKey:       params["auth-key"],
+			Comment:       params["comment"],
+			Disabled:      parseCLIEnableDisable(params["disabled"], false),
 		}
 		if _, err := e.dynRoutingMgr.SaveBFDInterface(iface); err != nil {
 			return ColorRed + "Error adding BFD interface: " + err.Error() + "\n" + ColorReset
@@ -3286,13 +3302,19 @@ func (e *Executor) handleBFDInterface(parts []string, user *auth.PublicUser) str
 func (e *Executor) handleBFDNeighbor(parts []string, user *auth.PublicUser) string {
 	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
 		nbrs := e.dynRoutingMgr.ListBFDNeighbors()
-		tbl := NewTable("#", "ADDRESS", "INTERFACE", "MULTIHOP")
+		tbl := NewTable("#", "FLAGS", "ADDRESS", "INTERFACE", "LOCAL-ADDRESS", "MULTIHOP", "STATUS", "COMMENT")
 		for idx, n := range nbrs {
 			mhop := "no"
 			if n.Multihop {
 				mhop = "yes"
 			}
-			tbl.AddRow(fmt.Sprintf("%d", idx), n.Address, n.Interface, mhop)
+			st := "enabled"
+			flags := "B"
+			if n.Disabled {
+				st = "disabled"
+				flags = "X"
+			}
+			tbl.AddRow(fmt.Sprintf("%d", idx), flags, n.Address, n.Interface, n.LocalAddress, mhop, st, n.Comment)
 		}
 		return tbl.String()
 	}
@@ -3307,12 +3329,15 @@ func (e *Executor) handleBFDNeighbor(parts []string, user *auth.PublicUser) stri
 		_, params := parseArgs(parts[1:])
 		addr := params["address"]
 		if addr == "" {
-			return ColorRed + "Usage: /routing bfd peer add address=<ip> [interface=<iface>] [multihop=yes/no]\n" + ColorReset
+			return ColorRed + "Usage: /routing bfd peer add address=<ip> [interface=<iface>] [local-address=<ip>] [multihop=yes/no]\n" + ColorReset
 		}
 		nbr := dynamicrouting.BFDNeighbor{
-			Address:   addr,
-			Interface: params["interface"],
-			Multihop:  parseCLIEnableDisable(params["multihop"], false),
+			Address:      addr,
+			Interface:    params["interface"],
+			LocalAddress: params["local-address"],
+			Multihop:     parseCLIEnableDisable(params["multihop"], false),
+			Comment:      params["comment"],
+			Disabled:     parseCLIEnableDisable(params["disabled"], false),
 		}
 		if _, err := e.dynRoutingMgr.SaveBFDNeighbor(nbr); err != nil {
 			return ColorRed + "Error adding BFD peer: " + err.Error() + "\n" + ColorReset
@@ -3345,8 +3370,52 @@ func (e *Executor) handleBFDNeighbor(parts []string, user *auth.PublicUser) stri
 		}
 		return ColorGreen + fmt.Sprintf("BFD peer %s removed.\n", target) + ColorReset
 
+	case "enable":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /routing bfd peer enable <#|ip|id>\n" + ColorReset
+		}
+		target := pos[0]
+		nbrs := e.dynRoutingMgr.ListBFDNeighbors()
+		for _, n := range nbrs {
+			if n.Address == target || n.ID == target {
+				n.Disabled = false
+				_, _ = e.dynRoutingMgr.SaveBFDNeighbor(n)
+				return ColorGreen + fmt.Sprintf("BFD peer %s enabled.\n", target) + ColorReset
+			}
+		}
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(nbrs) {
+			nbr := nbrs[idx]
+			nbr.Disabled = false
+			_, _ = e.dynRoutingMgr.SaveBFDNeighbor(nbr)
+			return ColorGreen + fmt.Sprintf("BFD peer %s enabled.\n", nbr.Address) + ColorReset
+		}
+		return ColorRed + "BFD peer not found: " + target + "\n" + ColorReset
+
+	case "disable":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /routing bfd peer disable <#|ip|id>\n" + ColorReset
+		}
+		target := pos[0]
+		nbrs := e.dynRoutingMgr.ListBFDNeighbors()
+		for _, n := range nbrs {
+			if n.Address == target || n.ID == target {
+				n.Disabled = true
+				_, _ = e.dynRoutingMgr.SaveBFDNeighbor(n)
+				return ColorGreen + fmt.Sprintf("BFD peer %s disabled.\n", target) + ColorReset
+			}
+		}
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(nbrs) {
+			nbr := nbrs[idx]
+			nbr.Disabled = true
+			_, _ = e.dynRoutingMgr.SaveBFDNeighbor(nbr)
+			return ColorGreen + fmt.Sprintf("BFD peer %s disabled.\n", nbr.Address) + ColorReset
+		}
+		return ColorRed + "BFD peer not found: " + target + "\n" + ColorReset
+
 	default:
-		return ColorRed + "Usage: /routing bfd peer [print|add|remove]\n" + ColorReset
+		return ColorRed + "Usage: /routing bfd peer [print|add|remove|enable|disable]\n" + ColorReset
 	}
 }
 
