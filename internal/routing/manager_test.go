@@ -344,3 +344,47 @@ func TestSaveAndDeleteRouteLifecycle(t *testing.T) {
 		t.Fatalf("expected 0 static routes after delete, got %d", len(mgr.staticRoutes))
 	}
 }
+
+func TestMultipathMixedNexthopFlags(t *testing.T) {
+	tmpDir := t.TempDir()
+	origStore := StaticRoutesStorePath
+	defer func() { StaticRoutesStorePath = origStore }()
+	StaticRoutesStorePath = filepath.Join(tmpDir, "static_routes.json")
+
+	mgr := &RoutingManager{
+		staticRoutes: make([]RouteItem, 0),
+	}
+
+	// Route 1: via IP with device (hasVia = true)
+	r1 := RouteItem{
+		DstAddress:   "198.51.100.0/24",
+		Gateway:      "100.68.0.1",
+		Interface:    "Fibergrid",
+		RoutingTable: "main",
+		Distance:     10,
+	}
+	if err := mgr.SaveRoute(&r1); err != nil {
+		t.Fatalf("failed to save route 1: %v", err)
+	}
+
+	// Route 2: device only without gateway IP (hasVia = false, e.g. sdwan0-Internet)
+	r2 := RouteItem{
+		DstAddress:   "198.51.100.0/24",
+		Gateway:      "sdwan0-Internet",
+		Interface:    "sdwan0-Internet",
+		RoutingTable: "main",
+		Distance:     10,
+	}
+	// This previously threw "Error: Invalid flags for nexthop - PERVASIVE and ONLINK can not be set."
+	if err := mgr.SaveRoute(&r2); err != nil {
+		t.Fatalf("failed to save multipath route 2: %v", err)
+	}
+
+	if len(mgr.staticRoutes) != 2 {
+		t.Fatalf("expected 2 routes in multipath group, got %d", len(mgr.staticRoutes))
+	}
+
+	// Cleanup
+	_ = mgr.DeleteRoute(r1.ID)
+	_ = mgr.DeleteRoute(r2.ID)
+}
