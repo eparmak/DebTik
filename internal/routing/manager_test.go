@@ -275,3 +275,72 @@ func TestNormalizeDst(t *testing.T) {
 		t.Errorf("expected 10.0.0.0/8, got %s", normalizeDst("10.0.0.0/8"))
 	}
 }
+
+func TestSaveAndDeleteRouteLifecycle(t *testing.T) {
+	tmpDir := t.TempDir()
+	origStore := StaticRoutesStorePath
+	defer func() { StaticRoutesStorePath = origStore }()
+	StaticRoutesStorePath = filepath.Join(tmpDir, "static_routes.json")
+
+	mgr := &RoutingManager{
+		staticRoutes: make([]RouteItem, 0),
+	}
+
+	// 1. Save new route with empty ID
+	r1 := RouteItem{
+		DstAddress:   "198.51.100.0/24",
+		Gateway:      "blackhole",
+		Action:       "blackhole",
+		RoutingTable: "main",
+		Distance:     10,
+		Comment:      "Initial route",
+	}
+
+	if err := mgr.SaveRoute(&r1); err != nil {
+		t.Fatalf("expected nil error on SaveRoute, got %v", err)
+	}
+
+	if r1.ID == "" {
+		t.Fatalf("expected SaveRoute to populate r1.ID, got empty")
+	}
+	if len(mgr.staticRoutes) != 1 {
+		t.Fatalf("expected 1 static route in manager, got %d", len(mgr.staticRoutes))
+	}
+	savedID := r1.ID
+
+	// 2. Edit existing route with populated ID
+	r1Edit := RouteItem{
+		ID:           savedID,
+		DstAddress:   "198.51.100.0/24",
+		Gateway:      "blackhole",
+		Action:       "blackhole",
+		RoutingTable: "main",
+		Distance:     20,
+		Comment:      "Updated route",
+	}
+	if err := mgr.SaveRoute(&r1Edit); err != nil {
+		t.Fatalf("expected nil error on editing SaveRoute, got %v", err)
+	}
+
+	if len(mgr.staticRoutes) != 1 {
+		t.Fatalf("expected still 1 static route after edit, got %d", len(mgr.staticRoutes))
+	}
+	if mgr.staticRoutes[0].ID != savedID {
+		t.Errorf("expected ID %s preserved, got %s", savedID, mgr.staticRoutes[0].ID)
+	}
+	if mgr.staticRoutes[0].Distance != 20 {
+		t.Errorf("expected distance 20, got %d", mgr.staticRoutes[0].Distance)
+	}
+	if mgr.staticRoutes[0].Comment != "Updated route" {
+		t.Errorf("expected comment 'Updated route', got %s", mgr.staticRoutes[0].Comment)
+	}
+
+	// 3. Delete route
+	delErr := mgr.DeleteRoute(savedID)
+	if delErr != nil {
+		t.Fatalf("expected nil error on DeleteRoute, got %v", delErr)
+	}
+	if len(mgr.staticRoutes) != 0 {
+		t.Fatalf("expected 0 static routes after delete, got %d", len(mgr.staticRoutes))
+	}
+}

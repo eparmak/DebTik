@@ -373,7 +373,7 @@ func (s *Server) handleSaveRoute(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if err := s.routingMgr.SaveRoute(route); err != nil {
+	if err := s.routingMgr.SaveRoute(&route); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

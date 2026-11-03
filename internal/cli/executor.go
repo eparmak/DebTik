@@ -1493,7 +1493,7 @@ func (e *Executor) handleIPRoute(parts []string, user *auth.PublicUser) string {
 			Static:       true,
 			Disabled:     false,
 		}
-		if err := e.routingMgr.SaveRoute(r); err != nil {
+		if err := e.routingMgr.SaveRoute(&r); err != nil {
 			return ColorRed + "Error adding route: " + err.Error() + ColorReset + "\n"
 		}
 		return ColorGreen + fmt.Sprintf("Route to %s via %s added.\n", dst, gw) + ColorReset

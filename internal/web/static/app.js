@@ -7422,7 +7422,9 @@ function renderRoutesList() {
   }
   empty?.classList.add('hidden');
 
-  const sig = `${tableFilter}|${typeFilter}|` + routes.map(r => `${r.id}:${r.active}:${r.disabled}:${r.distance}:${r.protocol}:${r.health_status}:${(r.health_rtt_ms || 0).toFixed(0)}`).join(';');
+  const sig = `${tableFilter}|${typeFilter}|` + routes.map(r =>
+    `${r.id}:${r.dst_address}:${r.gateway}:${r.interface}:${r.distance}:${r.routing_table}:${r.active}:${r.disabled}:${r.protocol}:${r.comment}:${r.check_gateway}:${r.check_target}:${r.health_status}:${(r.health_rtt_ms || 0).toFixed(0)}`
+  ).join(';');
   if (tbody.dataset.sig === sig) {
     return; // Routes table unchanged! Do not wipe DOM or flicker!
   }
@@ -7763,10 +7765,12 @@ async function submitSaveRoute(e) {
     if (res.ok) {
       showToast('Route Saved', `Route to ${dst} installed`, 'success');
       closeRouteModal();
+      const tbody = document.getElementById('routes-table-body');
+      if (tbody) tbody.dataset.sig = '';
       loadRoutes();
     } else {
-      const err = await res.json();
-      showToast('Error', err.message || 'Failed to save route', 'error');
+      const err = await res.json().catch(() => ({}));
+      showToast('Error', err.message || err.error || 'Failed to save route', 'error');
     }
   } catch (err) {
     showToast('Error', err.message, 'error');
@@ -7780,7 +7784,14 @@ async function toggleRouteState(id, disabled) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ disabled })
     });
-    if (res.ok) loadRoutes();
+    if (res.ok) {
+      const tbody = document.getElementById('routes-table-body');
+      if (tbody) tbody.dataset.sig = '';
+      loadRoutes();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      showToast('Error', err.message || err.error || 'Failed to update route state', 'error');
+    }
   } catch (err) {
     showToast('Error', err.message, 'error');
   }
@@ -7792,7 +7803,12 @@ async function deleteRoute(id) {
     const res = await fetch(`${API_BASE}/routes/${encodeURIComponent(id)}`, { method: 'DELETE' });
     if (res.ok) {
       showToast('Deleted', 'Route removed', 'success');
+      const tbody = document.getElementById('routes-table-body');
+      if (tbody) tbody.dataset.sig = '';
       loadRoutes();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      showToast('Error', err.message || err.error || 'Failed to delete route', 'error');
     }
   } catch (err) {
     showToast('Error', err.message, 'error');
