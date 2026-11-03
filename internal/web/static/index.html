@@ -4274,7 +4274,10 @@
                   <span>Instances</span>
                 </button>
                 <button id="babel-tab-btn-interfaces" onclick="switchBabelTab('interfaces')" class="px-3 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap">
-                  <span>Interfaces</span>
+                  <span>Interfaces (Templates)</span>
+                </button>
+                <button id="babel-tab-btn-interfaces-live" onclick="switchBabelTab('interfaces-live')" class="px-3 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap">
+                  <span>Interfaces (Live)</span>
                 </button>
                 <button id="babel-tab-btn-neighbors" onclick="switchBabelTab('neighbors')" class="px-3 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap">
                   <span>Neighbors (Live)</span>
@@ -4332,7 +4335,7 @@
               </div>
             </div>
 
-            <!-- TAB 2: BABEL INTERFACES -->
+            <!-- TAB 2: BABEL INTERFACES (TEMPLATES) -->
             <div id="babel-pane-interfaces" class="hidden flex-1 flex flex-col">
               <div class="bg-[#101721] border-b border-[#243347] px-3 py-1.5 flex items-center justify-between text-xs select-none">
                 <div class="flex items-center space-x-2">
@@ -4360,6 +4363,7 @@
                       <th class="py-2 px-3 w-8 text-center">#</th>
                       <th class="py-2 px-3 w-12 text-center">Flags</th>
                       <th class="py-2 px-3">Comment</th>
+                      <th class="py-2 px-3">Instance</th>
                       <th class="py-2 px-3">Interface</th>
                       <th class="py-2 px-3">Type</th>
                       <th class="py-2 px-3">RX Cost</th>
@@ -4372,6 +4376,43 @@
               </div>
               <div class="bg-[#101721] border-t border-[#243347] px-3 py-1.5 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none">
                 <span id="babel-interfaces-footer-count">0</span>
+                <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> ▶ Live</span>
+              </div>
+            </div>
+
+            <!-- TAB 3: BABEL INTERFACES (LIVE) -->
+            <div id="babel-pane-interfaces-live" class="hidden flex-1 flex flex-col">
+              <div class="bg-[#101721] border-b border-[#243347] px-3 py-1.5 flex items-center justify-between text-xs select-none">
+                <div class="flex items-center space-x-2">
+                  <span class="text-slate-400 font-sans">Live Babel Operational Interfaces</span>
+                </div>
+                <div class="flex items-center space-x-2">
+                  <input type="text" id="filter-babel-interfaces-live" oninput="renderBabelLiveInterfaces()" placeholder="Find..." class="bg-[#15202e] border border-[#26374d] rounded px-2 py-0.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-teal-500 w-32">
+                  <button onclick="loadDynamicRouting(true)" class="px-2 py-1 bg-[#1a2737] hover:bg-slate-700 text-slate-300 rounded text-xs">🔄 Refresh</button>
+                </div>
+              </div>
+              <div class="flex-1 overflow-x-auto">
+                <table class="w-full text-left text-xs font-mono">
+                  <thead class="text-slate-400 bg-[#0e1622] border-b border-[#243347] text-[11px] font-sans select-none">
+                    <tr>
+                      <th class="py-2 px-3 w-8 text-center">#</th>
+                      <th class="py-2 px-3 w-12 text-center">Flags</th>
+                      <th class="py-2 px-3">Interface</th>
+                      <th class="py-2 px-3">Instance</th>
+                      <th class="py-2 px-3">State</th>
+                      <th class="py-2 px-3">Auth</th>
+                      <th class="py-2 px-3">RX Cost</th>
+                      <th class="py-2 px-3">Neighbors</th>
+                      <th class="py-2 px-3">Timer</th>
+                      <th class="py-2 px-3">Next Hop (IPv4)</th>
+                      <th class="py-2 px-3">Next Hop (IPv6)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="babel-interfaces-live-table-body" class="divide-y divide-[#1e2c3d]"></tbody>
+                </table>
+              </div>
+              <div class="bg-[#101721] border-t border-[#243347] px-3 py-1.5 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none">
+                <span id="babel-interfaces-live-footer-count">0</span>
                 <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> ▶ Live</span>
               </div>
             </div>
@@ -12116,9 +12157,17 @@
         <input type="hidden" id="modal-babel-iface-id">
         <div class="grid grid-cols-2 gap-4">
           <div>
-            <label class="block font-semibold text-slate-300 mb-1">Interface Pattern *</label>
-            <input type="text" id="modal-babel-iface-pattern" required placeholder="e.g. eth0, wlan*, or *" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            <label class="block font-semibold text-slate-300 mb-1">Babel Instance *</label>
+            <select id="modal-babel-iface-instance" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            </select>
           </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Interface Pattern *</label>
+            <input type="text" id="modal-babel-iface-pattern" required placeholder="e.g. eth0, *, aerotun*" list="babel-iface-datalist" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            <datalist id="babel-iface-datalist"></datalist>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
           <div>
             <label class="block font-semibold text-slate-300 mb-1">Link Type</label>
             <select id="modal-babel-iface-type" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
@@ -12126,6 +12175,17 @@
               <option value="wireless">Wireless (Mesh)</option>
             </select>
           </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Authentication</label>
+            <select id="modal-babel-iface-auth" onchange="toggleBabelAuthKey()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+              <option value="none">None</option>
+              <option value="mac">MAC (HMAC-SHA256)</option>
+            </select>
+          </div>
+        </div>
+        <div id="modal-babel-iface-auth-key-wrap" class="hidden">
+          <label class="block font-semibold text-slate-300 mb-1">Auth Secret Key</label>
+          <input type="text" id="modal-babel-iface-auth-key" placeholder="Enter Babel shared authentication key" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
         </div>
         <div class="grid grid-cols-3 gap-3">
           <div>

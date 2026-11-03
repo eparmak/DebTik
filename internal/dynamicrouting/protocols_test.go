@@ -169,3 +169,77 @@ func TestAllProtocolsBirdConfigGeneration(t *testing.T) {
 		}
 	}
 }
+
+func TestBabelFallbackInterfaceAndInstanceManagement(t *testing.T) {
+	tmpDir, err := os.MkdirTemp("", "debtik_babel_test_*")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	mgr := &Manager{
+		configPath: tmpDir + "/dynamic.json",
+		config: DynamicConfig{
+			BabelInstances:  []BabelInstance{},
+			BabelInterfaces: []BabelInterface{},
+		},
+	}
+
+	// 1. Save Babel instance without explicit enabled flag
+	inst, err := mgr.SaveBabelInstance(BabelInstance{
+		Name:     "internal-Maiden2",
+		RouterID: "192.168.132.1",
+	})
+	if err != nil {
+		t.Fatalf("SaveBabelInstance failed: %v", err)
+	}
+	if !inst.Enabled {
+		t.Errorf("Expected inst.Enabled to be true when Disabled is false, got false")
+	}
+
+	// 2. Generate BIRD config when no interfaces exist - should generate fallback interface "*"
+	cfg := mgr.generateBirdConfig()
+	if !strings.Contains(cfg, `protocol babel babel_internal_Maiden2_0`) {
+		t.Errorf("Expected protocol babel in config, got:\n%s", cfg)
+	}
+	if !strings.Contains(cfg, `interface "*"`) {
+		t.Errorf("Expected fallback interface \"*\" in config, got:\n%s", cfg)
+	}
+
+	// 3. Save Babel interface without explicit instance - should default to "internal-Maiden2"
+	iface, err := mgr.SaveBabelInterface(BabelInterface{
+		Interface: "eth0",
+		RxCost:    96,
+	})
+	if err != nil {
+		t.Fatalf("SaveBabelInterface failed: %v", err)
+	}
+	if iface.Instance != "internal-Maiden2" {
+		t.Errorf("Expected iface.Instance to default to internal-Maiden2, got %q", iface.Instance)
+	}
+
+	// 4. Regenerate config - now should contain eth0 template
+	cfg2 := mgr.generateBirdConfig()
+	if !strings.Contains(cfg2, `interface "eth0"`) {
+		t.Errorf("Expected interface \"eth0\" in config, got:\n%s", cfg2)
+	}
+
+	// 5. Validate with bird -p if bird is installed
+	if _, err := exec.LookPath("bird"); err == nil {
+		tmpFile, err := os.CreateTemp("", "bird_babel_val_*.conf")
+		if err != nil {
+			t.Fatalf("Failed to create temp file: %v", err)
+		}
+		defer os.Remove(tmpFile.Name())
+		if _, err := tmpFile.WriteString(cfg2); err != nil {
+			t.Fatalf("Failed to write temp file: %v", err)
+		}
+		tmpFile.Close()
+
+		cmd := exec.Command("bird", "-p", "-c", tmpFile.Name())
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("bird -p validation failed on babel config: %s\nConfig:\n%s", string(out), cfg2)
+		}
+	}
+}

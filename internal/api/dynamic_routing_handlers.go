@@ -970,6 +970,14 @@ func (s *Server) handleListBabelInterfaces(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, ifaces)
 }
 
+func (s *Server) handleGetBabelInterfacesLive(w http.ResponseWriter, r *http.Request) {
+	ifaces := s.dynRoutingMgr.GetBabelInterfacesLive()
+	if ifaces == nil {
+		ifaces = []dynamicrouting.BabelInterfaceLive{}
+	}
+	writeJSON(w, http.StatusOK, ifaces)
+}
+
 func (s *Server) handleSaveBabelInterface(w http.ResponseWriter, r *http.Request) {
 	var iface dynamicrouting.BabelInterface
 	if err := json.NewDecoder(r.Body).Decode(&iface); err != nil {

@@ -432,11 +432,16 @@ type BabelInterface struct {
 
 // BabelNeighbor represents a live Babel neighbor (/routing babel neighbor)
 type BabelNeighbor struct {
-	IP        string `json:"ip"`
-	Interface string `json:"interface"`
-	Metric    int    `json:"metric"`
-	Cost      int    `json:"cost"`
-	Uptime    string `json:"uptime"`
+	IP        string  `json:"ip"`
+	Interface string  `json:"interface"`
+	Metric    int     `json:"metric"`
+	Cost      int     `json:"cost,omitempty"`
+	Routes    int     `json:"routes,omitempty"`
+	Hellos    int     `json:"hellos,omitempty"`
+	Uptime    string  `json:"uptime,omitempty"`
+	Expires   string  `json:"expires,omitempty"`
+	Auth      string  `json:"auth,omitempty"`
+	RTT       float64 `json:"rtt,omitempty"`
 }
 
 // BabelRoute represents an active Babel route (/routing babel route)
@@ -445,6 +450,22 @@ type BabelRoute struct {
 	NextHop   string `json:"next_hop"`
 	Metric    int    `json:"metric"`
 	Interface string `json:"interface"`
+	Flag      string `json:"flag,omitempty"`
+	Seqno     int    `json:"seqno,omitempty"`
+	Expires   string `json:"expires,omitempty"`
+}
+
+// BabelInterfaceLive represents a running Babel interface reported by BIRD (/routing babel interface)
+type BabelInterfaceLive struct {
+	Instance  string `json:"instance"`
+	Interface string `json:"interface"`
+	State     string `json:"state"`
+	Auth      string `json:"auth"`
+	RxCost    int    `json:"rxcost"`
+	Neighbors int    `json:"neighbors"`
+	Timer     string `json:"timer"`
+	NextHopV4 string `json:"next_hop_v4"`
+	NextHopV6 string `json:"next_hop_v6"`
 }
 
 // RAdvInstance represents an IPv6 Router Advertisement instance (/routing radv instance)

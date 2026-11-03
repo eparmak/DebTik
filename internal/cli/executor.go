@@ -3362,38 +3362,53 @@ func (e *Executor) handleRoutingBabel(parts []string, user *auth.PublicUser) str
 	case "instance", "instances":
 		return e.handleBabelInstance(parts[1:], user)
 
+	case "interface-template", "interface-templates", "template", "templates":
+		return e.handleBabelInterfaceTemplate(parts[1:], user)
+
 	case "interface", "interfaces":
 		return e.handleBabelInterface(parts[1:], user)
 
+	case "interface-live", "interfaces-live", "live":
+		return e.handleBabelInterfacesLive(parts[1:], user)
+
 	case "neighbor", "neighbors":
 		nbrs := e.dynRoutingMgr.GetBabelNeighbors()
-		tbl := NewTable("IP-ADDRESS", "INTERFACE", "METRIC", "COST", "UPTIME")
+		tbl := NewTable("IP-ADDRESS", "INTERFACE", "METRIC", "COST", "ROUTES", "HELLOS", "EXPIRES", "AUTH", "RTT")
 		for _, n := range nbrs {
-			tbl.AddRow(n.IP, n.Interface, fmt.Sprintf("%d", n.Metric), fmt.Sprintf("%d", n.Cost), n.Uptime)
+			rttStr := ""
+			if n.RTT > 0 {
+				rttStr = fmt.Sprintf("%.2fms", n.RTT)
+			}
+			tbl.AddRow(n.IP, n.Interface, fmt.Sprintf("%d", n.Metric), fmt.Sprintf("%d", n.Cost), fmt.Sprintf("%d", n.Routes), fmt.Sprintf("%d", n.Hellos), n.Expires, n.Auth, rttStr)
 		}
 		return tbl.String()
 
 	case "routes", "route":
 		routes := e.dynRoutingMgr.GetBabelRoutes()
-		tbl := NewTable("PREFIX", "NEXT-HOP", "INTERFACE", "METRIC")
+		tbl := NewTable("PREFIX", "NEXT-HOP", "INTERFACE", "METRIC", "FLAG", "SEQNO", "EXPIRES")
 		for _, r := range routes {
-			tbl.AddRow(r.Prefix, r.NextHop, r.Interface, fmt.Sprintf("%d", r.Metric))
+			tbl.AddRow(r.Prefix, r.NextHop, r.Interface, fmt.Sprintf("%d", r.Metric), r.Flag, fmt.Sprintf("%d", r.Seqno), r.Expires)
 		}
 		return tbl.String()
 
 	default:
-		return ColorRed + "Usage: /routing babel [instance|interface|neighbor|routes]\n" + ColorReset
+		return ColorRed + "Usage: /routing babel [instance|interface|interface-template|interface-live|neighbor|routes]\n" + ColorReset
 	}
 }
 
 func (e *Executor) handleBabelInstance(parts []string, user *auth.PublicUser) string {
 	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
 		instances := e.dynRoutingMgr.ListBabelInstances()
-		tbl := NewTable("#", "NAME", "ROUTER-ID", "REDISTRIBUTE", "STATUS")
+		tbl := NewTable("#", "FLAGS", "NAME", "ROUTER-ID", "REDISTRIBUTE", "METRIC", "STATUS")
 		for idx, inst := range instances {
 			st := "enabled"
+			flags := ""
+			if inst.Running {
+				flags = "R"
+			}
 			if inst.Disabled {
 				st = "disabled"
+				flags = "X"
 			}
 			var redist []string
 			if inst.RedistributeConnected {
@@ -3419,7 +3434,7 @@ func (e *Executor) handleBabelInstance(parts []string, user *auth.PublicUser) st
 			if rID == "" {
 				rID = "auto"
 			}
-			tbl.AddRow(fmt.Sprintf("%d", idx), inst.Name, rID, redistStr, st)
+			tbl.AddRow(fmt.Sprintf("%d", idx), flags, inst.Name, rID, redistStr, fmt.Sprintf("%d", inst.DefaultMetric), st)
 		}
 		return tbl.String()
 	}
@@ -3505,7 +3520,38 @@ func (e *Executor) handleBabelInstance(parts []string, user *auth.PublicUser) st
 	}
 }
 
+func (e *Executor) handleBabelInterfacesLive(parts []string, user *auth.PublicUser) string {
+	ifaces := e.dynRoutingMgr.GetBabelInterfacesLive()
+	tbl := NewTable("#", "FLAGS", "INTERFACE", "INSTANCE", "STATE", "AUTH", "RXCOST", "NBRS", "TIMER", "NEXT-HOP-V4", "NEXT-HOP-V6")
+	for idx, iface := range ifaces {
+		tbl.AddRow(fmt.Sprintf("%d", idx), "D", iface.Interface, iface.Instance, iface.State, iface.Auth, fmt.Sprintf("%d", iface.RxCost), fmt.Sprintf("%d", iface.Neighbors), iface.Timer, iface.NextHopV4, iface.NextHopV6)
+	}
+	return tbl.String()
+}
+
 func (e *Executor) handleBabelInterface(parts []string, user *auth.PublicUser) string {
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
+		isTemplate := false
+		for _, p := range parts {
+			if strings.EqualFold(p, "template") || strings.EqualFold(p, "templates") {
+				isTemplate = true
+				break
+			}
+		}
+		liveIfaces := e.dynRoutingMgr.GetBabelInterfacesLive()
+		if !isTemplate && len(liveIfaces) > 0 {
+			tbl := NewTable("#", "FLAGS", "INTERFACE", "INSTANCE", "STATE", "AUTH", "RXCOST", "NBRS", "TIMER", "NEXT-HOP-V4", "NEXT-HOP-V6")
+			for idx, iface := range liveIfaces {
+				tbl.AddRow(fmt.Sprintf("%d", idx), "D", iface.Interface, iface.Instance, iface.State, iface.Auth, fmt.Sprintf("%d", iface.RxCost), fmt.Sprintf("%d", iface.Neighbors), iface.Timer, iface.NextHopV4, iface.NextHopV6)
+			}
+			return tbl.String()
+		}
+		return e.handleBabelInterfaceTemplate([]string{"print"}, user)
+	}
+	return e.handleBabelInterfaceTemplate(parts, user)
+}
+
+func (e *Executor) handleBabelInterfaceTemplate(parts []string, user *auth.PublicUser) string {
 	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
 		ifaces := e.dynRoutingMgr.ListBabelInterfaces()
 		tbl := NewTable("#", "INTERFACE", "INSTANCE", "TYPE", "RXCOST", "HELLO-INT", "UPDATE-INT", "STATUS")
@@ -3568,7 +3614,7 @@ func (e *Executor) handleBabelInterface(parts []string, user *auth.PublicUser) s
 		if _, err := e.dynRoutingMgr.SaveBabelInterface(iface); err != nil {
 			return ColorRed + "Error adding Babel interface: " + err.Error() + "\n" + ColorReset
 		}
-		return ColorGreen + fmt.Sprintf("Babel interface %s added.\n", ifaceName) + ColorReset
+		return ColorGreen + fmt.Sprintf("Babel interface template %s added.\n", ifaceName) + ColorReset
 
 	case "remove", "rem", "delete":
 		pos, _ := parseArgs(parts[1:])
@@ -3594,7 +3640,7 @@ func (e *Executor) handleBabelInterface(parts []string, user *auth.PublicUser) s
 		if err := e.dynRoutingMgr.DeleteBabelInterface(ifaceID); err != nil {
 			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
 		}
-		return ColorGreen + fmt.Sprintf("Babel interface %s removed.\n", target) + ColorReset
+		return ColorGreen + fmt.Sprintf("Babel interface template %s removed.\n", target) + ColorReset
 
 	case "enable":
 		pos, _ := parseArgs(parts[1:])
@@ -3605,7 +3651,7 @@ func (e *Executor) handleBabelInterface(parts []string, user *auth.PublicUser) s
 		if err := e.dynRoutingMgr.SetBabelInterfaceState(target, false); err != nil {
 			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
 		}
-		return ColorGreen + fmt.Sprintf("Babel interface %s enabled.\n", target) + ColorReset
+		return ColorGreen + fmt.Sprintf("Babel interface template %s enabled.\n", target) + ColorReset
 
 	case "disable":
 		pos, _ := parseArgs(parts[1:])
@@ -3616,7 +3662,7 @@ func (e *Executor) handleBabelInterface(parts []string, user *auth.PublicUser) s
 		if err := e.dynRoutingMgr.SetBabelInterfaceState(target, true); err != nil {
 			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
 		}
-		return ColorGreen + fmt.Sprintf("Babel interface %s disabled.\n", target) + ColorReset
+		return ColorGreen + fmt.Sprintf("Babel interface template %s disabled.\n", target) + ColorReset
 
 	default:
 		return ColorRed + "Usage: /routing babel interface [print|add|remove|enable|disable]\n" + ColorReset

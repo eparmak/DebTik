@@ -1133,7 +1133,7 @@ func (c *Completer) buildCommandTree() *Node {
 	babelInstAdd.AddChild(&Node{Name: "redistribute-ospf=", Dynamic: func() []string { return []string{"yes", "no"} }})
 	babelInstAdd.AddChild(&Node{Name: "redistribute-bgp=", Dynamic: func() []string { return []string{"yes", "no"} }})
 
-	babelIface := babelNode.AddChild(&Node{Name: "interface", Aliases: []string{"interfaces"}})
+	babelIface := babelNode.AddChild(&Node{Name: "interface", Aliases: []string{"interfaces", "interface-template", "interface-templates"}})
 	addPrint(babelIface)
 	addRemove(babelIface)
 	addEnableDisable(babelIface)
@@ -1144,6 +1144,11 @@ func (c *Completer) buildCommandTree() *Node {
 	babelIfaceAdd.AddChild(&Node{Name: "rxcost="})
 	babelIfaceAdd.AddChild(&Node{Name: "hello-interval="})
 	babelIfaceAdd.AddChild(&Node{Name: "update-interval="})
+	babelIfaceAdd.AddChild(&Node{Name: "auth=", Dynamic: func() []string { return []string{"none", "mac"} }})
+	babelIfaceAdd.AddChild(&Node{Name: "auth-key="})
+
+	babelIfaceLive := babelNode.AddChild(&Node{Name: "interface-live", Aliases: []string{"interfaces-live", "live"}})
+	addPrint(babelIfaceLive)
 
 	babelNbr := babelNode.AddChild(&Node{Name: "neighbor", Aliases: []string{"neighbors"}})
 	addPrint(babelNbr)

@@ -1126,13 +1126,15 @@ func (m *Manager) generateBirdConfig() string {
 		sb.WriteString("        export all;\n")
 		sb.WriteString("    };\n\n")
 
+		hasIface := false
 		for _, iface := range m.config.BabelInterfaces {
 			if iface.Disabled {
 				continue
 			}
-			if iface.Instance != "" && !strings.EqualFold(iface.Instance, inst.Name) && !strings.EqualFold(iface.Instance, "Default") {
+			if iface.Instance != "" && !strings.EqualFold(iface.Instance, inst.Name) && !strings.EqualFold(iface.Instance, "Default") && !strings.EqualFold(iface.Instance, "*") && !strings.EqualFold(iface.Instance, "all") {
 				continue
 			}
+			hasIface = true
 			ifName := strings.TrimSpace(iface.Interface)
 			if ifName == "" {
 				ifName = "*"
@@ -1156,6 +1158,11 @@ func (m *Manager) generateBirdConfig() string {
 				sb.WriteString("        authentication mac;\n")
 				sb.WriteString(fmt.Sprintf("        password \"%s\";\n", iface.AuthKey))
 			}
+			sb.WriteString("    };\n")
+		}
+		if !hasIface {
+			sb.WriteString("    interface \"*\" {\n")
+			sb.WriteString("        type wired;\n")
 			sb.WriteString("    };\n")
 		}
 		sb.WriteString("}\n\n")
@@ -3282,7 +3289,7 @@ func (m *Manager) ListBabelInstances() []BabelInstance {
 	res := make([]BabelInstance, len(m.config.BabelInstances))
 	copy(res, m.config.BabelInstances)
 	for i := range res {
-		res[i].Running = birdRunning && res[i].Enabled && !res[i].Disabled
+		res[i].Running = birdRunning && (res[i].Enabled || !res[i].Disabled) && !res[i].Disabled
 	}
 	return res
 }
@@ -3296,6 +3303,12 @@ func (m *Manager) SaveBabelInstance(inst BabelInstance) (*BabelInstance, error) 
 	}
 	if inst.Name == "" {
 		inst.Name = "default"
+	}
+	if !inst.Disabled && !inst.Enabled {
+		inst.Enabled = true
+	}
+	if inst.Disabled {
+		inst.Enabled = false
 	}
 
 	found := false
@@ -3373,6 +3386,13 @@ func (m *Manager) SaveBabelInterface(iface BabelInterface) (*BabelInterface, err
 	if iface.Interface == "" {
 		iface.Interface = "*"
 	}
+	if iface.Instance == "" {
+		if len(m.config.BabelInstances) > 0 {
+			iface.Instance = m.config.BabelInstances[0].Name
+		} else {
+			iface.Instance = "default"
+		}
+	}
 	if iface.Type == "" {
 		iface.Type = "wired"
 	}
@@ -3442,6 +3462,78 @@ func (m *Manager) SetBabelInterfaceState(id string, disabled bool) error {
 	return m.applyBirdConfig()
 }
 
+func (m *Manager) resolveBabelInstanceName(protoName string) string {
+	protoName = strings.TrimSuffix(protoName, ":")
+	for _, inst := range m.config.BabelInstances {
+		if strings.Contains(protoName, inst.Name) {
+			return inst.Name
+		}
+	}
+	name := strings.TrimPrefix(protoName, "babel_")
+	if idx := strings.LastIndex(name, "_"); idx > 0 {
+		name = name[:idx]
+	}
+	if name == "" {
+		name = "default"
+	}
+	return name
+}
+
+func (m *Manager) GetBabelInterfacesLive() []BabelInterfaceLive {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	var list []BabelInterfaceLive
+	out, err := birdcExec("show babel interfaces")
+	if err != nil {
+		return list
+	}
+
+	lines := strings.Split(string(out), "\n")
+	currentProto := ""
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "BIRD") || strings.HasPrefix(trimmed, "Interface ") || strings.Contains(trimmed, "There is no Babel") {
+			continue
+		}
+		if strings.HasSuffix(trimmed, ":") {
+			currentProto = strings.TrimSuffix(trimmed, ":")
+			continue
+		}
+		fields := strings.Fields(trimmed)
+		if len(fields) >= 6 {
+			rxCost := 0
+			fmt.Sscanf(fields[3], "%d", &rxCost)
+			nbrs := 0
+			fmt.Sscanf(fields[4], "%d", &nbrs)
+
+			nextHopV4 := ""
+			nextHopV6 := ""
+			if len(fields) >= 7 {
+				nextHopV4 = fields[6]
+			}
+			if len(fields) >= 8 {
+				nextHopV6 = fields[7]
+			}
+
+			instName := m.resolveBabelInstanceName(currentProto)
+
+			list = append(list, BabelInterfaceLive{
+				Instance:  instName,
+				Interface: fields[0],
+				State:     fields[1],
+				Auth:      fields[2],
+				RxCost:    rxCost,
+				Neighbors: nbrs,
+				Timer:     fields[5],
+				NextHopV4: nextHopV4,
+				NextHopV6: nextHopV6,
+			})
+		}
+	}
+	return list
+}
+
 func (m *Manager) GetBabelNeighbors() []BabelNeighbor {
 	var list []BabelNeighbor
 	out, err := birdcExec("show babel neighbors")
@@ -3451,7 +3543,7 @@ func (m *Manager) GetBabelNeighbors() []BabelNeighbor {
 	lines := strings.Split(string(out), "\n")
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "BIRD") || strings.HasPrefix(trimmed, "IP address") || strings.Contains(trimmed, "There is no Babel") {
+		if trimmed == "" || strings.HasPrefix(trimmed, "BIRD") || strings.HasPrefix(trimmed, "IP address") || strings.Contains(trimmed, "There is no Babel") || strings.HasSuffix(trimmed, ":") {
 			continue
 		}
 		fields := strings.Fields(trimmed)
@@ -3464,10 +3556,19 @@ func (m *Manager) GetBabelNeighbors() []BabelNeighbor {
 				fmt.Sscanf(fields[2], "%d", &nbr.Metric)
 			}
 			if len(fields) >= 4 {
-				fmt.Sscanf(fields[3], "%d", &nbr.Cost)
+				fmt.Sscanf(fields[3], "%d", &nbr.Routes)
 			}
 			if len(fields) >= 5 {
-				nbr.Uptime = fields[4]
+				fmt.Sscanf(fields[4], "%d", &nbr.Hellos)
+			}
+			if len(fields) >= 6 {
+				nbr.Expires = fields[5]
+			}
+			if len(fields) >= 7 {
+				nbr.Auth = fields[6]
+			}
+			if len(fields) >= 8 {
+				fmt.Sscanf(fields[7], "%f", &nbr.RTT)
 			}
 			list = append(list, nbr)
 		}
@@ -3477,31 +3578,68 @@ func (m *Manager) GetBabelNeighbors() []BabelNeighbor {
 
 func (m *Manager) GetBabelRoutes() []BabelRoute {
 	var routes []BabelRoute
-	out, err := birdcExec("show route where source = RTS_BABEL all")
-	if err != nil {
-		return routes
-	}
-	lines := strings.Split(string(out), "\n")
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "BIRD") || strings.HasPrefix(trimmed, "Table") {
-			continue
-		}
-		if !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, " ") {
+	out, err := birdcExec("show babel routes")
+	if err == nil {
+		lines := strings.Split(string(out), "\n")
+		for _, line := range lines {
+			trimmed := strings.TrimSpace(line)
+			if trimmed == "" || strings.HasPrefix(trimmed, "BIRD") || strings.HasPrefix(trimmed, "Prefix") || strings.Contains(trimmed, "There is no Babel") || strings.HasSuffix(trimmed, ":") {
+				continue
+			}
 			fields := strings.Fields(trimmed)
-			if len(fields) >= 2 {
-				rt := BabelRoute{
-					Prefix: fields[0],
+			if len(fields) >= 4 {
+				metric := 0
+				fmt.Sscanf(fields[3], "%d", &metric)
+				flag := ""
+				seqno := 0
+				expires := ""
+				if len(fields) >= 5 {
+					flag = fields[4]
 				}
-				for i := 1; i < len(fields); i++ {
-					if fields[i] == "via" && i+1 < len(fields) {
-						rt.NextHop = fields[i+1]
-					}
-					if fields[i] == "dev" && i+1 < len(fields) {
-						rt.Interface = fields[i+1]
+				if len(fields) >= 6 {
+					fmt.Sscanf(fields[5], "%d", &seqno)
+				}
+				if len(fields) >= 7 {
+					expires = fields[6]
+				}
+				routes = append(routes, BabelRoute{
+					Prefix:    fields[0],
+					NextHop:   fields[1],
+					Interface: fields[2],
+					Metric:    metric,
+					Flag:      flag,
+					Seqno:     seqno,
+					Expires:   expires,
+				})
+			}
+		}
+	}
+	if len(routes) == 0 {
+		outK, errK := birdcExec("show route where source = RTS_BABEL all")
+		if errK == nil {
+			lines := strings.Split(string(outK), "\n")
+			for _, line := range lines {
+				trimmed := strings.TrimSpace(line)
+				if trimmed == "" || strings.HasPrefix(trimmed, "BIRD") || strings.HasPrefix(trimmed, "Table") {
+					continue
+				}
+				if !strings.HasPrefix(line, "\t") && !strings.HasPrefix(line, " ") {
+					fields := strings.Fields(trimmed)
+					if len(fields) >= 2 {
+						rt := BabelRoute{
+							Prefix: fields[0],
+						}
+						for i := 1; i < len(fields); i++ {
+							if fields[i] == "via" && i+1 < len(fields) {
+								rt.NextHop = fields[i+1]
+							}
+							if fields[i] == "dev" && i+1 < len(fields) {
+								rt.Interface = fields[i+1]
+							}
+						}
+						routes = append(routes, rt)
 					}
 				}
-				routes = append(routes, rt)
 			}
 		}
 	}
@@ -3744,7 +3882,7 @@ func (m *Manager) GetSummary() DynamicRoutingSummary {
 	}
 
 	for _, inst := range m.config.BabelInstances {
-		if inst.Enabled && !inst.Disabled {
+		if (inst.Enabled || !inst.Disabled) && !inst.Disabled {
 			summary.BabelEnabled = true
 			break
 		}
