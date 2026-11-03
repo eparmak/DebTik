@@ -4181,6 +4181,7 @@
                       <th class="py-2 px-3">Comment</th>
                       <th class="py-2 px-3">Neighbor Address</th>
                       <th class="py-2 px-3">Interface</th>
+                      <th class="py-2 px-3">Local Address</th>
                       <th class="py-2 px-3">Multihop</th>
                     </tr>
                   </thead>
@@ -12082,6 +12083,10 @@
           <datalist id="bfd-peer-iface-datalist"></datalist>
         </div>
         <div>
+          <label class="block font-semibold text-slate-300 mb-1">Local Address (Required for Multihop)</label>
+          <input type="text" id="modal-bfd-peer-local-address" placeholder="Optional e.g. 192.168.1.254" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+        </div>
+        <div>
           <label class="block font-semibold text-slate-300 mb-1">Comment</label>
           <input type="text" id="modal-bfd-peer-comment" placeholder="Optional notes" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
         </div>
@@ -13678,6 +13683,6 @@
   </div>
 
   <datalist id="fw-addrlist-datalist"></datalist>
-  <script src="app.js?v=24.0"></script>
+  <script src="app.js?v=25.0"></script>
 </body>
 </html>

@@ -3302,14 +3302,17 @@ func (m *Manager) GetBFDSessions() []BFDSession {
 				Interface: fields[1],
 				State:     fields[2],
 			}
-			if len(fields) >= 4 {
-				sess.Since = fields[3]
-			}
-			if len(fields) >= 5 {
-				sess.Interval = fields[4]
-			}
 			if len(fields) >= 6 {
-				sess.Timeout = fields[5]
+				sess.Timeout = fields[len(fields)-1]
+				sess.Interval = fields[len(fields)-2]
+				sess.Since = strings.Join(fields[3:len(fields)-2], " ")
+			} else {
+				if len(fields) >= 4 {
+					sess.Since = fields[3]
+				}
+				if len(fields) >= 5 {
+					sess.Interval = fields[4]
+				}
 			}
 			list = append(list, sess)
 		}
