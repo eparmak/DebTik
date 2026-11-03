@@ -12965,8 +12965,8 @@ function renderRoutingFilterRules() {
         <td class="py-2 px-3 break-all max-w-xl">${ruleDisplay}</td>
         <td class="py-2 px-3 text-slate-400 font-sans truncate max-w-xs">${escapeHtml(r.comment || '')}</td>
         <td class="py-2 px-3 text-right space-x-1 whitespace-nowrap font-sans" onclick="event.stopPropagation()">
-          <button onclick="moveRoutingFilterOrder('${r.id}', -1)" title="Move Up" class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">▲</button>
-          <button onclick="moveRoutingFilterOrder('${r.id}', 1)" title="Move Down" class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">▼</button>
+          <button onclick="event.stopPropagation(); moveRoutingFilterOrder('${r.id}', -1)" title="Move Up" class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">▲</button>
+          <button onclick="event.stopPropagation(); moveRoutingFilterOrder('${r.id}', 1)" title="Move Down" class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">▼</button>
           <button onclick="toggleRoutingFilterState('${r.id}', ${!r.disabled})" class="px-2 py-0.5 rounded text-[10px] ${r.disabled ? 'bg-emerald-950 hover:bg-emerald-900 text-emerald-400 border border-emerald-800/50' : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'}">
             ${r.disabled ? 'Enable' : 'Disable'}
           </button>
@@ -13318,33 +13318,31 @@ async function applyRoutingFilterForm() {
 }
 
 async function moveRoutingFilterOrder(id, delta) {
-  const list = state.routingFilters || [];
-  const idx = list.findIndex(r => r.id === id);
-  if (idx < 0) return;
-  const targetIdx = idx + delta;
-  if (targetIdx < 0 || targetIdx >= list.length) return;
-
-  const currentOrder = list[idx].rule_order || 10;
-  const targetOrder = list[targetIdx].rule_order || 20;
-
-  list[idx].rule_order = targetOrder;
-  list[targetIdx].rule_order = currentOrder;
-
+  const dir = delta < 0 ? 'up' : 'down';
   try {
-    await fetch(`${API_BASE}/routing/filters`, {
+    const res = await fetch(`${API_BASE}/routing/filters/${encodeURIComponent(id)}/move`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(list[idx])
+      body: JSON.stringify({ direction: dir })
     });
-    await fetch(`${API_BASE}/routing/filters`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(list[targetIdx])
-    });
-    loadDynamicRouting();
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      showToast('Error', err.error || 'Failed to move filter rule', 'error');
+      return;
+    }
+    await loadDynamicRouting(false);
   } catch (e) {
-    console.error('Reorder error:', e);
+    showToast('Error', e.message, 'error');
   }
+}
+
+async function moveSelectedRoutingFilter(delta) {
+  const id = state.selectedFilterRow?.['rules'];
+  if (!id) {
+    showToast('Notice', 'Please select a routing filter rule first', 'info');
+    return;
+  }
+  await moveRoutingFilterOrder(id, delta);
 }
 
 async function deleteRoutingFilter(id) {

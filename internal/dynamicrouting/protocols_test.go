@@ -628,3 +628,68 @@ func TestDynamicRoutingFiltersAllProtocols(t *testing.T) {
 		t.Errorf("FRR config missing distribute-list prefix out;\nConfig:\n%s", frrCfg)
 	}
 }
+
+func TestMoveRoutingFilter(t *testing.T) {
+	mgr := &Manager{
+		config: DynamicConfig{
+			RoutingFilters: []RoutingFilterRule{
+				{ID: "r1", Chain: "chain-A", RuleOrder: 10, Rule: "dst in 10.1.0.0/16"},
+				{ID: "r2", Chain: "chain-A", RuleOrder: 20, Rule: "dst in 10.2.0.0/16"},
+				{ID: "r3", Chain: "chain-A", RuleOrder: 30, Rule: "dst in 10.3.0.0/16"},
+				{ID: "r-other", Chain: "chain-B", RuleOrder: 10, Rule: "dst in 172.16.0.0/12"},
+			},
+		},
+	}
+
+	// 1. Move r1 "up" (already at top) -> should succeed with no order change
+	if err := mgr.MoveRoutingFilter("r1", "up"); err != nil {
+		t.Fatalf("Move r1 up failed: %v", err)
+	}
+	filters := mgr.ListRoutingFilters()
+	if filters[0].ID != "r1" || filters[0].RuleOrder != 10 {
+		t.Errorf("Expected r1 still at order 10, got %d", filters[0].RuleOrder)
+	}
+
+	// 2. Move r1 "down" -> r2 should become order 10, r1 should become order 20
+	if err := mgr.MoveRoutingFilter("r1", "down"); err != nil {
+		t.Fatalf("Move r1 down failed: %v", err)
+	}
+	filters = mgr.ListRoutingFilters()
+	var r1Order, r2Order int
+	for _, f := range filters {
+		if f.ID == "r1" {
+			r1Order = f.RuleOrder
+		}
+		if f.ID == "r2" {
+			r2Order = f.RuleOrder
+		}
+	}
+	if r2Order != 10 || r1Order != 20 {
+		t.Errorf("Expected r2 order 10 and r1 order 20, got r2=%d, r1=%d", r2Order, r1Order)
+	}
+
+	// 3. Chain B should be unaffected
+	for _, f := range filters {
+		if f.ID == "r-other" && f.RuleOrder != 10 {
+			t.Errorf("Chain B rule modified unexpectedly: %d", f.RuleOrder)
+		}
+	}
+
+	// 4. Move r3 (now at index 2 in chain-A) "up" -> should swap with r1 (at order 20)
+	if err := mgr.MoveRoutingFilter("r3", "up"); err != nil {
+		t.Fatalf("Move r3 up failed: %v", err)
+	}
+	filters = mgr.ListRoutingFilters()
+	var r3Order int
+	for _, f := range filters {
+		if f.ID == "r1" {
+			r1Order = f.RuleOrder
+		}
+		if f.ID == "r3" {
+			r3Order = f.RuleOrder
+		}
+	}
+	if r3Order != 20 || r1Order != 30 {
+		t.Errorf("Expected r3 order 20 and r1 order 30, got r3=%d, r1=%d", r3Order, r1Order)
+	}
+}

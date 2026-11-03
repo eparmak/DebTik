@@ -478,11 +478,13 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/routing/filters", s.handleSaveRoutingFilter)
 	s.mux.HandleFunc("DELETE /api/routing/filters/{id}", s.handleDeleteRoutingFilter)
 	s.mux.HandleFunc("POST /api/routing/filters/{id}/state", s.handleSetRoutingFilterState)
+	s.mux.HandleFunc("POST /api/routing/filters/{id}/move", s.handleMoveRoutingFilter)
 
 	s.mux.HandleFunc("GET /api/routing/filters/rules", s.handleListRoutingFilters)
 	s.mux.HandleFunc("POST /api/routing/filters/rules", s.handleSaveRoutingFilter)
 	s.mux.HandleFunc("DELETE /api/routing/filters/rules/{id}", s.handleDeleteRoutingFilter)
 	s.mux.HandleFunc("POST /api/routing/filters/rules/{id}/state", s.handleSetRoutingFilterState)
+	s.mux.HandleFunc("POST /api/routing/filters/rules/{id}/move", s.handleMoveRoutingFilter)
 
 	s.mux.HandleFunc("GET /api/routing/filters/community-lists", s.handleListCommunityLists)
 	s.mux.HandleFunc("POST /api/routing/filters/community-lists", s.handleSaveCommunityList)

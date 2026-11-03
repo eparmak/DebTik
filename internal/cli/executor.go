@@ -5884,8 +5884,41 @@ func (e *Executor) handleRoutingFilterRule(parts []string, user *auth.PublicUser
 		}
 		return ColorGreen + fmt.Sprintf("Routing filter rule %s disabled.\n", target) + ColorReset
 
+	case "move":
+		pos, params := parseArgs(parts[1:])
+		if len(pos) == 0 && params["numbers"] == "" {
+			return ColorRed + "Usage: /routing filter rule move <#|id> <up|down>\n" + ColorReset
+		}
+		target := ""
+		direction := "up"
+		if len(pos) >= 1 {
+			target = pos[0]
+			if len(pos) >= 2 {
+				direction = pos[1]
+			}
+		} else {
+			target = params["numbers"]
+		}
+		if v, ok := params["direction"]; ok {
+			direction = v
+		} else if v, ok := params["destination"]; ok {
+			direction = v
+		}
+
+		rules := e.dynRoutingMgr.ListRoutingFilters()
+		var ruleID string
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(rules) {
+			ruleID = rules[idx].ID
+		} else {
+			ruleID = target
+		}
+		if err := e.dynRoutingMgr.MoveRoutingFilter(ruleID, direction); err != nil {
+			return ColorRed + "Error moving filter rule: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("Routing filter rule %s moved %s.\n", target, direction) + ColorReset
+
 	default:
-		return ColorRed + "Usage: /routing filter rule [print|add|remove|enable|disable]\n" + ColorReset
+		return ColorRed + "Usage: /routing filter rule [print|add|remove|enable|disable|move]\n" + ColorReset
 	}
 }
 
