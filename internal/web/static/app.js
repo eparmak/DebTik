@@ -9831,7 +9831,7 @@ async function loadDynamicRouting(showToastMsg = false) {
     const [
       sum, bgpInst, bgpPeers, bgpNets, bgpRoutes,
       ospfInsts, ospfAreas, ospfRanges, ospfTemplates, ospfLiveIfaces, ospfStaticNbrs, ospfNbrs, ospfLsa, filters,
-      selectRules, commLists, asLists,
+      commLists, asLists,
       ripInsts, ripIfaces, ripNbrsLive, ripRoutes,
       bfdInst, bfdIfaces, bfdPeers, bfdSessions,
       babelInsts, babelIfaces, babelLiveIfaces, babelNbrs, babelRoutes,
