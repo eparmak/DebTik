@@ -13,6 +13,8 @@ type BGPInstance struct {
 	RouterID              string `json:"router_id"`
 	HoldTime              int    `json:"hold_time"`      // Default 180
 	KeepaliveTime         int    `json:"keepalive_time"` // Default 60
+	InFilter              string `json:"in_filter,omitempty"`
+	OutFilter             string `json:"out_filter,omitempty"`
 	RedistributeConnected bool   `json:"redistribute_connected"`
 	RedistributeStatic    bool   `json:"redistribute_static"`
 	RedistributeOSPF      bool   `json:"redistribute_ospf"`

@@ -538,15 +538,23 @@ func (m *Manager) generateBirdConfig() string {
 			if peer.LocalRole == "ibgp" || (localAS > 0 && peer.RemoteAS > 0 && localAS == peer.RemoteAS) {
 				defaultAD = 200
 			}
-			if peer.InFilter != "" && len(chainRules[peer.InFilter]) > 0 {
-				sb.WriteString(fmt.Sprintf("        import filter %s;\n", sanitizeIdentifier("filter", peer.InFilter)))
+			inFilter := peer.InFilter
+			if inFilter == "" {
+				inFilter = m.config.BGPInstance.InFilter
+			}
+			outFilter := peer.OutFilter
+			if outFilter == "" {
+				outFilter = m.config.BGPInstance.OutFilter
+			}
+			if inFilter != "" && len(chainRules[inFilter]) > 0 {
+				sb.WriteString(fmt.Sprintf("        import filter %s;\n", sanitizeIdentifier("filter", inFilter)))
 			} else {
 				sb.WriteString(fmt.Sprintf("        import filter { krt_metric = %d; accept; };\n", defaultAD))
 			}
 
 			// Export Filter
-			if peer.OutFilter != "" && len(chainRules[peer.OutFilter]) > 0 {
-				fnName := fmt.Sprintf("fn_%s", sanitizeIdentifier("filter", peer.OutFilter))
+			if outFilter != "" && len(chainRules[outFilter]) > 0 {
+				fnName := fmt.Sprintf("fn_%s", sanitizeIdentifier("filter", outFilter))
 				sb.WriteString("        export filter {\n")
 				sb.WriteString(fmt.Sprintf("            %s();\n", fnName))
 				if peerNetsProto != "" {
@@ -672,7 +680,11 @@ func (m *Manager) generateBirdConfig() string {
 		if inst.RoutingTable != "" && inst.RoutingTable != "main" {
 			sb.WriteString(fmt.Sprintf("        table %s;\n", inst.RoutingTable))
 		}
-		sb.WriteString("        import filter { krt_metric = 110; accept; };\n")
+		if inst.InFilter != "" && len(chainRules[inst.InFilter]) > 0 {
+			sb.WriteString(fmt.Sprintf("        import filter %s;\n", sanitizeIdentifier("filter", inst.InFilter)))
+		} else {
+			sb.WriteString("        import filter { krt_metric = 110; accept; };\n")
+		}
 
 		var ospfExports []string
 		if inst.RedistributeStatic {
@@ -686,7 +698,45 @@ func (m *Manager) generateBirdConfig() string {
 		}
 
 		hasDefaultOrig := origDefault == "always" || origDefault == "if-installed"
-		if len(ospfExports) > 0 || hasDefaultOrig {
+		if inst.OutFilter != "" && len(chainRules[inst.OutFilter]) > 0 {
+			fnName := fmt.Sprintf("fn_%s", sanitizeIdentifier("filter", inst.OutFilter))
+			sb.WriteString("        export filter {\n")
+			if len(ospfExports) > 0 || hasDefaultOrig {
+				var conds []string
+				if origDefault == "always" {
+					conds = append(conds, fmt.Sprintf("proto = \"%s\"", defProtoName))
+				}
+				if hasDefaultOrig {
+					conds = append(conds, "(net = 0.0.0.0/0 && source != RTS_OSPF)")
+				}
+				if len(ospfExports) > 0 {
+					conds = append(conds, fmt.Sprintf("source ~ [ %s ]", strings.Join(ospfExports, ", ")))
+				}
+				sb.WriteString(fmt.Sprintf("            if !( %s ) then reject;\n", strings.Join(conds, " || ")))
+			}
+			sb.WriteString(fmt.Sprintf("            %s();\n", fnName))
+			if origDefault == "always" {
+				sb.WriteString(fmt.Sprintf("            if proto = \"%s\" || (net = 0.0.0.0/0 && source != RTS_OSPF) then {\n", defProtoName))
+				sb.WriteString(fmt.Sprintf("                ospf_metric1 = %d;\n", defaultMetric))
+				sb.WriteString("                accept;\n")
+				sb.WriteString("            }\n")
+			} else if origDefault == "if-installed" {
+				sb.WriteString("            if net = 0.0.0.0/0 && source != RTS_OSPF then {\n")
+				sb.WriteString(fmt.Sprintf("                ospf_metric1 = %d;\n", defaultMetric))
+				sb.WriteString("                accept;\n")
+				sb.WriteString("            }\n")
+			}
+			if len(ospfExports) > 0 {
+				sb.WriteString(fmt.Sprintf("            if source ~ [ %s ] then {\n", strings.Join(ospfExports, ", ")))
+				if inst.DefaultMetric > 0 {
+					sb.WriteString(fmt.Sprintf("                ospf_metric1 = %d;\n", inst.DefaultMetric))
+				}
+				sb.WriteString("                accept;\n")
+				sb.WriteString("            }\n")
+			}
+			sb.WriteString("            reject;\n")
+			sb.WriteString("        };\n")
+		} else if len(ospfExports) > 0 || hasDefaultOrig {
 			sb.WriteString("        export filter {\n")
 			if origDefault == "always" {
 				sb.WriteString(fmt.Sprintf("            if proto = \"%s\" || (net = 0.0.0.0/0 && source != RTS_OSPF) then {\n", defProtoName))
@@ -1020,7 +1070,11 @@ func (m *Manager) generateBirdConfig() string {
 		if inst.RoutingTable != "" && inst.RoutingTable != "main" {
 			sb.WriteString(fmt.Sprintf("        table %s;\n", inst.RoutingTable))
 		}
-		sb.WriteString("        import filter { krt_metric = 120; accept; };\n")
+		if inst.InFilter != "" && len(chainRules[inst.InFilter]) > 0 {
+			sb.WriteString(fmt.Sprintf("        import filter %s;\n", sanitizeIdentifier("filter", inst.InFilter)))
+		} else {
+			sb.WriteString("        import filter { krt_metric = 120; accept; };\n")
+		}
 
 		var ripExports []string
 		if inst.RedistributeStatic {
@@ -1036,7 +1090,29 @@ func (m *Manager) generateBirdConfig() string {
 			ripExports = append(ripExports, "RTS_BGP")
 		}
 
-		if len(ripExports) > 0 || inst.RedistributeDefault {
+		if inst.OutFilter != "" && len(chainRules[inst.OutFilter]) > 0 {
+			fnName := fmt.Sprintf("fn_%s", sanitizeIdentifier("filter", inst.OutFilter))
+			sb.WriteString("        export filter {\n")
+			if len(ripExports) > 0 || inst.RedistributeDefault {
+				var conds []string
+				if inst.RedistributeDefault {
+					conds = append(conds, "net = 0.0.0.0/0", "net = ::/0")
+				}
+				if len(ripExports) > 0 {
+					conds = append(conds, fmt.Sprintf("source ~ [ %s ]", strings.Join(ripExports, ", ")))
+				}
+				sb.WriteString(fmt.Sprintf("            if !( %s ) then reject;\n", strings.Join(conds, " || ")))
+			}
+			sb.WriteString(fmt.Sprintf("            %s();\n", fnName))
+			if inst.RedistributeDefault {
+				sb.WriteString("            if net = 0.0.0.0/0 || net = ::/0 then accept;\n")
+			}
+			if len(ripExports) > 0 {
+				sb.WriteString(fmt.Sprintf("            if source ~ [ %s ] then accept;\n", strings.Join(ripExports, ", ")))
+			}
+			sb.WriteString("            reject;\n")
+			sb.WriteString("        };\n")
+		} else if len(ripExports) > 0 || inst.RedistributeDefault {
 			sb.WriteString("        export filter {\n")
 			if inst.RedistributeDefault {
 				sb.WriteString("            if net = 0.0.0.0/0 || net = ::/0 then accept;\n")
@@ -2636,6 +2712,15 @@ func translateRos7RuleToBird(r *RoutingFilterRule) string {
 		s = reIfThen.ReplaceAllString(s, ") then {")
 		s = strings.ReplaceAll(s, ") then then {", ") then {")
 
+		// If rule was a bare condition (no if, no accept/reject/action statement), wrap it with Action if specified
+		if !strings.HasPrefix(strings.TrimSpace(s), "if ") && !strings.Contains(s, "then") && !strings.Contains(s, "accept") && !strings.Contains(s, "reject") {
+			act := strings.TrimSpace(r.Action)
+			if act == "" {
+				act = "accept"
+			}
+			s = fmt.Sprintf("if %s then { %s; }", s, act)
+		}
+
 		return s
 	}
 
@@ -4099,6 +4184,44 @@ func (m *Manager) GetSummary() DynamicRoutingSummary {
 // EIGRP Management (FRRouting eigrpd backend)
 // ==========================================
 
+func generateFRRPrefixList(name string, rules []RoutingFilterRule) string {
+	var sb strings.Builder
+	seq := 10
+	reDstRange := regexp.MustCompile(`dst\s+in\s+([0-9\.\/]+)\{([0-9]+),([0-9]+)\}`)
+	reDstIn := regexp.MustCompile(`dst\s+in\s+([0-9\.\/]+)`)
+	reDstEq := regexp.MustCompile(`\bdst\s*={1,2}\s*([0-9\.\/]+)`)
+
+	for _, r := range rules {
+		if r.Disabled {
+			continue
+		}
+		action := "permit"
+		if strings.EqualFold(r.Action, "reject") || strings.EqualFold(r.Action, "discard") || strings.EqualFold(r.Action, "deny") || strings.Contains(r.Rule, "reject") || strings.Contains(r.Rule, "discard") {
+			action = "deny"
+		}
+		prefix := r.Prefix
+		if prefix == "" {
+			if m := reDstRange.FindStringSubmatch(r.Rule); len(m) == 4 {
+				prefix = fmt.Sprintf("%s ge %s le %s", m[1], m[2], m[3])
+			} else if m := reDstIn.FindStringSubmatch(r.Rule); len(m) == 2 {
+				prefix = fmt.Sprintf("%s le 32", m[1])
+			} else if m := reDstEq.FindStringSubmatch(r.Rule); len(m) == 2 {
+				prefix = m[1]
+			}
+		} else {
+			if r.PrefixLen != "" {
+				prefix = fmt.Sprintf("%s %s", prefix, r.PrefixLen)
+			}
+		}
+		if prefix != "" {
+			sb.WriteString(fmt.Sprintf("ip prefix-list %s seq %d %s %s\n", name, seq, action, prefix))
+			seq += 10
+		}
+	}
+	sb.WriteString(fmt.Sprintf("ip prefix-list %s seq 65535 deny 0.0.0.0/0 le 32\n", name))
+	return sb.String()
+}
+
 func (m *Manager) generateFRREigrpConfig() string {
 	var sb strings.Builder
 	sb.WriteString("frr version 10.3\n")
@@ -4119,6 +4242,40 @@ func (m *Manager) generateFRREigrpConfig() string {
 		sb.WriteString("line vty\n!\nend\n")
 		return sb.String()
 	}
+
+	chainRules := make(map[string][]RoutingFilterRule)
+	for _, rule := range m.config.RoutingFilters {
+		if rule.Disabled {
+			continue
+		}
+		chain := strings.TrimSpace(rule.Chain)
+		if chain == "" {
+			continue
+		}
+		chainRules[chain] = append(chainRules[chain], rule)
+	}
+
+	generatedPLs := make(map[string]bool)
+	for _, inst := range m.config.EIGRPInstances {
+		if inst.Disabled {
+			continue
+		}
+		if inst.InFilter != "" && len(chainRules[inst.InFilter]) > 0 {
+			plName := sanitizeIdentifier("pl_in", inst.InFilter)
+			if !generatedPLs[plName] {
+				sb.WriteString(generateFRRPrefixList(plName, chainRules[inst.InFilter]))
+				generatedPLs[plName] = true
+			}
+		}
+		if inst.OutFilter != "" && len(chainRules[inst.OutFilter]) > 0 {
+			plName := sanitizeIdentifier("pl_out", inst.OutFilter)
+			if !generatedPLs[plName] {
+				sb.WriteString(generateFRRPrefixList(plName, chainRules[inst.OutFilter]))
+				generatedPLs[plName] = true
+			}
+		}
+	}
+	sb.WriteString("!\n")
 
 	// Interface configurations
 	for _, iface := range m.config.EIGRPInterfaces {
@@ -4200,6 +4357,14 @@ func (m *Manager) generateFRREigrpConfig() string {
 		}
 		if inst.K1 != 0 || inst.K2 != 0 || inst.K3 != 0 || inst.K4 != 0 || inst.K5 != 0 {
 			sb.WriteString(fmt.Sprintf(" metric weights %d %d %d %d %d\n", inst.K1, inst.K2, inst.K3, inst.K4, inst.K5))
+		}
+		if inst.InFilter != "" && len(chainRules[inst.InFilter]) > 0 {
+			plName := sanitizeIdentifier("pl_in", inst.InFilter)
+			sb.WriteString(fmt.Sprintf(" distribute-list prefix %s in\n", plName))
+		}
+		if inst.OutFilter != "" && len(chainRules[inst.OutFilter]) > 0 {
+			plName := sanitizeIdentifier("pl_out", inst.OutFilter)
+			sb.WriteString(fmt.Sprintf(" distribute-list prefix %s out\n", plName))
 		}
 		sb.WriteString("!\n")
 	}

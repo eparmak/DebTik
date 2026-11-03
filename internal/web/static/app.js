@@ -10315,6 +10315,10 @@ function renderOspfInstances() {
         ? '<span class="px-1.5 py-0.5 rounded text-[10px] bg-sky-500/20 text-sky-300 font-bold border border-sky-500/30">if-installed</span>'
         : '<span class="text-slate-500 text-[10px]">never</span>');
 
+    const filterBadges = [];
+    if (inst.in_filter) filterBadges.push(`<span class="px-1.5 py-0.5 rounded text-[10px] bg-blue-950 text-blue-300 border border-blue-800/50" title="In Filter">IN: ${escapeHtml(inst.in_filter)}</span>`);
+    if (inst.out_filter) filterBadges.push(`<span class="px-1.5 py-0.5 rounded text-[10px] bg-purple-950 text-purple-300 border border-purple-800/50" title="Out Filter">OUT: ${escapeHtml(inst.out_filter)}</span>`);
+
     return `
       <tr class="${selClass} cursor-pointer transition select-none" onclick="selectOspfRow('instances', '${inst.id}')" ondblclick="openEditOspfInstanceModal('${inst.id}')">
         <td class="py-1.5 px-3 w-8 text-center text-slate-500">${idx}</td>
@@ -10322,6 +10326,7 @@ function renderOspfInstances() {
         <td class="py-1.5 px-3 text-slate-400 italic">${escapeHtml(inst.comment || '')}</td>
         <td class="py-1.5 px-3 font-semibold text-white flex items-center gap-1.5">
           <span class="text-sky-400">↳</span> <span>${escapeHtml(inst.name || 'Default')}</span>
+          ${filterBadges.join(' ')}
         </td>
         <td class="py-1.5 px-3">${inst.version || 2}</td>
         <td class="py-1.5 px-3 font-mono text-slate-300">${escapeHtml(inst.vrf || 'main')}</td>
@@ -10594,6 +10599,8 @@ function openBgpInstanceModal() {
   document.getElementById('modal-bgp-redist-conn').checked = !!inst.redistribute_connected;
   document.getElementById('modal-bgp-redist-static').checked = !!inst.redistribute_static;
   document.getElementById('modal-bgp-redist-ospf').checked = !!inst.redistribute_ospf;
+  document.getElementById('modal-bgp-in-filter').value = inst.in_filter || '';
+  document.getElementById('modal-bgp-out-filter').value = inst.out_filter || '';
   document.getElementById('bgp-instance-modal').classList.remove('hidden');
 }
 
@@ -10609,6 +10616,8 @@ async function submitBgpInstance(e) {
     router_id: document.getElementById('modal-bgp-router-id').value.trim(),
     keepalive_time: parseInt(document.getElementById('modal-bgp-keepalive').value, 10),
     hold_time: parseInt(document.getElementById('modal-bgp-holdtime').value, 10),
+    in_filter: (document.getElementById('modal-bgp-in-filter')?.value || '').trim(),
+    out_filter: (document.getElementById('modal-bgp-out-filter')?.value || '').trim(),
     redistribute_connected: document.getElementById('modal-bgp-redist-conn').checked,
     redistribute_static: document.getElementById('modal-bgp-redist-static').checked,
     redistribute_ospf: document.getElementById('modal-bgp-redist-ospf').checked
@@ -11075,6 +11084,8 @@ function openOspfInstanceModal(id = null) {
   document.getElementById('modal-ospf-inst-redist-default').checked = isDefaultRedist;
   document.getElementById('modal-ospf-inst-originate-default').value = origMode;
   document.getElementById('modal-ospf-inst-default-metric').value = inst.default_metric || '';
+  document.getElementById('modal-ospf-inst-in-filter').value = inst.in_filter || '';
+  document.getElementById('modal-ospf-inst-out-filter').value = inst.out_filter || '';
 
   const btnRem = document.getElementById('btn-ospf-inst-modal-remove');
   if (btnRem) btnRem.style.display = isEdit ? 'block' : 'none';
@@ -11124,7 +11135,9 @@ async function submitOspfInstance(e) {
     redistribute_bgp: document.getElementById('modal-ospf-inst-redist-bgp').checked,
     redistribute_default: document.getElementById('modal-ospf-inst-redist-default').checked,
     originate_default: document.getElementById('modal-ospf-inst-originate-default').value,
-    default_metric: parseInt(document.getElementById('modal-ospf-inst-default-metric').value, 10) || 0
+    default_metric: parseInt(document.getElementById('modal-ospf-inst-default-metric').value, 10) || 0,
+    in_filter: (document.getElementById('modal-ospf-inst-in-filter')?.value || '').trim(),
+    out_filter: (document.getElementById('modal-ospf-inst-out-filter')?.value || '').trim()
   };
 
   try {
@@ -19738,6 +19751,9 @@ function renderRipInstances() {
     if (inst.redistribute_bgp) redist.push('bgp');
     if (inst.redistribute_ospf) redist.push('ospf');
     if (inst.redistribute_default) redist.push('default');
+    const filterBadges = [];
+    if (inst.in_filter) filterBadges.push(`<span class="px-1.5 py-0.5 rounded text-[10px] bg-blue-950 text-blue-300 border border-blue-800/50" title="In Filter">IN: ${escapeHtml(inst.in_filter)}</span>`);
+    if (inst.out_filter) filterBadges.push(`<span class="px-1.5 py-0.5 rounded text-[10px] bg-purple-950 text-purple-300 border border-purple-800/50" title="Out Filter">OUT: ${escapeHtml(inst.out_filter)}</span>`);
     return `
       <tr class="${selClass} cursor-pointer transition select-none" onclick="selectRipRow('instances', '${inst.id}')" ondblclick="openEditRipInstanceModal('${inst.id}')">
         <td class="py-1.5 px-3 w-8 text-center text-slate-500">${idx}</td>
@@ -19745,6 +19761,7 @@ function renderRipInstances() {
         <td class="py-1.5 px-3 text-slate-400 italic">${escapeHtml(inst.comment || '')}</td>
         <td class="py-1.5 px-3 font-semibold text-white flex items-center gap-1.5">
           <span class="text-rose-400">↳</span> <span>${escapeHtml(inst.name || 'default')}</span>
+          ${filterBadges.join(' ')}
         </td>
         <td class="py-1.5 px-3 uppercase text-rose-300 font-bold">${inst.version == 1 || inst.version === 'ripng' ? 'RIPng' : 'RIPv2'}</td>
         <td class="py-1.5 px-3 text-slate-400">${inst.update_time || 30}s</td>
@@ -19831,6 +19848,8 @@ function openRipInstanceModal() {
   document.getElementById('modal-rip-instance-garbage').value = '120';
   document.getElementById('modal-rip-instance-metric').value = '1';
   document.getElementById('modal-rip-instance-comment').value = '';
+  document.getElementById('modal-rip-instance-in-filter').value = '';
+  document.getElementById('modal-rip-instance-out-filter').value = '';
   document.getElementById('modal-rip-instance-enabled').checked = true;
   document.getElementById('modal-rip-instance-redist-conn').checked = false;
   document.getElementById('modal-rip-instance-redist-static').checked = false;
@@ -19852,6 +19871,8 @@ function openEditRipInstanceModal(id) {
   document.getElementById('modal-rip-instance-garbage').value = inst.garbage_time || 120;
   document.getElementById('modal-rip-instance-metric').value = inst.default_metric || 1;
   document.getElementById('modal-rip-instance-comment').value = inst.comment || '';
+  document.getElementById('modal-rip-instance-in-filter').value = inst.in_filter || '';
+  document.getElementById('modal-rip-instance-out-filter').value = inst.out_filter || '';
   document.getElementById('modal-rip-instance-enabled').checked = !inst.disabled;
   document.getElementById('modal-rip-instance-redist-conn').checked = !!inst.redistribute_connected;
   document.getElementById('modal-rip-instance-redist-static').checked = !!inst.redistribute_static;
@@ -19877,6 +19898,8 @@ async function submitRipInstance(e) {
     garbage_time: parseInt(document.getElementById('modal-rip-instance-garbage').value, 10) || 120,
     default_metric: parseInt(document.getElementById('modal-rip-instance-metric').value, 10) || 1,
     comment: document.getElementById('modal-rip-instance-comment').value.trim(),
+    in_filter: (document.getElementById('modal-rip-instance-in-filter')?.value || '').trim(),
+    out_filter: (document.getElementById('modal-rip-instance-out-filter')?.value || '').trim(),
     disabled: !document.getElementById('modal-rip-instance-enabled').checked,
     redistribute_connected: document.getElementById('modal-rip-instance-redist-conn').checked,
     redistribute_static: document.getElementById('modal-rip-instance-redist-static').checked,
@@ -21239,6 +21262,9 @@ function renderEigrpInstances() {
     if (inst.redistribute_static) redist.push('static');
     if (inst.redistribute_ospf) redist.push('ospf');
     if (inst.redistribute_bgp) redist.push('bgp');
+    const filterBadges = [];
+    if (inst.in_filter) filterBadges.push(`<span class="px-1.5 py-0.5 rounded text-[10px] bg-blue-950 text-blue-300 border border-blue-800/50" title="In Filter">IN: ${escapeHtml(inst.in_filter)}</span>`);
+    if (inst.out_filter) filterBadges.push(`<span class="px-1.5 py-0.5 rounded text-[10px] bg-purple-950 text-purple-300 border border-purple-800/50" title="Out Filter">OUT: ${escapeHtml(inst.out_filter)}</span>`);
     return `
       <tr class="${selClass} cursor-pointer transition select-none" onclick="selectEigrpRow('instances', '${inst.id}')" ondblclick="openEditEigrpInstanceModal('${inst.id}')">
         <td class="py-1.5 px-3 w-8 text-center text-slate-500">${idx}</td>
@@ -21246,6 +21272,7 @@ function renderEigrpInstances() {
         <td class="py-1.5 px-3 text-slate-400 italic">${escapeHtml(inst.comment || '')}</td>
         <td class="py-1.5 px-3 font-semibold text-white flex items-center gap-1.5">
           <span class="text-purple-400">⚡</span> <span>${escapeHtml(inst.name || 'default')}</span>
+          ${filterBadges.join(' ')}
         </td>
         <td class="py-1.5 px-3 font-mono text-purple-300 font-bold">${inst.as || 100}</td>
         <td class="py-1.5 px-3 font-mono text-cyan-300">${escapeHtml(inst.router_id || 'auto')}</td>
@@ -21264,6 +21291,8 @@ function openEigrpInstanceModal() {
   document.getElementById('modal-eigrp-instance-as').value = '100';
   document.getElementById('modal-eigrp-instance-routerid').value = '';
   document.getElementById('modal-eigrp-instance-comment').value = '';
+  document.getElementById('modal-eigrp-instance-in-filter').value = '';
+  document.getElementById('modal-eigrp-instance-out-filter').value = '';
   document.getElementById('modal-eigrp-instance-variance').value = '1';
   document.getElementById('modal-eigrp-instance-maxpaths').value = '4';
   document.getElementById('modal-eigrp-instance-metric').value = '10000';
@@ -21284,6 +21313,8 @@ function openEditEigrpInstanceModal(id) {
   document.getElementById('modal-eigrp-instance-as').value = inst.as || 100;
   document.getElementById('modal-eigrp-instance-routerid').value = inst.router_id || '';
   document.getElementById('modal-eigrp-instance-comment').value = inst.comment || '';
+  document.getElementById('modal-eigrp-instance-in-filter').value = inst.in_filter || '';
+  document.getElementById('modal-eigrp-instance-out-filter').value = inst.out_filter || '';
   document.getElementById('modal-eigrp-instance-variance').value = inst.variance || 1;
   document.getElementById('modal-eigrp-instance-maxpaths').value = inst.max_paths || 4;
   document.getElementById('modal-eigrp-instance-metric').value = inst.default_metric || 10000;
@@ -21307,6 +21338,8 @@ async function submitEigrpInstance(e) {
     as: parseInt(document.getElementById('modal-eigrp-instance-as').value, 10) || 100,
     router_id: document.getElementById('modal-eigrp-instance-routerid').value.trim(),
     comment: document.getElementById('modal-eigrp-instance-comment').value.trim(),
+    in_filter: (document.getElementById('modal-eigrp-instance-in-filter')?.value || '').trim(),
+    out_filter: (document.getElementById('modal-eigrp-instance-out-filter')?.value || '').trim(),
     variance: parseInt(document.getElementById('modal-eigrp-instance-variance').value, 10) || 1,
     max_paths: parseInt(document.getElementById('modal-eigrp-instance-maxpaths').value, 10) || 4,
     default_metric: parseInt(document.getElementById('modal-eigrp-instance-metric').value, 10) || 10000,

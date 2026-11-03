@@ -11068,6 +11068,19 @@
           </div>
         </div>
 
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Default In Filter</label>
+            <input type="text" list="filter-chains-list" id="modal-bgp-in-filter" placeholder="e.g. Internal, bgp-in" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            <p class="text-[10px] text-slate-500 mt-0.5">Global import filter for peers without custom In Filter</p>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Default Out Filter</label>
+            <input type="text" list="filter-chains-list" id="modal-bgp-out-filter" placeholder="e.g. Internal, bgp-out" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            <p class="text-[10px] text-slate-500 mt-0.5">Global export filter for peers without custom Out Filter</p>
+          </div>
+        </div>
+
         <div class="border-t border-slate-800 pt-3">
           <label class="block font-semibold text-slate-300 mb-2">Redistribute Routes into BGP</label>
           <div class="space-y-2">
@@ -11463,6 +11476,22 @@
               <label class="text-slate-400 font-medium">Routing Table</label>
               <div class="col-span-2">
                 <input type="text" id="modal-ospf-inst-routing-table" value="main" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 items-center gap-3">
+              <label class="text-slate-400 font-medium">In Filter</label>
+              <div class="col-span-2">
+                <input type="text" list="filter-chains-list" id="modal-ospf-inst-in-filter" placeholder="e.g. Internal, ospf-in" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                <p class="text-[10px] text-slate-500 mt-0.5">Filter chain for routes imported from OSPF</p>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 items-center gap-3">
+              <label class="text-slate-400 font-medium">Out Filter</label>
+              <div class="col-span-2">
+                <input type="text" list="filter-chains-list" id="modal-ospf-inst-out-filter" placeholder="e.g. Internal, ospf-out" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                <p class="text-[10px] text-slate-500 mt-0.5">Filter chain for external routes redistributed into OSPF</p>
               </div>
             </div>
 
@@ -12233,6 +12262,18 @@
             <input type="text" id="modal-rip-instance-comment" placeholder="Optional notes" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
           </div>
         </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">In Filter</label>
+            <input type="text" list="filter-chains-list" id="modal-rip-instance-in-filter" placeholder="e.g. Internal, rip-in" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            <p class="text-[10px] text-slate-500 mt-0.5">Filter chain for routes received from RIP neighbors</p>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Out Filter</label>
+            <input type="text" list="filter-chains-list" id="modal-rip-instance-out-filter" placeholder="e.g. Internal, rip-out" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            <p class="text-[10px] text-slate-500 mt-0.5">Filter chain for routes advertised to RIP neighbors</p>
+          </div>
+        </div>
         <div class="border-t border-slate-800 pt-3">
           <label class="block font-semibold text-slate-300 mb-2">Route Redistribution</label>
           <div class="grid grid-cols-3 gap-2 text-slate-300">
@@ -12710,6 +12751,18 @@
           <div>
             <label class="block font-semibold text-slate-300 mb-1">Default Metric</label>
             <input type="number" id="modal-eigrp-instance-metric" value="10000" min="1" max="4294967295" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">In Filter</label>
+            <input type="text" list="filter-chains-list" id="modal-eigrp-instance-in-filter" placeholder="e.g. Internal, eigrp-in" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            <p class="text-[10px] text-slate-500 mt-0.5">Filter chain for routes received from EIGRP neighbors</p>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Out Filter</label>
+            <input type="text" list="filter-chains-list" id="modal-eigrp-instance-out-filter" placeholder="e.g. Internal, eigrp-out" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            <p class="text-[10px] text-slate-500 mt-0.5">Filter chain for routes advertised to EIGRP neighbors</p>
           </div>
         </div>
         <div class="border-t border-slate-800 pt-3">

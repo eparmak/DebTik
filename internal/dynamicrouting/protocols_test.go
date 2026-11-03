@@ -455,3 +455,176 @@ func TestRIPAndOSPFInstanceJSONUnmarshal(t *testing.T) {
 		}
 	}
 }
+
+func TestDynamicRoutingFiltersAllProtocols(t *testing.T) {
+	mgr := &Manager{
+		config: DynamicConfig{
+			RoutingFilters: []RoutingFilterRule{
+				{
+					ID:       "rule-in-1",
+					Chain:    "filter-in",
+					Rule:     "dst in 10.0.0.0/8",
+					Action:   "accept",
+					Disabled: false,
+				},
+				{
+					ID:       "rule-out-1",
+					Chain:    "filter-out",
+					Rule:     "dst in 192.168.0.0/16",
+					Action:   "accept",
+					Disabled: false,
+				},
+			},
+			BGPInstance: BGPInstance{
+				Enabled:   true,
+				AS:        65001,
+				RouterID:  "10.42.62.254",
+				InFilter:  "filter-in",
+				OutFilter: "filter-out",
+			},
+			BGPPeers: []BGPPeer{
+				{
+					ID:            "peer-1",
+					Name:          "DefaultPeer",
+					RemoteAddress: "10.42.36.253",
+					RemoteAS:      65002,
+				},
+			},
+			OSPFInstances: []OSPFInstance{
+				{
+					ID:                 "ospf-1",
+					Name:               "Default",
+					Version:            2,
+					RouterID:           "10.42.62.254",
+					Enabled:            true,
+					InFilter:           "filter-in",
+					OutFilter:          "filter-out",
+					RedistributeStatic: true,
+				},
+			},
+			OSPFAreas: []OSPFArea{
+				{
+					ID:       "area-0",
+					Name:     "backbone",
+					AreaID:   "0.0.0.0",
+					AreaType: "default",
+				},
+			},
+			OSPFInterfaces: []OSPFInterface{
+				{
+					ID:         "ospf-if-1",
+					Interfaces: "eth0",
+					Area:       "backbone",
+				},
+			},
+			RIPInstances: []RIPInstance{
+				{
+					ID:                    "rip-1",
+					Name:                  "default",
+					Version:               2,
+					Enabled:               true,
+					InFilter:              "filter-in",
+					OutFilter:             "filter-out",
+					RedistributeConnected: true,
+				},
+			},
+			RIPInterfaces: []RIPInterface{
+				{
+					ID:        "rip-if-1",
+					Instance:  "default",
+					Interface: "eth0",
+				},
+			},
+			BabelInstances: []BabelInstance{
+				{
+					ID:                    "babel-1",
+					Name:                  "default",
+					RouterID:              "10.42.62.254",
+					Enabled:               true,
+					InFilter:              "filter-in",
+					OutFilter:             "filter-out",
+					RedistributeConnected: true,
+				},
+			},
+			BabelInterfaces: []BabelInterface{
+				{
+					ID:        "babel-if-1",
+					Instance:  "default",
+					Interface: "eth0",
+				},
+			},
+			EIGRPInstances: []EIGRPInstance{
+				{
+					ID:                    "eigrp-1",
+					Name:                  "default",
+					AS:                    100,
+					RouterID:              "10.42.62.254",
+					Enabled:               true,
+					InFilter:              "filter-in",
+					OutFilter:             "filter-out",
+					RedistributeConnected: true,
+				},
+			},
+		},
+	}
+
+	// 1. Test BIRD Config Generation
+	birdCfg := mgr.generateBirdConfig()
+
+	// Verify BGP uses global fallback filter
+	if !strings.Contains(birdCfg, "import filter filter_filter_in;") {
+		t.Errorf("BGP config missing import filter filter_filter_in;\nConfig:\n%s", birdCfg)
+	}
+	if !strings.Contains(birdCfg, "fn_filter_filter_out();") {
+		t.Errorf("BGP config missing fn_filter_filter_out();\nConfig:\n%s", birdCfg)
+	}
+
+	// Verify OSPF in_filter & out_filter
+	if !strings.Contains(birdCfg, "protocol ospf v2 ospf_Default") || !strings.Contains(birdCfg, "import filter filter_filter_in;") {
+		t.Errorf("OSPF config missing import filter filter_filter_in;\nConfig:\n%s", birdCfg)
+	}
+
+	// Verify RIP in_filter & out_filter
+	if !strings.Contains(birdCfg, "protocol rip rip_default") || !strings.Contains(birdCfg, "fn_filter_filter_out();") {
+		t.Errorf("RIP config missing fn_filter_filter_out();\nConfig:\n%s", birdCfg)
+	}
+
+	// Verify Babel in_filter & out_filter
+	if !strings.Contains(birdCfg, "protocol babel babel_default") || !strings.Contains(birdCfg, "fn_filter_filter_out();") {
+		t.Errorf("Babel config missing fn_filter_filter_out();\nConfig:\n%s", birdCfg)
+	}
+
+	// Verify BIRD syntax with bird -p if installed
+	if _, err := exec.LookPath("bird"); err == nil {
+		tmpFile, err := os.CreateTemp("", "bird_filters_val_*.conf")
+		if err != nil {
+			t.Fatalf("Failed to create temp file: %v", err)
+		}
+		defer os.Remove(tmpFile.Name())
+		if _, err := tmpFile.WriteString(birdCfg); err != nil {
+			t.Fatalf("Failed to write temp file: %v", err)
+		}
+		tmpFile.Close()
+
+		cmd := exec.Command("bird", "-p", "-c", tmpFile.Name())
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("bird -p validation failed on all protocol filters config: %s\nConfig:\n%s", string(out), birdCfg)
+		}
+	}
+
+	// 2. Test FRR EIGRP Config Generation
+	frrCfg := mgr.generateFRREigrpConfig()
+	if !strings.Contains(frrCfg, "ip prefix-list pl_in_filter_in seq 10 permit 10.0.0.0/8") {
+		t.Errorf("FRR config missing in-filter prefix list;\nConfig:\n%s", frrCfg)
+	}
+	if !strings.Contains(frrCfg, "ip prefix-list pl_out_filter_out seq 10 permit 192.168.0.0/16") {
+		t.Errorf("FRR config missing out-filter prefix list;\nConfig:\n%s", frrCfg)
+	}
+	if !strings.Contains(frrCfg, "distribute-list prefix pl_in_filter_in in") {
+		t.Errorf("FRR config missing distribute-list prefix in;\nConfig:\n%s", frrCfg)
+	}
+	if !strings.Contains(frrCfg, "distribute-list prefix pl_out_filter_out out") {
+		t.Errorf("FRR config missing distribute-list prefix out;\nConfig:\n%s", frrCfg)
+	}
+}
