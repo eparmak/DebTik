@@ -151,6 +151,11 @@ func (t *TunnelRunner) setError(err error) {
 	t.lastError = err.Error()
 	t.mu.Unlock()
 }
+func (t *TunnelRunner) clearError() {
+	t.mu.Lock()
+	t.lastError = ""
+	t.mu.Unlock()
+}
 func (t *TunnelRunner) target() *net.UDPAddr {
 	t.mu.RLock()
 	defer t.mu.RUnlock()

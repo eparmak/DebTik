@@ -366,7 +366,7 @@ func TestSecureAllowedSourcePolicy(t *testing.T) {
 	for _, tc := range []struct {
 		source string
 		want   bool
-	}{{"2001:db8:42::1", true}, {"2001:db8:43::1", false}} {
+	}{{"2001:db8:42::1", true}, {"2001:db8:43::1", false}, {"fe80::1423:58a:b322:ae3a", true}} {
 		source := netip.MustParseAddr(tc.source).As16()
 		copy(v6[8:24], source[:])
 		if runner.allowedSource(v6) != tc.want {
