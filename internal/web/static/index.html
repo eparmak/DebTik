@@ -10871,7 +10871,8 @@
                 <label class="text-slate-400 font-medium">Local Address &amp; Port</label>
                 <div class="col-span-2 grid grid-cols-3 gap-2">
                   <div class="col-span-2">
-                    <input type="text" id="modal-bgp-peer-local-addr" placeholder="Optional bind IP (e.g. 192.168.129.226)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                    <input type="text" id="modal-bgp-peer-local-addr" list="bgp-peer-local-addr-datalist" placeholder="Optional bind IP (e.g. 192.168.129.226)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                    <datalist id="bgp-peer-local-addr-datalist"></datalist>
                   </div>
                   <div>
                     <input type="number" id="modal-bgp-peer-local-port" placeholder="Port" min="1" max="65535" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
@@ -11434,7 +11435,8 @@
               <div class="grid grid-cols-3 items-center gap-3">
                 <label class="text-slate-400 font-medium">Interfaces</label>
                 <div class="col-span-2">
-                  <input type="text" id="modal-ospf-tmpl-interfaces" placeholder="e.g. ether1, wlan1 or all" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                  <input type="text" id="modal-ospf-tmpl-interfaces" list="ospf-tmpl-iface-datalist" placeholder="e.g. ether1, wlan1 or all" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+                  <datalist id="ospf-tmpl-iface-datalist"></datalist>
                   <p class="text-[10px] text-slate-500 mt-0.5">Physical/VLAN/tunnel interfaces or leave empty to match by networks</p>
                 </div>
               </div>
@@ -11958,11 +11960,13 @@
         <div class="grid grid-cols-2 gap-4">
           <div>
             <label class="block font-semibold text-slate-300 mb-1">Interface Pattern *</label>
-            <input type="text" id="modal-rip-iface-pattern" required placeholder="e.g. eth0, lan*, or *" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            <input type="text" id="modal-rip-iface-pattern" list="rip-iface-datalist" required placeholder="e.g. eth0, lan*, or *" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            <datalist id="rip-iface-datalist"></datalist>
           </div>
           <div>
             <label class="block font-semibold text-slate-300 mb-1">RIP Instance</label>
-            <input type="text" id="modal-rip-iface-instance" placeholder="rip1" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            <select id="modal-rip-iface-instance" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            </select>
           </div>
         </div>
         <div class="grid grid-cols-2 gap-4">
@@ -12285,11 +12289,13 @@
         <div class="grid grid-cols-2 gap-4">
           <div>
             <label class="block font-semibold text-slate-300 mb-1">Interface *</label>
-            <input type="text" id="modal-radv-iface-interface" required placeholder="e.g. eth0 or lan0" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            <input type="text" id="modal-radv-iface-interface" list="radv-iface-datalist" required placeholder="e.g. eth0 or lan0" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            <datalist id="radv-iface-datalist"></datalist>
           </div>
           <div>
             <label class="block font-semibold text-slate-300 mb-1">Instance</label>
-            <input type="text" id="modal-radv-iface-instance" placeholder="radv1" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            <select id="modal-radv-iface-instance" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            </select>
           </div>
         </div>
         <div class="grid grid-cols-2 gap-4">
@@ -13683,6 +13689,6 @@
   </div>
 
   <datalist id="fw-addrlist-datalist"></datalist>
-  <script src="app.js?v=25.0"></script>
+  <script src="app.js?v=26.0"></script>
 </body>
 </html>

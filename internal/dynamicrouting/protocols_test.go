@@ -319,13 +319,20 @@ func TestBFDAndRIPAndRAdvManagement(t *testing.T) {
 		t.Errorf("Expected protocol radv in config, got:\n%s", cfgAll)
 	}
 
+	// 7. Verify OSPF fallback interface when no templates exist
+	mgr.config.OSPFInterfaces = nil
+	cfgOspfFallback := mgr.generateBirdConfig()
+	if !strings.Contains(cfgOspfFallback, `interface "*"`) {
+		t.Errorf("Expected fallback wildcard interface for OSPF area, got:\n%s", cfgOspfFallback)
+	}
+
 	if _, err := exec.LookPath("bird"); err == nil {
 		tmpFile, err := os.CreateTemp("", "bird_all_val_*.conf")
 		if err != nil {
 			t.Fatalf("Failed to create temp file: %v", err)
 		}
 		defer os.Remove(tmpFile.Name())
-		if _, err := tmpFile.WriteString(cfgAll); err != nil {
+		if _, err := tmpFile.WriteString(cfgOspfFallback); err != nil {
 			t.Fatalf("Failed to write temp file: %v", err)
 		}
 		tmpFile.Close()
@@ -333,7 +340,7 @@ func TestBFDAndRIPAndRAdvManagement(t *testing.T) {
 		cmd := exec.Command("bird", "-p", "-c", tmpFile.Name())
 		out, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("bird -p validation failed on all protocols config: %s\nConfig:\n%s", string(out), cfgAll)
+			t.Fatalf("bird -p validation failed on all protocols config: %s\nConfig:\n%s", string(out), cfgOspfFallback)
 		}
 	}
 }

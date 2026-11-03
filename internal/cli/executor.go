@@ -2785,11 +2785,16 @@ func (e *Executor) handleRoutingRIP(parts []string, user *auth.PublicUser) strin
 func (e *Executor) handleRIPInstance(parts []string, user *auth.PublicUser) string {
 	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
 		instances := e.dynRoutingMgr.ListRIPInstances()
-		tbl := NewTable("#", "NAME", "VERSION", "REDISTRIBUTE", "UPDATE-TIME", "STATUS")
+		tbl := NewTable("#", "FLAGS", "NAME", "VERSION", "REDISTRIBUTE", "UPDATE-TIME", "STATUS")
 		for idx, inst := range instances {
 			st := "enabled"
+			flags := "I"
+			if inst.Running {
+				flags = "R"
+			}
 			if inst.Disabled {
 				st = "disabled"
+				flags = "X"
 			}
 			var redist []string
 			if inst.RedistributeConnected {
@@ -2811,7 +2816,7 @@ func (e *Executor) handleRIPInstance(parts []string, user *auth.PublicUser) stri
 			if len(redist) > 0 {
 				redistStr = strings.Join(redist, ",")
 			}
-			tbl.AddRow(fmt.Sprintf("%d", idx), inst.Name, fmt.Sprintf("%d", inst.Version), redistStr, fmt.Sprintf("%ds", inst.UpdateTime), st)
+			tbl.AddRow(fmt.Sprintf("%d", idx), flags, inst.Name, fmt.Sprintf("%d", inst.Version), redistStr, fmt.Sprintf("%ds", inst.UpdateTime), st)
 		}
 		return tbl.String()
 	}
@@ -3471,7 +3476,7 @@ func (e *Executor) handleBabelInstance(parts []string, user *auth.PublicUser) st
 		tbl := NewTable("#", "FLAGS", "NAME", "ROUTER-ID", "REDISTRIBUTE", "METRIC", "STATUS")
 		for idx, inst := range instances {
 			st := "enabled"
-			flags := ""
+			flags := "I"
 			if inst.Running {
 				flags = "R"
 			}
@@ -3761,13 +3766,18 @@ func (e *Executor) handleRoutingRAdv(parts []string, user *auth.PublicUser) stri
 func (e *Executor) handleRAdvInstance(parts []string, user *auth.PublicUser) string {
 	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
 		instances := e.dynRoutingMgr.ListRAdvInstances()
-		tbl := NewTable("#", "NAME", "STATUS")
+		tbl := NewTable("#", "FLAGS", "NAME", "STATUS")
 		for idx, inst := range instances {
 			st := "enabled"
+			flags := "I"
+			if inst.Running {
+				flags = "R"
+			}
 			if inst.Disabled {
 				st = "disabled"
+				flags = "X"
 			}
-			tbl.AddRow(fmt.Sprintf("%d", idx), inst.Name, st)
+			tbl.AddRow(fmt.Sprintf("%d", idx), flags, inst.Name, st)
 		}
 		return tbl.String()
 	}
@@ -4014,11 +4024,16 @@ func (e *Executor) handleRoutingOSPF(parts []string, user *auth.PublicUser) stri
 func (e *Executor) handleOSPFInstance(parts []string, user *auth.PublicUser) string {
 	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
 		instances := e.dynRoutingMgr.ListOSPFInstances()
-		tbl := NewTable("#", "NAME", "ROUTER-ID", "VERSION", "REDISTRIBUTE", "DEFAULT-METRIC", "STATUS")
+		tbl := NewTable("#", "FLAGS", "NAME", "ROUTER-ID", "VERSION", "REDISTRIBUTE", "DEFAULT-METRIC", "STATUS")
 		for idx, inst := range instances {
 			st := "enabled"
+			flags := "I"
+			if inst.Running {
+				flags = "R"
+			}
 			if inst.Disabled {
 				st = "disabled"
+				flags = "X"
 			}
 			var redist []string
 			if inst.RedistributeConnected {
@@ -4045,7 +4060,7 @@ func (e *Executor) handleOSPFInstance(parts []string, user *auth.PublicUser) str
 			if inst.DefaultMetric > 0 {
 				metricStr = fmt.Sprintf("%d", inst.DefaultMetric)
 			}
-			tbl.AddRow(fmt.Sprintf("%d", idx), inst.Name, inst.RouterID, fmt.Sprintf("%d", inst.Version), redistStr, metricStr, st)
+			tbl.AddRow(fmt.Sprintf("%d", idx), flags, inst.Name, inst.RouterID, fmt.Sprintf("%d", inst.Version), redistStr, metricStr, st)
 		}
 		return tbl.String()
 	}
