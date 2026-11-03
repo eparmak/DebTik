@@ -20488,6 +20488,9 @@ function renderBabelInstances() {
     if (inst.redistribute_bgp) redist.push('bgp');
     if (inst.redistribute_ospf) redist.push('ospf');
     if (inst.redistribute_default) redist.push('default');
+    const filterBadges = [];
+    if (inst.in_filter) filterBadges.push(`<span class="px-1.5 py-0.5 rounded text-[10px] bg-blue-950 text-blue-300 border border-blue-800/50" title="In Filter">IN: ${escapeHtml(inst.in_filter)}</span>`);
+    if (inst.out_filter) filterBadges.push(`<span class="px-1.5 py-0.5 rounded text-[10px] bg-purple-950 text-purple-300 border border-purple-800/50" title="Out Filter">OUT: ${escapeHtml(inst.out_filter)}</span>`);
     return `
       <tr class="${selClass} cursor-pointer transition select-none" onclick="selectBabelRow('instances', '${inst.id}')" ondblclick="openEditBabelInstanceModal('${inst.id}')">
         <td class="py-1.5 px-3 w-8 text-center text-slate-500">${idx}</td>
@@ -20495,6 +20498,7 @@ function renderBabelInstances() {
         <td class="py-1.5 px-3 text-slate-400 italic">${escapeHtml(inst.comment || '')}</td>
         <td class="py-1.5 px-3 font-semibold text-white flex items-center gap-1.5">
           <span class="text-teal-400">↳</span> <span>${escapeHtml(inst.name || 'default')}</span>
+          ${filterBadges.join(' ')}
         </td>
         <td class="py-1.5 px-3 font-mono text-cyan-300">${escapeHtml(inst.router_id || 'auto')}</td>
         <td class="py-1.5 px-3 text-emerald-400 font-bold">IPv4 + IPv6</td>
@@ -20611,6 +20615,8 @@ function openBabelInstanceModal() {
   document.getElementById('modal-babel-instance-routerid').value = '';
   document.getElementById('modal-babel-instance-metric').value = '10';
   document.getElementById('modal-babel-instance-comment').value = '';
+  document.getElementById('modal-babel-instance-in-filter').value = '';
+  document.getElementById('modal-babel-instance-out-filter').value = '';
   document.getElementById('modal-babel-instance-enabled').checked = true;
   document.getElementById('modal-babel-instance-redist-conn').checked = false;
   document.getElementById('modal-babel-instance-redist-static').checked = false;
@@ -20629,6 +20635,8 @@ function openEditBabelInstanceModal(id) {
   document.getElementById('modal-babel-instance-routerid').value = inst.router_id || '';
   document.getElementById('modal-babel-instance-metric').value = inst.default_metric || 10;
   document.getElementById('modal-babel-instance-comment').value = inst.comment || '';
+  document.getElementById('modal-babel-instance-in-filter').value = inst.in_filter || '';
+  document.getElementById('modal-babel-instance-out-filter').value = inst.out_filter || '';
   document.getElementById('modal-babel-instance-enabled').checked = !inst.disabled;
   document.getElementById('modal-babel-instance-redist-conn').checked = !!inst.redistribute_connected;
   document.getElementById('modal-babel-instance-redist-static').checked = !!inst.redistribute_static;
@@ -20652,6 +20660,8 @@ async function submitBabelInstance(e) {
     router_id: document.getElementById('modal-babel-instance-routerid').value.trim(),
     default_metric: parseInt(document.getElementById('modal-babel-instance-metric').value, 10) || 10,
     comment: document.getElementById('modal-babel-instance-comment').value.trim(),
+    in_filter: (document.getElementById('modal-babel-instance-in-filter')?.value || '').trim(),
+    out_filter: (document.getElementById('modal-babel-instance-out-filter')?.value || '').trim(),
     enabled: isEnabled,
     disabled: !isEnabled,
     redistribute_connected: document.getElementById('modal-babel-instance-redist-conn').checked,

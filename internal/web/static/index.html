@@ -12454,6 +12454,18 @@
             <input type="text" id="modal-babel-instance-comment" placeholder="Optional notes" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
           </div>
         </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">In Filter</label>
+            <input type="text" list="filter-chains-list" id="modal-babel-instance-in-filter" placeholder="e.g. Internal, babel-in" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            <p class="text-[10px] text-slate-500 mt-0.5">Filter chain for routes received from neighbors</p>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Out Filter</label>
+            <input type="text" list="filter-chains-list" id="modal-babel-instance-out-filter" placeholder="e.g. Internal, babel-out" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+            <p class="text-[10px] text-slate-500 mt-0.5">Filter chain for routes advertised to neighbors</p>
+          </div>
+        </div>
         <div class="border-t border-slate-800 pt-3">
           <label class="block font-semibold text-slate-300 mb-2">Route Redistribution</label>
           <div class="grid grid-cols-3 gap-2 text-slate-300">

@@ -245,6 +245,62 @@ func TestBabelFallbackInterfaceAndInstanceManagement(t *testing.T) {
 	}
 }
 
+func TestBabelFiltersAndValidation(t *testing.T) {
+	tmpDir, err := os.MkdirTemp("", "debtik_babel_filter_test_*")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	mgr := &Manager{
+		configPath: tmpDir + "/dynamic.json",
+		config: DynamicConfig{
+			RoutingFilters: []RoutingFilterRule{
+				{Chain: "babel-in", RuleOrder: 10, Rule: "if (dst in 192.168.100.0/24) { accept; }"},
+				{Chain: "babel-out", RuleOrder: 10, Rule: "if (dst in 10.0.0.0/8) { accept; }"},
+			},
+			BabelInstances: []BabelInstance{
+				{
+					Name:               "test_babel",
+					RouterID:           "1.1.1.1",
+					InFilter:           "babel-in",
+					OutFilter:          "babel-out",
+					RedistributeStatic: true,
+				},
+			},
+			BabelInterfaces: []BabelInterface{
+				{Interface: "eth0", Instance: "test_babel"},
+			},
+		},
+	}
+
+	cfg := mgr.generateBirdConfig()
+	if !strings.Contains(cfg, "import filter filter_babel_in;") {
+		t.Fatalf("expected import filter filter_babel_in in config:\n%s", cfg)
+	}
+	if !strings.Contains(cfg, "fn_filter_babel_out();") {
+		t.Fatalf("expected fn_filter_babel_out() in export filter:\n%s", cfg)
+	}
+
+	if _, err := exec.LookPath("bird"); err == nil {
+		tmpFile, err := os.CreateTemp("", "bird_babel_filter_*.conf")
+		if err != nil {
+			t.Fatalf("Failed to create temp file: %v", err)
+		}
+		defer os.Remove(tmpFile.Name())
+		if _, err := tmpFile.WriteString(cfg); err != nil {
+			t.Fatalf("Failed to write temp file: %v", err)
+		}
+		tmpFile.Close()
+
+		cmd := exec.Command("bird", "-p", "-c", tmpFile.Name())
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("bird -p validation failed on babel filter config: %s\nConfig:\n%s", string(out), cfg)
+		}
+	}
+}
+
 func TestBFDAndRIPAndRAdvManagement(t *testing.T) {
 	tmpDir, err := os.MkdirTemp("", "debtik_protocols_test_*")
 	if err != nil {

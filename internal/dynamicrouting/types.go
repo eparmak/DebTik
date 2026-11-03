@@ -125,6 +125,8 @@ type OSPFInstance struct {
 	Enabled               bool   `json:"enabled"`
 	Disabled              bool   `json:"disabled"`
 	Comment               string `json:"comment,omitempty"`
+	InFilter              string `json:"in_filter,omitempty"`
+	OutFilter             string `json:"out_filter,omitempty"`
 	RedistributeConnected bool   `json:"redistribute_connected"`
 	RedistributeStatic    bool   `json:"redistribute_static"`
 	RedistributeBGP       bool   `json:"redistribute_bgp"`
@@ -338,6 +340,8 @@ type RIPInstance struct {
 	Enabled               bool   `json:"enabled"`
 	Disabled              bool   `json:"disabled"`
 	Comment               string `json:"comment,omitempty"`
+	InFilter              string `json:"in_filter,omitempty"`
+	OutFilter             string `json:"out_filter,omitempty"`
 	RedistributeConnected bool   `json:"redistribute_connected"`
 	RedistributeStatic    bool   `json:"redistribute_static"`
 	RedistributeOSPF      bool   `json:"redistribute_ospf"`
@@ -479,6 +483,8 @@ type BabelInstance struct {
 	Enabled               bool   `json:"enabled"`
 	Disabled              bool   `json:"disabled"`
 	Comment               string `json:"comment,omitempty"`
+	InFilter              string `json:"in_filter,omitempty"`
+	OutFilter             string `json:"out_filter,omitempty"`
 	RedistributeConnected bool   `json:"redistribute_connected"`
 	RedistributeStatic    bool   `json:"redistribute_static"`
 	RedistributeOSPF      bool   `json:"redistribute_ospf"`
@@ -577,6 +583,8 @@ type EIGRPInstance struct {
 	Disabled              bool   `json:"disabled"`
 	Running               bool   `json:"running"`
 	Comment               string `json:"comment,omitempty"`
+	InFilter              string `json:"in_filter,omitempty"`
+	OutFilter             string `json:"out_filter,omitempty"`
 	RedistributeConnected bool   `json:"redistribute_connected"`
 	RedistributeStatic    bool   `json:"redistribute_static"`
 	RedistributeOSPF      bool   `json:"redistribute_ospf"`
