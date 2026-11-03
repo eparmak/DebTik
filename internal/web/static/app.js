@@ -10156,6 +10156,20 @@ function renderOspfInstances() {
     const selClass = isSel ? 'bg-[#1b2f48] text-white border-l-2 border-sky-400' : 'hover:bg-[#1a2636] text-slate-300';
     const flagD = inst.disabled ? '<span class="text-rose-400 font-bold" title="Disabled">X</span>' : '';
 
+    const redist = [];
+    if (inst.redistribute_connected) redist.push('conn');
+    if (inst.redistribute_static) redist.push('static');
+    if (inst.redistribute_bgp) redist.push('bgp');
+    if (inst.redistribute_default || (inst.originate_default && inst.originate_default !== 'never')) {
+      redist.push('default');
+    }
+    const origDef = inst.originate_default || (inst.redistribute_default ? 'if-installed' : 'never');
+    const origBadge = origDef === 'always'
+      ? '<span class="px-1.5 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">always</span>'
+      : (origDef === 'if-installed'
+        ? '<span class="px-1.5 py-0.5 rounded text-[10px] bg-sky-500/20 text-sky-300 font-bold border border-sky-500/30">if-installed</span>'
+        : '<span class="text-slate-500 text-[10px]">never</span>');
+
     return `
       <tr class="${selClass} cursor-pointer transition select-none" onclick="selectOspfRow('instances', '${inst.id}')" ondblclick="openEditOspfInstanceModal('${inst.id}')">
         <td class="py-1.5 px-3 w-8 text-center text-slate-500">${idx}</td>
@@ -10167,6 +10181,8 @@ function renderOspfInstances() {
         <td class="py-1.5 px-3">${inst.version || 2}</td>
         <td class="py-1.5 px-3 font-mono text-slate-300">${escapeHtml(inst.vrf || 'main')}</td>
         <td class="py-1.5 px-3 font-mono font-medium text-sky-300">${escapeHtml(inst.router_id || '192.168.131.56')}</td>
+        <td class="py-1.5 px-3 font-mono text-slate-300">${redist.join(', ') || '-'}</td>
+        <td class="py-1.5 px-3">${origBadge}</td>
       </tr>
     `;
   }).join('');
@@ -10892,11 +10908,33 @@ function openOspfInstanceModal(id = null) {
   document.getElementById('modal-ospf-inst-redist-conn').checked = !!inst.redistribute_connected;
   document.getElementById('modal-ospf-inst-redist-static').checked = inst.redistribute_static !== false;
   document.getElementById('modal-ospf-inst-redist-bgp').checked = !!inst.redistribute_bgp;
+  const isDefaultRedist = !!inst.redistribute_default || (inst.originate_default && inst.originate_default !== 'never');
+  const origMode = inst.originate_default || (inst.redistribute_default ? 'if-installed' : 'never');
+  document.getElementById('modal-ospf-inst-redist-default').checked = isDefaultRedist;
+  document.getElementById('modal-ospf-inst-originate-default').value = origMode;
+  document.getElementById('modal-ospf-inst-default-metric').value = inst.default_metric || '';
 
   const btnRem = document.getElementById('btn-ospf-inst-modal-remove');
   if (btnRem) btnRem.style.display = isEdit ? 'block' : 'none';
 
   document.getElementById('ospf-instance-modal').classList.remove('hidden');
+}
+
+function toggleOspfDefaultModeUI() {
+  const isChecked = document.getElementById('modal-ospf-inst-redist-default')?.checked;
+  const select = document.getElementById('modal-ospf-inst-originate-default');
+  if (!select) return;
+  if (isChecked) {
+    if (select.value === 'never') select.value = 'if-installed';
+  } else {
+    select.value = 'never';
+  }
+}
+
+function onOspfOriginateDefaultChange() {
+  const val = document.getElementById('modal-ospf-inst-originate-default')?.value;
+  const chk = document.getElementById('modal-ospf-inst-redist-default');
+  if (chk) chk.checked = val !== 'never';
 }
 
 function openEditOspfInstanceModal(id) {
@@ -10921,7 +10959,10 @@ async function submitOspfInstance(e) {
     comment: document.getElementById('modal-ospf-inst-comment').value.trim(),
     redistribute_connected: document.getElementById('modal-ospf-inst-redist-conn').checked,
     redistribute_static: document.getElementById('modal-ospf-inst-redist-static').checked,
-    redistribute_bgp: document.getElementById('modal-ospf-inst-redist-bgp').checked
+    redistribute_bgp: document.getElementById('modal-ospf-inst-redist-bgp').checked,
+    redistribute_default: document.getElementById('modal-ospf-inst-redist-default').checked,
+    originate_default: document.getElementById('modal-ospf-inst-originate-default').value,
+    default_metric: parseInt(document.getElementById('modal-ospf-inst-default-metric').value, 10) || 0
   };
 
   try {

@@ -122,6 +122,8 @@ type OSPFInstance struct {
 	RedistributeConnected bool   `json:"redistribute_connected"`
 	RedistributeStatic    bool   `json:"redistribute_static"`
 	RedistributeBGP       bool   `json:"redistribute_bgp"`
+	RedistributeDefault   bool   `json:"redistribute_default"`        // MikroTik redistribute-default
+	OriginateDefault      string `json:"originate_default,omitempty"` // "never", "if-installed", "always"
 	DefaultMetric         int    `json:"default_metric"`
 	Running               bool   `json:"running"`
 }

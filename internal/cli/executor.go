@@ -2306,6 +2306,13 @@ func (e *Executor) handleOSPFInstance(parts []string, user *auth.PublicUser) str
 			if inst.RedistributeBGP {
 				redist = append(redist, "bgp")
 			}
+			if inst.RedistributeDefault || (inst.OriginateDefault != "" && inst.OriginateDefault != "never") {
+				mode := inst.OriginateDefault
+				if mode == "" || mode == "never" {
+					mode = "if-installed"
+				}
+				redist = append(redist, fmt.Sprintf("default(%s)", mode))
+			}
 			redistStr := "-"
 			if len(redist) > 0 {
 				redistStr = strings.Join(redist, ",")
@@ -2341,6 +2348,17 @@ func (e *Executor) handleOSPFInstance(parts []string, user *auth.PublicUser) str
 		redistConn := parseCLIEnableDisable(params["redistribute-connected"], false)
 		redistStat := parseCLIEnableDisable(params["redistribute-static"], false)
 		redistBGP := parseCLIEnableDisable(params["redistribute-bgp"], false)
+		redistDef := parseCLIEnableDisable(params["redistribute-default"], false)
+		origDef := strings.ToLower(strings.TrimSpace(params["originate-default"]))
+		if origDef == "" {
+			if redistDef {
+				origDef = "if-installed"
+			} else {
+				origDef = "never"
+			}
+		} else if origDef == "if-installed" || origDef == "always" {
+			redistDef = true
+		}
 		metric := 0
 		if mStr, ok := params["default-metric"]; ok && mStr != "" {
 			metric, _ = strconv.Atoi(mStr)
@@ -2366,6 +2384,8 @@ func (e *Executor) handleOSPFInstance(parts []string, user *auth.PublicUser) str
 			RedistributeConnected: redistConn,
 			RedistributeStatic:    redistStat,
 			RedistributeBGP:       redistBGP,
+			RedistributeDefault:   redistDef,
+			OriginateDefault:      origDef,
 			DefaultMetric:         metric,
 			Comment:               params["comment"],
 		}
@@ -2377,7 +2397,7 @@ func (e *Executor) handleOSPFInstance(parts []string, user *auth.PublicUser) str
 	case "set":
 		pos, params := parseArgs(parts[1:])
 		if len(pos) == 0 && params["numbers"] == "" {
-			return ColorRed + "Usage: /routing ospf instance set <number|name> [router-id=...] [redistribute-connected=yes/no] ...\n" + ColorReset
+			return ColorRed + "Usage: /routing ospf instance set <number|name> [router-id=...] [redistribute-connected=yes/no] [redistribute-static=yes/no] [redistribute-bgp=yes/no] [redistribute-default=yes/no] [originate-default=never|if-installed|always] ...\n" + ColorReset
 		}
 		target := ""
 		if len(pos) > 0 {
@@ -2416,6 +2436,23 @@ func (e *Executor) handleOSPFInstance(parts []string, user *auth.PublicUser) str
 		}
 		if v, ok := params["redistribute-bgp"]; ok {
 			targetInst.RedistributeBGP = parseCLIEnableDisable(v, false)
+		}
+		if v, ok := params["redistribute-default"]; ok {
+			targetInst.RedistributeDefault = parseCLIEnableDisable(v, false)
+			if targetInst.RedistributeDefault && (targetInst.OriginateDefault == "" || targetInst.OriginateDefault == "never") {
+				targetInst.OriginateDefault = "if-installed"
+			} else if !targetInst.RedistributeDefault {
+				targetInst.OriginateDefault = "never"
+			}
+		}
+		if v, ok := params["originate-default"]; ok {
+			vLower := strings.ToLower(strings.TrimSpace(v))
+			targetInst.OriginateDefault = vLower
+			if vLower == "if-installed" || vLower == "always" {
+				targetInst.RedistributeDefault = true
+			} else if vLower == "never" {
+				targetInst.RedistributeDefault = false
+			}
 		}
 		if v, ok := params["default-metric"]; ok {
 			targetInst.DefaultMetric, _ = strconv.Atoi(v)

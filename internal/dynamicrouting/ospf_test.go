@@ -206,3 +206,48 @@ func TestOSPFStaticNeighborManagement(t *testing.T) {
 		t.Fatalf("expected 0 static neighbors after delete, got: %+v", list3)
 	}
 }
+
+func TestOSPFOriginateDefault(t *testing.T) {
+	// 1. Test "never" (default)
+	m := &Manager{}
+	m.config.OSPFInstances = []OSPFInstance{
+		{
+			ID:                  "inst-def",
+			Name:                "test_inst",
+			Version:             2,
+			Enabled:             true,
+			RedistributeStatic:  true,
+			RedistributeDefault: false,
+			OriginateDefault:    "never",
+		},
+	}
+	conf := m.generateBirdConfig()
+	if !strings.Contains(conf, "if net = 0.0.0.0/0 then reject;") {
+		t.Fatalf("expected 0.0.0.0/0 reject in OSPF export filter when originate-default is never:\n%s", conf)
+	}
+
+	// 2. Test "if-installed"
+	m.config.OSPFInstances[0].RedistributeDefault = true
+	m.config.OSPFInstances[0].OriginateDefault = "if-installed"
+	m.config.OSPFInstances[0].DefaultMetric = 20
+	conf = m.generateBirdConfig()
+	if !strings.Contains(conf, "if net = 0.0.0.0/0 && source != RTS_OSPF then {") {
+		t.Fatalf("expected if-installed check in OSPF export filter:\n%s", conf)
+	}
+	if !strings.Contains(conf, "ospf_metric1 = 20;") {
+		t.Fatalf("expected metric 20 in OSPF export filter:\n%s", conf)
+	}
+
+	// 3. Test "always"
+	m.config.OSPFInstances[0].OriginateDefault = "always"
+	conf = m.generateBirdConfig()
+	if !strings.Contains(conf, "protocol static ospf_def_ospf_test_inst {") {
+		t.Fatalf("expected protocol static ospf_def_ospf_test_inst for always:\n%s", conf)
+	}
+	if !strings.Contains(conf, "if proto ~ \"ospf_def_*\" then reject;") {
+		t.Fatalf("expected kernel export filter to reject ospf_def_*:\n%s", conf)
+	}
+	if !strings.Contains(conf, `if proto = "ospf_def_ospf_test_inst" || (net = 0.0.0.0/0 && source != RTS_OSPF) then {`) {
+		t.Fatalf("expected always check in OSPF export filter:\n%s", conf)
+	}
+}

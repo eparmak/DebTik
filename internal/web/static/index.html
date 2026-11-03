@@ -3155,6 +3155,8 @@
                       <th class="py-2 px-3 cursor-pointer" onclick="sortOspfTable('instances', 'version')">Version</th>
                       <th class="py-2 px-3 cursor-pointer" onclick="sortOspfTable('instances', 'vrf')">VRF</th>
                       <th class="py-2 px-3 cursor-pointer" onclick="sortOspfTable('instances', 'router_id')">Router ID</th>
+                      <th class="py-2 px-3 cursor-pointer" onclick="sortOspfTable('instances', 'redistribute')">Redistribute</th>
+                      <th class="py-2 px-3 cursor-pointer" onclick="sortOspfTable('instances', 'originate_default')">Originate Default</th>
                     </tr>
                   </thead>
                   <tbody id="ospf-instances-table-body" class="divide-y divide-[#1e2c3d]"></tbody>
@@ -10224,6 +10226,28 @@
                   <input type="checkbox" id="modal-ospf-inst-redist-bgp" class="rounded text-sky-500 bg-slate-800 border-slate-700">
                   <span>bgp</span>
                 </label>
+                <label class="flex items-center gap-2 cursor-pointer text-slate-300">
+                  <input type="checkbox" id="modal-ospf-inst-redist-default" onchange="toggleOspfDefaultModeUI()" class="rounded text-sky-500 bg-slate-800 border-slate-700">
+                  <span>default (0.0.0.0/0)</span>
+                </label>
+              </div>
+            </div>
+
+            <div id="row-ospf-inst-originate-default" class="grid grid-cols-3 items-center gap-3">
+              <label class="text-slate-400 font-medium">Originate Default</label>
+              <div class="col-span-2">
+                <select id="modal-ospf-inst-originate-default" onchange="onOspfOriginateDefaultChange()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white">
+                  <option value="never">never (Disabled)</option>
+                  <option value="if-installed">if-installed (Only if default route present)</option>
+                  <option value="always">always (Always advertise 0.0.0.0/0)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 items-center gap-3">
+              <label class="text-slate-400 font-medium">Default Metric</label>
+              <div class="col-span-2">
+                <input type="number" id="modal-ospf-inst-default-metric" placeholder="10" min="0" max="65535" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
               </div>
             </div>
           </div>
