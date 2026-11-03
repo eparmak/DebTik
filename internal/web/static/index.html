@@ -266,6 +266,62 @@
           </div>
         </a>
 
+        <a href="#rip" onclick="navigate('rip')" id="nav-rip"
+           class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
+          <div class="flex items-center space-x-2.5">
+            <svg class="w-4 h-4 text-rose-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+            <span>RIP Routing</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span id="badge-rip-dot" class="w-2 h-2 rounded-full bg-slate-600" title="RIP Status"></span>
+            <span id="badge-rip-count" class="text-[10px] bg-rose-950 text-rose-300 border border-rose-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
+          </div>
+        </a>
+
+        <a href="#bfd" onclick="navigate('bfd')" id="nav-bfd"
+           class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
+          <div class="flex items-center space-x-2.5">
+            <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span>BFD Sessions</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span id="badge-bfd-dot" class="w-2 h-2 rounded-full bg-slate-600" title="BFD Status"></span>
+            <span id="badge-bfd-count" class="text-[10px] bg-amber-950 text-amber-300 border border-amber-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
+          </div>
+        </a>
+
+        <a href="#babel" onclick="navigate('babel')" id="nav-babel"
+           class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
+          <div class="flex items-center space-x-2.5">
+            <svg class="w-4 h-4 text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0" />
+            </svg>
+            <span>Babel Routing</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span id="badge-babel-dot" class="w-2 h-2 rounded-full bg-slate-600" title="Babel Status"></span>
+            <span id="badge-babel-count" class="text-[10px] bg-teal-950 text-teal-300 border border-teal-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
+          </div>
+        </a>
+
+        <a href="#radv" onclick="navigate('radv')" id="nav-radv"
+           class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
+          <div class="flex items-center space-x-2.5">
+            <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" />
+            </svg>
+            <span>IPv6 RAdv</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span id="badge-radv-dot" class="w-2 h-2 rounded-full bg-slate-600" title="RAdv Status"></span>
+            <span id="badge-radv-count" class="text-[10px] bg-blue-950 text-blue-300 border border-blue-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
+          </div>
+        </a>
+
         <a href="#routing-filters" onclick="navigate('routing-filters')" id="nav-routing-filters"
            class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
           <div class="flex items-center space-x-2.5">
@@ -2576,7 +2632,7 @@
         <!-- ================= SECTION: ROUTES & POLICY ================= -->
         <section id="section-routes" class="hidden space-y-6">
           <!-- Top Routing Switcher Bar -->
-          <div class="flex items-center gap-1.5 p-1 bg-slate-900/90 border border-slate-800 rounded-xl w-fit">
+          <div class="flex items-center gap-1.5 p-1 bg-slate-900/90 border border-slate-800 rounded-xl w-fit flex-wrap">
             <button onclick="navigate('routes')" class="px-3.5 py-1.5 text-xs font-bold rounded-lg transition bg-cyan-600/20 text-cyan-300 border border-cyan-500/40 shadow-sm flex items-center gap-2">
               <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
@@ -2594,6 +2650,22 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
               </svg>
               <span>OSPF Routing</span>
+            </button>
+            <button onclick="navigate('rip')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-rose-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+              <span>RIP Routing</span>
+            </button>
+            <button onclick="navigate('bfd')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+              <span>BFD Sessions</span>
+            </button>
+            <button onclick="navigate('babel')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0" /></svg>
+              <span>Babel Mesh</span>
+            </button>
+            <button onclick="navigate('radv')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" /></svg>
+              <span>IPv6 RAdv</span>
             </button>
             <button onclick="navigate('routing-filters')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
               <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -2875,7 +2947,7 @@
         <!-- ================= SECTION: BGP ROUTING ================= -->
         <section id="section-bgp" class="hidden space-y-6">
           <!-- Top Routing Switcher Bar -->
-          <div class="flex items-center gap-1.5 p-1 bg-slate-900/90 border border-slate-800 rounded-xl w-fit">
+          <div class="flex items-center gap-1.5 p-1 bg-slate-900/90 border border-slate-800 rounded-xl w-fit flex-wrap">
             <button onclick="navigate('routes')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
               <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
@@ -2893,6 +2965,22 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
               </svg>
               <span>OSPF Routing</span>
+            </button>
+            <button onclick="navigate('rip')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-rose-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+              <span>RIP Routing</span>
+            </button>
+            <button onclick="navigate('bfd')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+              <span>BFD Sessions</span>
+            </button>
+            <button onclick="navigate('babel')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0" /></svg>
+              <span>Babel Mesh</span>
+            </button>
+            <button onclick="navigate('radv')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" /></svg>
+              <span>IPv6 RAdv</span>
             </button>
             <button onclick="navigate('routing-filters')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
               <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -3043,7 +3131,7 @@
         <!-- ================= SECTION: OSPF ROUTING ================= -->
         <section id="section-ospf" class="hidden space-y-6">
           <!-- Top Routing Switcher Bar -->
-          <div class="flex items-center gap-1.5 p-1 bg-slate-900/90 border border-slate-800 rounded-xl w-fit">
+          <div class="flex items-center gap-1.5 p-1 bg-slate-900/90 border border-slate-800 rounded-xl w-fit flex-wrap">
             <button onclick="navigate('routes')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
               <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
@@ -3061,6 +3149,22 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
               </svg>
               <span>OSPF Routing</span>
+            </button>
+            <button onclick="navigate('rip')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-rose-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+              <span>RIP Routing</span>
+            </button>
+            <button onclick="navigate('bfd')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+              <span>BFD Sessions</span>
+            </button>
+            <button onclick="navigate('babel')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0" /></svg>
+              <span>Babel Mesh</span>
+            </button>
+            <button onclick="navigate('radv')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" /></svg>
+              <span>IPv6 RAdv</span>
             </button>
             <button onclick="navigate('routing-filters')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
               <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -3512,7 +3616,7 @@
         <!-- ================= SECTION: ROUTING FILTERS ================= -->
         <section id="section-routing-filters" class="hidden space-y-4">
           <!-- Top Routing Switcher Bar -->
-          <div class="flex items-center gap-1.5 p-1 bg-slate-900/90 border border-slate-800 rounded-xl w-fit">
+          <div class="flex items-center gap-1.5 p-1 bg-slate-900/90 border border-slate-800 rounded-xl w-fit flex-wrap">
             <button onclick="navigate('routes')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
               <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
@@ -3530,6 +3634,22 @@
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
               </svg>
               <span>OSPF Routing</span>
+            </button>
+            <button onclick="navigate('rip')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-rose-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+              <span>RIP Routing</span>
+            </button>
+            <button onclick="navigate('bfd')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+              <span>BFD Sessions</span>
+            </button>
+            <button onclick="navigate('babel')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0" /></svg>
+              <span>Babel Mesh</span>
+            </button>
+            <button onclick="navigate('radv')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" /></svg>
+              <span>IPv6 RAdv</span>
             </button>
             <button onclick="navigate('routing-filters')" class="px-3.5 py-1.5 text-xs font-bold rounded-lg transition bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 shadow-sm flex items-center gap-2">
               <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -3676,6 +3796,783 @@
                 </span>
               </div>
               <span class="text-[10px] text-slate-500 font-mono">BIRD 2 Dynamic Routing Policy Engine</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= SECTION: RIP ROUTING ================= -->
+        <section id="section-rip" class="hidden space-y-6">
+          <!-- Top Routing Switcher Bar -->
+          <div class="flex items-center gap-1.5 p-1 bg-slate-900/90 border border-slate-800 rounded-xl w-fit flex-wrap">
+            <button onclick="navigate('routes')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" /></svg>
+              <span>Routes & Policy</span>
+            </button>
+            <button onclick="navigate('bgp')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>
+              <span>BGP Routing</span>
+            </button>
+            <button onclick="navigate('ospf')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>
+              <span>OSPF Routing</span>
+            </button>
+            <button onclick="navigate('rip')" class="px-3.5 py-1.5 text-xs font-bold rounded-lg transition bg-rose-600/20 text-rose-300 border border-rose-500/40 shadow-sm flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-rose-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+              <span>RIP Routing</span>
+            </button>
+            <button onclick="navigate('bfd')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+              <span>BFD Sessions</span>
+            </button>
+            <button onclick="navigate('babel')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0" /></svg>
+              <span>Babel Mesh</span>
+            </button>
+            <button onclick="navigate('radv')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" /></svg>
+              <span>IPv6 RAdv</span>
+            </button>
+            <button onclick="navigate('routing-filters')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" /></svg>
+              <span>Policy Filters</span>
+            </button>
+          </div>
+
+          <!-- RIP Window Container -->
+          <div class="bg-[#131b26] border border-[#243347] rounded-md shadow-2xl overflow-hidden text-xs flex flex-col min-h-[560px]">
+            <div class="flex items-center justify-between border-b border-[#243347] bg-[#101721] px-2 pt-1 text-xs select-none">
+              <div class="flex items-center space-x-1 overflow-x-auto">
+                <div class="flex items-center gap-1.5 px-3 py-2 text-rose-400 font-bold border-r border-[#243347] mr-1">
+                  <span>⚡</span>
+                  <span>RIP</span>
+                  <span class="text-[10px]">▼</span>
+                </div>
+                <button id="rip-tab-btn-instances" onclick="switchRipTab('instances')" class="px-3 py-2 text-xs font-semibold border-b-2 border-rose-500 text-white transition flex items-center gap-1.5 whitespace-nowrap">
+                  <span>Instances</span>
+                </button>
+                <button id="rip-tab-btn-interfaces" onclick="switchRipTab('interfaces')" class="px-3 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap">
+                  <span>Interfaces</span>
+                </button>
+                <button id="rip-tab-btn-neighbors" onclick="switchRipTab('neighbors')" class="px-3 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap">
+                  <span>Neighbors (Live)</span>
+                </button>
+                <button id="rip-tab-btn-routes" onclick="switchRipTab('routes')" class="px-3 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap">
+                  <span>Routes (Live)</span>
+                </button>
+              </div>
+              <div class="flex items-center gap-1 text-slate-400 pr-2">
+                <button onclick="loadDynamicRouting(true)" title="Refresh" class="hover:text-white p-1">🔄</button>
+              </div>
+            </div>
+
+            <!-- TAB 1: RIP INSTANCES -->
+            <div id="rip-pane-instances" class="flex-1 flex flex-col">
+              <div class="bg-[#101721] border-b border-[#243347] px-3 py-1.5 flex items-center justify-between text-xs select-none">
+                <div class="flex items-center space-x-2">
+                  <button onclick="openRipInstanceModal()" class="px-2.5 py-1 bg-[#1a2737] hover:bg-rose-600 hover:text-white text-rose-400 border border-[#2d425d] rounded transition flex items-center gap-1 font-medium">
+                    <span>+</span> <span>New</span>
+                  </button>
+                  <button onclick="enableSelectedRipInstance()" id="btn-rip-inst-enable" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>▶</span> <span>Enable</span>
+                  </button>
+                  <button onclick="disableSelectedRipInstance()" id="btn-rip-inst-disable" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>⏸</span> <span>Disable</span>
+                  </button>
+                  <button onclick="removeSelectedRipInstance()" id="btn-rip-inst-remove" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>✕</span> <span>Remove</span>
+                  </button>
+                </div>
+                <div class="flex items-center space-x-2">
+                  <input type="text" id="filter-rip-instances" oninput="renderRipInstances()" placeholder="Find..." class="bg-[#15202e] border border-[#26374d] rounded px-2 py-0.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-rose-500 w-32">
+                </div>
+              </div>
+              <div class="flex-1 overflow-x-auto">
+                <table class="w-full text-left text-xs font-mono">
+                  <thead class="text-slate-400 bg-[#0e1622] border-b border-[#243347] text-[11px] font-sans select-none">
+                    <tr>
+                      <th class="py-2 px-3 w-8 text-center">#</th>
+                      <th class="py-2 px-3 w-12 text-center">Flags</th>
+                      <th class="py-2 px-3">Comment</th>
+                      <th class="py-2 px-3">Name</th>
+                      <th class="py-2 px-3">Version</th>
+                      <th class="py-2 px-3">Update Time</th>
+                      <th class="py-2 px-3">Timeout</th>
+                      <th class="py-2 px-3">Redistribute</th>
+                      <th class="py-2 px-3">Metric</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rip-instances-table-body" class="divide-y divide-[#1e2c3d]"></tbody>
+                </table>
+              </div>
+              <div class="bg-[#101721] border-t border-[#243347] px-3 py-1.5 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none">
+                <span id="rip-instances-footer-count">0</span>
+                <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> ▶ Live</span>
+              </div>
+            </div>
+
+            <!-- TAB 2: RIP INTERFACES -->
+            <div id="rip-pane-interfaces" class="hidden flex-1 flex flex-col">
+              <div class="bg-[#101721] border-b border-[#243347] px-3 py-1.5 flex items-center justify-between text-xs select-none">
+                <div class="flex items-center space-x-2">
+                  <button onclick="openRipInterfaceModal()" class="px-2.5 py-1 bg-[#1a2737] hover:bg-rose-600 hover:text-white text-rose-400 border border-[#2d425d] rounded transition flex items-center gap-1 font-medium">
+                    <span>+</span> <span>New</span>
+                  </button>
+                  <button onclick="enableSelectedRipInterface()" id="btn-rip-iface-enable" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>▶</span> <span>Enable</span>
+                  </button>
+                  <button onclick="disableSelectedRipInterface()" id="btn-rip-iface-disable" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>⏸</span> <span>Disable</span>
+                  </button>
+                  <button onclick="removeSelectedRipInterface()" id="btn-rip-iface-remove" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>✕</span> <span>Remove</span>
+                  </button>
+                </div>
+                <div class="flex items-center space-x-2">
+                  <input type="text" id="filter-rip-interfaces" oninput="renderRipInterfaces()" placeholder="Find..." class="bg-[#15202e] border border-[#26374d] rounded px-2 py-0.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-rose-500 w-32">
+                </div>
+              </div>
+              <div class="flex-1 overflow-x-auto">
+                <table class="w-full text-left text-xs font-mono">
+                  <thead class="text-slate-400 bg-[#0e1622] border-b border-[#243347] text-[11px] font-sans select-none">
+                    <tr>
+                      <th class="py-2 px-3 w-8 text-center">#</th>
+                      <th class="py-2 px-3 w-12 text-center">Flags</th>
+                      <th class="py-2 px-3">Comment</th>
+                      <th class="py-2 px-3">Interface</th>
+                      <th class="py-2 px-3">Mode</th>
+                      <th class="py-2 px-3">Metric</th>
+                      <th class="py-2 px-3">Passive</th>
+                      <th class="py-2 px-3">BFD</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rip-interfaces-table-body" class="divide-y divide-[#1e2c3d]"></tbody>
+                </table>
+              </div>
+              <div class="bg-[#101721] border-t border-[#243347] px-3 py-1.5 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none">
+                <span id="rip-interfaces-footer-count">0</span>
+                <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> ▶ Live</span>
+              </div>
+            </div>
+
+            <!-- TAB 3: RIP NEIGHBORS (LIVE) -->
+            <div id="rip-pane-neighbors" class="hidden flex-1 flex flex-col">
+              <div class="bg-[#101721] border-b border-[#243347] px-3 py-1.5 flex items-center justify-between text-xs select-none">
+                <span class="text-slate-400 font-sans">Dynamic Neighbors detected via BIRD RIP multicasts</span>
+                <button onclick="loadDynamicRouting(true)" class="px-2 py-1 bg-[#1a2737] hover:bg-slate-700 text-slate-300 rounded text-xs">🔄 Refresh</button>
+              </div>
+              <div class="flex-1 overflow-x-auto">
+                <table class="w-full text-left text-xs font-mono">
+                  <thead class="text-slate-400 bg-[#0e1622] border-b border-[#243347] text-[11px] font-sans select-none">
+                    <tr>
+                      <th class="py-2 px-3 w-8 text-center">#</th>
+                      <th class="py-2 px-3">IP Address</th>
+                      <th class="py-2 px-3">Interface</th>
+                      <th class="py-2 px-3">Last Seen</th>
+                      <th class="py-2 px-3">Uptime</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rip-neighbors-table-body" class="divide-y divide-[#1e2c3d]"></tbody>
+                </table>
+              </div>
+              <div class="bg-[#101721] border-t border-[#243347] px-3 py-1.5 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none">
+                <span id="rip-neighbors-footer-count">0</span>
+                <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> ▶ Live</span>
+              </div>
+            </div>
+
+            <!-- TAB 4: RIP ROUTES (LIVE) -->
+            <div id="rip-pane-routes" class="hidden flex-1 flex flex-col">
+              <div class="bg-[#101721] border-b border-[#243347] px-3 py-1.5 flex items-center justify-between text-xs select-none">
+                <span class="text-slate-400 font-sans">Active RIP Dynamic Routes</span>
+                <button onclick="loadDynamicRouting(true)" class="px-2 py-1 bg-[#1a2737] hover:bg-slate-700 text-slate-300 rounded text-xs">🔄 Refresh</button>
+              </div>
+              <div class="flex-1 overflow-x-auto">
+                <table class="w-full text-left text-xs font-mono">
+                  <thead class="text-slate-400 bg-[#0e1622] border-b border-[#243347] text-[11px] font-sans select-none">
+                    <tr>
+                      <th class="py-2 px-3 w-8 text-center">#</th>
+                      <th class="py-2 px-3">Prefix</th>
+                      <th class="py-2 px-3">Next-Hop</th>
+                      <th class="py-2 px-3">Metric</th>
+                      <th class="py-2 px-3">Interface</th>
+                      <th class="py-2 px-3">Age</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rip-routes-table-body" class="divide-y divide-[#1e2c3d]"></tbody>
+                </table>
+              </div>
+              <div class="bg-[#101721] border-t border-[#243347] px-3 py-1.5 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none">
+                <span id="rip-routes-footer-count">0</span>
+                <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> ▶ Live</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= SECTION: BFD SESSIONS ================= -->
+        <section id="section-bfd" class="hidden space-y-6">
+          <!-- Top Routing Switcher Bar -->
+          <div class="flex items-center gap-1.5 p-1 bg-slate-900/90 border border-slate-800 rounded-xl w-fit flex-wrap">
+            <button onclick="navigate('routes')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" /></svg>
+              <span>Routes & Policy</span>
+            </button>
+            <button onclick="navigate('bgp')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>
+              <span>BGP Routing</span>
+            </button>
+            <button onclick="navigate('ospf')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>
+              <span>OSPF Routing</span>
+            </button>
+            <button onclick="navigate('rip')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-rose-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+              <span>RIP Routing</span>
+            </button>
+            <button onclick="navigate('bfd')" class="px-3.5 py-1.5 text-xs font-bold rounded-lg transition bg-amber-600/20 text-amber-300 border border-amber-500/40 shadow-sm flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+              <span>BFD Sessions</span>
+            </button>
+            <button onclick="navigate('babel')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0" /></svg>
+              <span>Babel Mesh</span>
+            </button>
+            <button onclick="navigate('radv')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" /></svg>
+              <span>IPv6 RAdv</span>
+            </button>
+            <button onclick="navigate('routing-filters')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" /></svg>
+              <span>Policy Filters</span>
+            </button>
+          </div>
+
+          <!-- BFD Window Container -->
+          <div class="bg-[#131b26] border border-[#243347] rounded-md shadow-2xl overflow-hidden text-xs flex flex-col min-h-[560px]">
+            <div class="flex items-center justify-between border-b border-[#243347] bg-[#101721] px-2 pt-1 text-xs select-none">
+              <div class="flex items-center space-x-1 overflow-x-auto">
+                <div class="flex items-center gap-1.5 px-3 py-2 text-amber-400 font-bold border-r border-[#243347] mr-1">
+                  <span>⏱</span>
+                  <span>BFD</span>
+                  <span class="text-[10px]">▼</span>
+                </div>
+                <button id="bfd-tab-btn-config" onclick="switchBfdTab('config')" class="px-3 py-2 text-xs font-semibold border-b-2 border-amber-500 text-white transition flex items-center gap-1.5 whitespace-nowrap">
+                  <span>Configuration</span>
+                </button>
+                <button id="bfd-tab-btn-interfaces" onclick="switchBfdTab('interfaces')" class="px-3 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap">
+                  <span>Interfaces</span>
+                </button>
+                <button id="bfd-tab-btn-peers" onclick="switchBfdTab('peers')" class="px-3 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap">
+                  <span>Peers</span>
+                </button>
+                <button id="bfd-tab-btn-sessions" onclick="switchBfdTab('sessions')" class="px-3 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap">
+                  <span>Live Sessions</span>
+                </button>
+              </div>
+              <div class="flex items-center gap-1 text-slate-400 pr-2">
+                <button onclick="loadDynamicRouting(true)" title="Refresh" class="hover:text-white p-1">🔄</button>
+              </div>
+            </div>
+
+            <!-- TAB 1: BFD CONFIG -->
+            <div id="bfd-pane-config" class="flex-1 p-6 space-y-6">
+              <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 flex items-center justify-between">
+                <div>
+                  <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                    <span>BFD Protocol Daemon</span>
+                    <span id="bfd-live-status-pill" class="text-[10px] px-2 py-0.5 rounded font-mono bg-slate-800 text-slate-400 border border-slate-700">INACTIVE</span>
+                  </h3>
+                  <p class="text-xs text-slate-400 mt-1">Bidirectional Forwarding Detection (BFD) provides sub-50ms fault detection for routing protocols.</p>
+                  <p class="text-xs text-slate-500 mt-0.5">When enabled, BGP peers and OSPF interfaces with BFD enabled will register live sessions automatically.</p>
+                </div>
+                <button id="bfd-global-toggle-btn" onclick="toggleBfdGlobalState()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-500/20 transition">
+                  Enable BFD
+                </button>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+                  <div class="text-xs text-slate-400">Total BFD Interfaces</div>
+                  <div id="bfd-stat-interfaces" class="text-xl font-bold text-white font-mono mt-1">0</div>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+                  <div class="text-xs text-slate-400">Configured Static Peers</div>
+                  <div id="bfd-stat-peers" class="text-xl font-bold text-white font-mono mt-1">0</div>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+                  <div class="text-xs text-slate-400">Live Active Sessions</div>
+                  <div id="bfd-stat-sessions" class="text-xl font-bold text-emerald-400 font-mono mt-1">0</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB 2: BFD INTERFACES -->
+            <div id="bfd-pane-interfaces" class="hidden flex-1 flex flex-col">
+              <div class="bg-[#101721] border-b border-[#243347] px-3 py-1.5 flex items-center justify-between text-xs select-none">
+                <div class="flex items-center space-x-2">
+                  <button onclick="openBfdInterfaceModal()" class="px-2.5 py-1 bg-[#1a2737] hover:bg-amber-600 hover:text-white text-amber-400 border border-[#2d425d] rounded transition flex items-center gap-1 font-medium">
+                    <span>+</span> <span>New</span>
+                  </button>
+                  <button onclick="enableSelectedBfdInterface()" id="btn-bfd-iface-enable" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>▶</span> <span>Enable</span>
+                  </button>
+                  <button onclick="disableSelectedBfdInterface()" id="btn-bfd-iface-disable" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>⏸</span> <span>Disable</span>
+                  </button>
+                  <button onclick="removeSelectedBfdInterface()" id="btn-bfd-iface-remove" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>✕</span> <span>Remove</span>
+                  </button>
+                </div>
+                <div class="flex items-center space-x-2">
+                  <input type="text" id="filter-bfd-interfaces" oninput="renderBfdInterfaces()" placeholder="Find..." class="bg-[#15202e] border border-[#26374d] rounded px-2 py-0.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 w-32">
+                </div>
+              </div>
+              <div class="flex-1 overflow-x-auto">
+                <table class="w-full text-left text-xs font-mono">
+                  <thead class="text-slate-400 bg-[#0e1622] border-b border-[#243347] text-[11px] font-sans select-none">
+                    <tr>
+                      <th class="py-2 px-3 w-8 text-center">#</th>
+                      <th class="py-2 px-3 w-12 text-center">Flags</th>
+                      <th class="py-2 px-3">Comment</th>
+                      <th class="py-2 px-3">Interface</th>
+                      <th class="py-2 px-3">Min RX (ms)</th>
+                      <th class="py-2 px-3">Min TX (ms)</th>
+                      <th class="py-2 px-3">Idle TX (ms)</th>
+                      <th class="py-2 px-3">Multiplier</th>
+                      <th class="py-2 px-3">Passive</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bfd-interfaces-table-body" class="divide-y divide-[#1e2c3d]"></tbody>
+                </table>
+              </div>
+              <div class="bg-[#101721] border-t border-[#243347] px-3 py-1.5 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none">
+                <span id="bfd-interfaces-footer-count">0</span>
+                <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> ▶ Live</span>
+              </div>
+            </div>
+
+            <!-- TAB 3: BFD PEERS -->
+            <div id="bfd-pane-peers" class="hidden flex-1 flex flex-col">
+              <div class="bg-[#101721] border-b border-[#243347] px-3 py-1.5 flex items-center justify-between text-xs select-none">
+                <div class="flex items-center space-x-2">
+                  <button onclick="openBfdPeerModal()" class="px-2.5 py-1 bg-[#1a2737] hover:bg-amber-600 hover:text-white text-amber-400 border border-[#2d425d] rounded transition flex items-center gap-1 font-medium">
+                    <span>+</span> <span>New</span>
+                  </button>
+                  <button onclick="enableSelectedBfdPeer()" id="btn-bfd-peer-enable" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>▶</span> <span>Enable</span>
+                  </button>
+                  <button onclick="disableSelectedBfdPeer()" id="btn-bfd-peer-disable" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>⏸</span> <span>Disable</span>
+                  </button>
+                  <button onclick="removeSelectedBfdPeer()" id="btn-bfd-peer-remove" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>✕</span> <span>Remove</span>
+                  </button>
+                </div>
+                <div class="flex items-center space-x-2">
+                  <input type="text" id="filter-bfd-peers" oninput="renderBfdPeers()" placeholder="Find..." class="bg-[#15202e] border border-[#26374d] rounded px-2 py-0.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500 w-32">
+                </div>
+              </div>
+              <div class="flex-1 overflow-x-auto">
+                <table class="w-full text-left text-xs font-mono">
+                  <thead class="text-slate-400 bg-[#0e1622] border-b border-[#243347] text-[11px] font-sans select-none">
+                    <tr>
+                      <th class="py-2 px-3 w-8 text-center">#</th>
+                      <th class="py-2 px-3 w-12 text-center">Flags</th>
+                      <th class="py-2 px-3">Comment</th>
+                      <th class="py-2 px-3">Neighbor Address</th>
+                      <th class="py-2 px-3">Interface</th>
+                      <th class="py-2 px-3">Multihop</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bfd-peers-table-body" class="divide-y divide-[#1e2c3d]"></tbody>
+                </table>
+              </div>
+              <div class="bg-[#101721] border-t border-[#243347] px-3 py-1.5 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none">
+                <span id="bfd-peers-footer-count">0</span>
+                <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> ▶ Live</span>
+              </div>
+            </div>
+
+            <!-- TAB 4: BFD SESSIONS (LIVE) -->
+            <div id="bfd-pane-sessions" class="hidden flex-1 flex flex-col">
+              <div class="bg-[#101721] border-b border-[#243347] px-3 py-1.5 flex items-center justify-between text-xs select-none">
+                <span class="text-slate-400 font-sans">Live BFD Sessions detected by BIRD (BGP, OSPF & static peers)</span>
+                <button onclick="loadDynamicRouting(true)" class="px-2 py-1 bg-[#1a2737] hover:bg-slate-700 text-slate-300 rounded text-xs">🔄 Refresh</button>
+              </div>
+              <div class="flex-1 overflow-x-auto">
+                <table class="w-full text-left text-xs font-mono">
+                  <thead class="text-slate-400 bg-[#0e1622] border-b border-[#243347] text-[11px] font-sans select-none">
+                    <tr>
+                      <th class="py-2 px-3 w-8 text-center">#</th>
+                      <th class="py-2 px-3">Neighbor IP</th>
+                      <th class="py-2 px-3">Interface</th>
+                      <th class="py-2 px-3">State</th>
+                      <th class="py-2 px-3">Interval</th>
+                      <th class="py-2 px-3">Timeout</th>
+                      <th class="py-2 px-3">Since</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bfd-sessions-table-body" class="divide-y divide-[#1e2c3d]"></tbody>
+                </table>
+              </div>
+              <div class="bg-[#101721] border-t border-[#243347] px-3 py-1.5 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none">
+                <span id="bfd-sessions-footer-count">0</span>
+                <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> ▶ Live</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= SECTION: BABEL ROUTING ================= -->
+        <section id="section-babel" class="hidden space-y-6">
+          <!-- Top Routing Switcher Bar -->
+          <div class="flex items-center gap-1.5 p-1 bg-slate-900/90 border border-slate-800 rounded-xl w-fit flex-wrap">
+            <button onclick="navigate('routes')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" /></svg>
+              <span>Routes & Policy</span>
+            </button>
+            <button onclick="navigate('bgp')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>
+              <span>BGP Routing</span>
+            </button>
+            <button onclick="navigate('ospf')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>
+              <span>OSPF Routing</span>
+            </button>
+            <button onclick="navigate('rip')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-rose-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+              <span>RIP Routing</span>
+            </button>
+            <button onclick="navigate('bfd')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+              <span>BFD Sessions</span>
+            </button>
+            <button onclick="navigate('babel')" class="px-3.5 py-1.5 text-xs font-bold rounded-lg transition bg-teal-600/20 text-teal-300 border border-teal-500/40 shadow-sm flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0" /></svg>
+              <span>Babel Mesh</span>
+            </button>
+            <button onclick="navigate('radv')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" /></svg>
+              <span>IPv6 RAdv</span>
+            </button>
+            <button onclick="navigate('routing-filters')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" /></svg>
+              <span>Policy Filters</span>
+            </button>
+          </div>
+
+          <!-- Babel Window Container -->
+          <div class="bg-[#131b26] border border-[#243347] rounded-md shadow-2xl overflow-hidden text-xs flex flex-col min-h-[560px]">
+            <div class="flex items-center justify-between border-b border-[#243347] bg-[#101721] px-2 pt-1 text-xs select-none">
+              <div class="flex items-center space-x-1 overflow-x-auto">
+                <div class="flex items-center gap-1.5 px-3 py-2 text-teal-400 font-bold border-r border-[#243347] mr-1">
+                  <span>🌐</span>
+                  <span>Babel</span>
+                  <span class="text-[10px]">▼</span>
+                </div>
+                <button id="babel-tab-btn-instances" onclick="switchBabelTab('instances')" class="px-3 py-2 text-xs font-semibold border-b-2 border-teal-500 text-white transition flex items-center gap-1.5 whitespace-nowrap">
+                  <span>Instances</span>
+                </button>
+                <button id="babel-tab-btn-interfaces" onclick="switchBabelTab('interfaces')" class="px-3 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap">
+                  <span>Interfaces</span>
+                </button>
+                <button id="babel-tab-btn-neighbors" onclick="switchBabelTab('neighbors')" class="px-3 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap">
+                  <span>Neighbors (Live)</span>
+                </button>
+                <button id="babel-tab-btn-routes" onclick="switchBabelTab('routes')" class="px-3 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap">
+                  <span>Routes (Live)</span>
+                </button>
+              </div>
+              <div class="flex items-center gap-1 text-slate-400 pr-2">
+                <button onclick="loadDynamicRouting(true)" title="Refresh" class="hover:text-white p-1">🔄</button>
+              </div>
+            </div>
+
+            <!-- TAB 1: BABEL INSTANCES -->
+            <div id="babel-pane-instances" class="flex-1 flex flex-col">
+              <div class="bg-[#101721] border-b border-[#243347] px-3 py-1.5 flex items-center justify-between text-xs select-none">
+                <div class="flex items-center space-x-2">
+                  <button onclick="openBabelInstanceModal()" class="px-2.5 py-1 bg-[#1a2737] hover:bg-teal-600 hover:text-white text-teal-400 border border-[#2d425d] rounded transition flex items-center gap-1 font-medium">
+                    <span>+</span> <span>New</span>
+                  </button>
+                  <button onclick="enableSelectedBabelInstance()" id="btn-babel-inst-enable" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>▶</span> <span>Enable</span>
+                  </button>
+                  <button onclick="disableSelectedBabelInstance()" id="btn-babel-inst-disable" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>⏸</span> <span>Disable</span>
+                  </button>
+                  <button onclick="removeSelectedBabelInstance()" id="btn-babel-inst-remove" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>✕</span> <span>Remove</span>
+                  </button>
+                </div>
+                <div class="flex items-center space-x-2">
+                  <input type="text" id="filter-babel-instances" oninput="renderBabelInstances()" placeholder="Find..." class="bg-[#15202e] border border-[#26374d] rounded px-2 py-0.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-teal-500 w-32">
+                </div>
+              </div>
+              <div class="flex-1 overflow-x-auto">
+                <table class="w-full text-left text-xs font-mono">
+                  <thead class="text-slate-400 bg-[#0e1622] border-b border-[#243347] text-[11px] font-sans select-none">
+                    <tr>
+                      <th class="py-2 px-3 w-8 text-center">#</th>
+                      <th class="py-2 px-3 w-12 text-center">Flags</th>
+                      <th class="py-2 px-3">Comment</th>
+                      <th class="py-2 px-3">Name</th>
+                      <th class="py-2 px-3">Router ID</th>
+                      <th class="py-2 px-3">Dual-Stack</th>
+                      <th class="py-2 px-3">Redistribute</th>
+                      <th class="py-2 px-3">Metric</th>
+                    </tr>
+                  </thead>
+                  <tbody id="babel-instances-table-body" class="divide-y divide-[#1e2c3d]"></tbody>
+                </table>
+              </div>
+              <div class="bg-[#101721] border-t border-[#243347] px-3 py-1.5 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none">
+                <span id="babel-instances-footer-count">0</span>
+                <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> ▶ Live</span>
+              </div>
+            </div>
+
+            <!-- TAB 2: BABEL INTERFACES -->
+            <div id="babel-pane-interfaces" class="hidden flex-1 flex flex-col">
+              <div class="bg-[#101721] border-b border-[#243347] px-3 py-1.5 flex items-center justify-between text-xs select-none">
+                <div class="flex items-center space-x-2">
+                  <button onclick="openBabelInterfaceModal()" class="px-2.5 py-1 bg-[#1a2737] hover:bg-teal-600 hover:text-white text-teal-400 border border-[#2d425d] rounded transition flex items-center gap-1 font-medium">
+                    <span>+</span> <span>New</span>
+                  </button>
+                  <button onclick="enableSelectedBabelInterface()" id="btn-babel-iface-enable" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>▶</span> <span>Enable</span>
+                  </button>
+                  <button onclick="disableSelectedBabelInterface()" id="btn-babel-iface-disable" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>⏸</span> <span>Disable</span>
+                  </button>
+                  <button onclick="removeSelectedBabelInterface()" id="btn-babel-iface-remove" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>✕</span> <span>Remove</span>
+                  </button>
+                </div>
+                <div class="flex items-center space-x-2">
+                  <input type="text" id="filter-babel-interfaces" oninput="renderBabelInterfaces()" placeholder="Find..." class="bg-[#15202e] border border-[#26374d] rounded px-2 py-0.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-teal-500 w-32">
+                </div>
+              </div>
+              <div class="flex-1 overflow-x-auto">
+                <table class="w-full text-left text-xs font-mono">
+                  <thead class="text-slate-400 bg-[#0e1622] border-b border-[#243347] text-[11px] font-sans select-none">
+                    <tr>
+                      <th class="py-2 px-3 w-8 text-center">#</th>
+                      <th class="py-2 px-3 w-12 text-center">Flags</th>
+                      <th class="py-2 px-3">Comment</th>
+                      <th class="py-2 px-3">Interface</th>
+                      <th class="py-2 px-3">Type</th>
+                      <th class="py-2 px-3">RX Cost</th>
+                      <th class="py-2 px-3">Hello Interval</th>
+                      <th class="py-2 px-3">Update Interval</th>
+                    </tr>
+                  </thead>
+                  <tbody id="babel-interfaces-table-body" class="divide-y divide-[#1e2c3d]"></tbody>
+                </table>
+              </div>
+              <div class="bg-[#101721] border-t border-[#243347] px-3 py-1.5 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none">
+                <span id="babel-interfaces-footer-count">0</span>
+                <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> ▶ Live</span>
+              </div>
+            </div>
+
+            <!-- TAB 3: BABEL NEIGHBORS (LIVE) -->
+            <div id="babel-pane-neighbors" class="hidden flex-1 flex flex-col">
+              <div class="bg-[#101721] border-b border-[#243347] px-3 py-1.5 flex items-center justify-between text-xs select-none">
+                <span class="text-slate-400 font-sans">Live Babel Mesh Neighbors</span>
+                <button onclick="loadDynamicRouting(true)" class="px-2 py-1 bg-[#1a2737] hover:bg-slate-700 text-slate-300 rounded text-xs">🔄 Refresh</button>
+              </div>
+              <div class="flex-1 overflow-x-auto">
+                <table class="w-full text-left text-xs font-mono">
+                  <thead class="text-slate-400 bg-[#0e1622] border-b border-[#243347] text-[11px] font-sans select-none">
+                    <tr>
+                      <th class="py-2 px-3 w-8 text-center">#</th>
+                      <th class="py-2 px-3">Neighbor IP</th>
+                      <th class="py-2 px-3">Interface</th>
+                      <th class="py-2 px-3">Metric</th>
+                      <th class="py-2 px-3">Cost</th>
+                      <th class="py-2 px-3">Uptime</th>
+                    </tr>
+                  </thead>
+                  <tbody id="babel-neighbors-table-body" class="divide-y divide-[#1e2c3d]"></tbody>
+                </table>
+              </div>
+              <div class="bg-[#101721] border-t border-[#243347] px-3 py-1.5 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none">
+                <span id="babel-neighbors-footer-count">0</span>
+                <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> ▶ Live</span>
+              </div>
+            </div>
+
+            <!-- TAB 4: BABEL ROUTES (LIVE) -->
+            <div id="babel-pane-routes" class="hidden flex-1 flex flex-col">
+              <div class="bg-[#101721] border-b border-[#243347] px-3 py-1.5 flex items-center justify-between text-xs select-none">
+                <span class="text-slate-400 font-sans">Active Babel Mesh Routes</span>
+                <button onclick="loadDynamicRouting(true)" class="px-2 py-1 bg-[#1a2737] hover:bg-slate-700 text-slate-300 rounded text-xs">🔄 Refresh</button>
+              </div>
+              <div class="flex-1 overflow-x-auto">
+                <table class="w-full text-left text-xs font-mono">
+                  <thead class="text-slate-400 bg-[#0e1622] border-b border-[#243347] text-[11px] font-sans select-none">
+                    <tr>
+                      <th class="py-2 px-3 w-8 text-center">#</th>
+                      <th class="py-2 px-3">Prefix</th>
+                      <th class="py-2 px-3">Next-Hop</th>
+                      <th class="py-2 px-3">Metric</th>
+                      <th class="py-2 px-3">Interface</th>
+                    </tr>
+                  </thead>
+                  <tbody id="babel-routes-table-body" class="divide-y divide-[#1e2c3d]"></tbody>
+                </table>
+              </div>
+              <div class="bg-[#101721] border-t border-[#243347] px-3 py-1.5 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none">
+                <span id="babel-routes-footer-count">0</span>
+                <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> ▶ Live</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= SECTION: RADV (ROUTER ADVERTISEMENTS) ================= -->
+        <section id="section-radv" class="hidden space-y-6">
+          <!-- Top Routing Switcher Bar -->
+          <div class="flex items-center gap-1.5 p-1 bg-slate-900/90 border border-slate-800 rounded-xl w-fit flex-wrap">
+            <button onclick="navigate('routes')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" /></svg>
+              <span>Routes & Policy</span>
+            </button>
+            <button onclick="navigate('bgp')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>
+              <span>BGP Routing</span>
+            </button>
+            <button onclick="navigate('ospf')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>
+              <span>OSPF Routing</span>
+            </button>
+            <button onclick="navigate('rip')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-rose-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+              <span>RIP Routing</span>
+            </button>
+            <button onclick="navigate('bfd')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+              <span>BFD Sessions</span>
+            </button>
+            <button onclick="navigate('babel')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-teal-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0" /></svg>
+              <span>Babel Mesh</span>
+            </button>
+            <button onclick="navigate('radv')" class="px-3.5 py-1.5 text-xs font-bold rounded-lg transition bg-blue-600/20 text-blue-300 border border-blue-500/40 shadow-sm flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" /></svg>
+              <span>IPv6 RAdv</span>
+            </button>
+            <button onclick="navigate('routing-filters')" class="px-3.5 py-1.5 text-xs font-medium rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" /></svg>
+              <span>Policy Filters</span>
+            </button>
+          </div>
+
+          <!-- RAdv Window Container -->
+          <div class="bg-[#131b26] border border-[#243347] rounded-md shadow-2xl overflow-hidden text-xs flex flex-col min-h-[560px]">
+            <div class="flex items-center justify-between border-b border-[#243347] bg-[#101721] px-2 pt-1 text-xs select-none">
+              <div class="flex items-center space-x-1 overflow-x-auto">
+                <div class="flex items-center gap-1.5 px-3 py-2 text-blue-400 font-bold border-r border-[#243347] mr-1">
+                  <span>📢</span>
+                  <span>RAdv</span>
+                  <span class="text-[10px]">▼</span>
+                </div>
+                <button id="radv-tab-btn-instances" onclick="switchRadvTab('instances')" class="px-3 py-2 text-xs font-semibold border-b-2 border-blue-500 text-white transition flex items-center gap-1.5 whitespace-nowrap">
+                  <span>Instances</span>
+                </button>
+                <button id="radv-tab-btn-interfaces" onclick="switchRadvTab('interfaces')" class="px-3 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap">
+                  <span>Interfaces</span>
+                </button>
+              </div>
+              <div class="flex items-center gap-1 text-slate-400 pr-2">
+                <button onclick="loadDynamicRouting(true)" title="Refresh" class="hover:text-white p-1">🔄</button>
+              </div>
+            </div>
+
+            <!-- TAB 1: RADV INSTANCES -->
+            <div id="radv-pane-instances" class="flex-1 flex flex-col">
+              <div class="bg-[#101721] border-b border-[#243347] px-3 py-1.5 flex items-center justify-between text-xs select-none">
+                <div class="flex items-center space-x-2">
+                  <button onclick="openRAdvInstanceModal()" class="px-2.5 py-1 bg-[#1a2737] hover:bg-blue-600 hover:text-white text-blue-400 border border-[#2d425d] rounded transition flex items-center gap-1 font-medium">
+                    <span>+</span> <span>New</span>
+                  </button>
+                  <button onclick="enableSelectedRadvInstance()" id="btn-radv-inst-enable" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>▶</span> <span>Enable</span>
+                  </button>
+                  <button onclick="disableSelectedRadvInstance()" id="btn-radv-inst-disable" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>⏸</span> <span>Disable</span>
+                  </button>
+                  <button onclick="removeSelectedRadvInstance()" id="btn-radv-inst-remove" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>✕</span> <span>Remove</span>
+                  </button>
+                </div>
+                <div class="flex items-center space-x-2">
+                  <input type="text" id="filter-radv-instances" oninput="renderRAdvInstances()" placeholder="Find..." class="bg-[#15202e] border border-[#26374d] rounded px-2 py-0.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 w-32">
+                </div>
+              </div>
+              <div class="flex-1 overflow-x-auto">
+                <table class="w-full text-left text-xs font-mono">
+                  <thead class="text-slate-400 bg-[#0e1622] border-b border-[#243347] text-[11px] font-sans select-none">
+                    <tr>
+                      <th class="py-2 px-3 w-8 text-center">#</th>
+                      <th class="py-2 px-3 w-12 text-center">Flags</th>
+                      <th class="py-2 px-3">Comment</th>
+                      <th class="py-2 px-3">Name</th>
+                      <th class="py-2 px-3">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="radv-instances-table-body" class="divide-y divide-[#1e2c3d]"></tbody>
+                </table>
+              </div>
+              <div class="bg-[#101721] border-t border-[#243347] px-3 py-1.5 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none">
+                <span id="radv-instances-footer-count">0</span>
+                <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> ▶ Live</span>
+              </div>
+            </div>
+
+            <!-- TAB 2: RADV INTERFACES -->
+            <div id="radv-pane-interfaces" class="hidden flex-1 flex flex-col">
+              <div class="bg-[#101721] border-b border-[#243347] px-3 py-1.5 flex items-center justify-between text-xs select-none">
+                <div class="flex items-center space-x-2">
+                  <button onclick="openRAdvInterfaceModal()" class="px-2.5 py-1 bg-[#1a2737] hover:bg-blue-600 hover:text-white text-blue-400 border border-[#2d425d] rounded transition flex items-center gap-1 font-medium">
+                    <span>+</span> <span>New</span>
+                  </button>
+                  <button onclick="enableSelectedRadvInterface()" id="btn-radv-iface-enable" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>▶</span> <span>Enable</span>
+                  </button>
+                  <button onclick="disableSelectedRadvInterface()" id="btn-radv-iface-disable" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>⏸</span> <span>Disable</span>
+                  </button>
+                  <button onclick="removeSelectedRadvInterface()" id="btn-radv-iface-remove" disabled class="px-2.5 py-1 bg-[#15202e] text-slate-500 border border-[#233346] rounded flex items-center gap-1 font-medium disabled:opacity-50">
+                    <span>✕</span> <span>Remove</span>
+                  </button>
+                </div>
+                <div class="flex items-center space-x-2">
+                  <input type="text" id="filter-radv-interfaces" oninput="renderRAdvInterfaces()" placeholder="Find..." class="bg-[#15202e] border border-[#26374d] rounded px-2 py-0.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 w-32">
+                </div>
+              </div>
+              <div class="flex-1 overflow-x-auto">
+                <table class="w-full text-left text-xs font-mono">
+                  <thead class="text-slate-400 bg-[#0e1622] border-b border-[#243347] text-[11px] font-sans select-none">
+                    <tr>
+                      <th class="py-2 px-3 w-8 text-center">#</th>
+                      <th class="py-2 px-3 w-12 text-center">Flags</th>
+                      <th class="py-2 px-3">Comment</th>
+                      <th class="py-2 px-3">Interface</th>
+                      <th class="py-2 px-3">Min/Max RA (s)</th>
+                      <th class="py-2 px-3">Lifetime</th>
+                      <th class="py-2 px-3">Prefixes</th>
+                      <th class="py-2 px-3">RDNSS (DNS)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="radv-interfaces-table-body" class="divide-y divide-[#1e2c3d]"></tbody>
+                </table>
+              </div>
+              <div class="bg-[#101721] border-t border-[#243347] px-3 py-1.5 flex items-center justify-between text-[11px] font-mono text-slate-400 select-none">
+                <span id="radv-interfaces-footer-count">0</span>
+                <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> ▶ Live</span>
+              </div>
             </div>
           </div>
         </section>
@@ -10920,6 +11817,445 @@
       </form>
     </div>
   </div>
+
+  <!-- ================= MODAL: RIP INSTANCE ================= -->
+  <div id="rip-instance-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden animate-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
+        <h3 id="rip-instance-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <span class="text-rose-400">⚡</span> <span>RIP Instance</span>
+        </h3>
+        <button onclick="closeRipInstanceModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form onsubmit="submitRipInstance(event)" class="p-6 space-y-4 text-xs max-h-[85vh] overflow-y-auto">
+        <input type="hidden" id="modal-rip-instance-id">
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Instance Name *</label>
+            <input type="text" id="modal-rip-instance-name" required placeholder="rip1" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Protocol Version</label>
+            <select id="modal-rip-instance-version" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+              <option value="rip2">RIPv2 (IPv4)</option>
+              <option value="ripng">RIPng (IPv6)</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Update Time (s)</label>
+            <input type="number" id="modal-rip-instance-update" value="30" min="1" max="3600" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Timeout (s)</label>
+            <input type="number" id="modal-rip-instance-timeout" value="180" min="1" max="3600" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Garbage (s)</label>
+            <input type="number" id="modal-rip-instance-garbage" value="120" min="1" max="3600" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Default Metric</label>
+            <input type="number" id="modal-rip-instance-metric" value="1" min="1" max="16" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Comment</label>
+            <input type="text" id="modal-rip-instance-comment" placeholder="Optional notes" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
+          </div>
+        </div>
+        <div class="border-t border-slate-800 pt-3">
+          <label class="block font-semibold text-slate-300 mb-2">Route Redistribution</label>
+          <div class="grid grid-cols-3 gap-2 text-slate-300">
+            <label class="flex items-center gap-1.5"><input type="checkbox" id="modal-rip-instance-redist-conn" class="rounded text-rose-500 bg-slate-800 border-slate-700"> Connected</label>
+            <label class="flex items-center gap-1.5"><input type="checkbox" id="modal-rip-instance-redist-static" class="rounded text-rose-500 bg-slate-800 border-slate-700"> Static</label>
+            <label class="flex items-center gap-1.5"><input type="checkbox" id="modal-rip-instance-redist-bgp" class="rounded text-rose-500 bg-slate-800 border-slate-700"> BGP</label>
+            <label class="flex items-center gap-1.5"><input type="checkbox" id="modal-rip-instance-redist-ospf" class="rounded text-rose-500 bg-slate-800 border-slate-700"> OSPF</label>
+            <label class="flex items-center gap-1.5"><input type="checkbox" id="modal-rip-instance-redist-default" class="rounded text-rose-500 bg-slate-800 border-slate-700"> Default Route</label>
+          </div>
+        </div>
+        <div class="pt-2 flex items-center gap-2">
+          <label class="flex items-center gap-2 text-slate-300">
+            <input type="checkbox" id="modal-rip-instance-enabled" checked class="rounded text-rose-500 bg-slate-800 border-slate-700">
+            <span class="font-semibold">Enabled</span>
+          </label>
+        </div>
+        <div class="pt-4 border-t border-slate-800 flex justify-end space-x-2">
+          <button type="button" onclick="closeRipInstanceModal()" class="px-4 py-1.5 rounded-lg text-slate-400 hover:bg-slate-800">Cancel</button>
+          <button type="submit" class="px-5 py-1.5 rounded-lg font-bold bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-500/20">OK</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: RIP INTERFACE ================= -->
+  <div id="rip-interface-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
+        <h3 id="rip-interface-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <span class="text-rose-400">⚡</span> <span>RIP Interface Template</span>
+        </h3>
+        <button onclick="closeRipInterfaceModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form onsubmit="submitRipInterface(event)" class="p-6 space-y-4 text-xs">
+        <input type="hidden" id="modal-rip-iface-id">
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Interface Pattern *</label>
+            <input type="text" id="modal-rip-iface-pattern" required placeholder="e.g. eth0, lan*, or *" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">RIP Instance</label>
+            <input type="text" id="modal-rip-iface-instance" placeholder="rip1" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Mode</label>
+            <select id="modal-rip-iface-mode" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+              <option value="multicast">Multicast (224.0.0.9)</option>
+              <option value="broadcast">Broadcast</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Metric Cost</label>
+            <input type="number" id="modal-rip-iface-metric" value="1" min="1" max="16" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">Comment</label>
+          <input type="text" id="modal-rip-iface-comment" placeholder="Optional notes" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
+        </div>
+        <div class="flex items-center gap-6 pt-2">
+          <label class="flex items-center gap-2 text-slate-300">
+            <input type="checkbox" id="modal-rip-iface-enabled" checked class="rounded text-rose-500 bg-slate-800 border-slate-700">
+            <span class="font-semibold">Enabled</span>
+          </label>
+          <label class="flex items-center gap-2 text-slate-300">
+            <input type="checkbox" id="modal-rip-iface-passive" class="rounded text-rose-500 bg-slate-800 border-slate-700">
+            <span>Passive Interface</span>
+          </label>
+          <label class="flex items-center gap-2 text-slate-300">
+            <input type="checkbox" id="modal-rip-iface-bfd" class="rounded text-rose-500 bg-slate-800 border-slate-700">
+            <span>Use BFD</span>
+          </label>
+        </div>
+        <div class="pt-4 border-t border-slate-800 flex justify-end space-x-2">
+          <button type="button" onclick="closeRipInterfaceModal()" class="px-4 py-1.5 rounded-lg text-slate-400 hover:bg-slate-800">Cancel</button>
+          <button type="submit" class="px-5 py-1.5 rounded-lg font-bold bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-500/20">OK</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: BFD INTERFACE ================= -->
+  <div id="bfd-interface-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
+        <h3 id="bfd-interface-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <span class="text-amber-400">⏱</span> <span>BFD Interface Profile</span>
+        </h3>
+        <button onclick="closeBfdInterfaceModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form onsubmit="submitBfdInterface(event)" class="p-6 space-y-4 text-xs">
+        <input type="hidden" id="modal-bfd-iface-id">
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">Interface Pattern *</label>
+          <input type="text" id="modal-bfd-iface-pattern" required placeholder="e.g. eth*, wg*, or *" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Min RX Interval (ms)</label>
+            <input type="number" id="modal-bfd-iface-min-rx" value="100" min="10" max="60000" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Min TX Interval (ms)</label>
+            <input type="number" id="modal-bfd-iface-min-tx" value="100" min="10" max="60000" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Idle TX Interval (ms)</label>
+            <input type="number" id="modal-bfd-iface-idle-tx" value="1000" min="100" max="60000" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Multiplier</label>
+            <input type="number" id="modal-bfd-iface-multiplier" value="3" min="2" max="255" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">Comment</label>
+          <input type="text" id="modal-bfd-iface-comment" placeholder="Optional notes" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
+        </div>
+        <div class="flex items-center gap-6 pt-2">
+          <label class="flex items-center gap-2 text-slate-300">
+            <input type="checkbox" id="modal-bfd-iface-enabled" checked class="rounded text-amber-500 bg-slate-800 border-slate-700">
+            <span class="font-semibold">Enabled</span>
+          </label>
+          <label class="flex items-center gap-2 text-slate-300">
+            <input type="checkbox" id="modal-bfd-iface-passive" class="rounded text-amber-500 bg-slate-800 border-slate-700">
+            <span>Passive</span>
+          </label>
+        </div>
+        <div class="pt-4 border-t border-slate-800 flex justify-end space-x-2">
+          <button type="button" onclick="closeBfdInterfaceModal()" class="px-4 py-1.5 rounded-lg text-slate-400 hover:bg-slate-800">Cancel</button>
+          <button type="submit" class="px-5 py-1.5 rounded-lg font-bold bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-500/20">OK</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: BFD PEER ================= -->
+  <div id="bfd-peer-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
+        <h3 id="bfd-peer-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <span class="text-amber-400">⏱</span> <span>Static BFD Peer</span>
+        </h3>
+        <button onclick="closeBfdPeerModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form onsubmit="submitBfdPeer(event)" class="p-6 space-y-4 text-xs">
+        <input type="hidden" id="modal-bfd-peer-id">
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">Neighbor IP Address *</label>
+          <input type="text" id="modal-bfd-peer-address" required placeholder="e.g. 192.168.1.1 or 2001:db8::1" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">Interface (Device)</label>
+          <input type="text" id="modal-bfd-peer-interface" placeholder="Optional e.g. eth0" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">Comment</label>
+          <input type="text" id="modal-bfd-peer-comment" placeholder="Optional notes" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
+        </div>
+        <div class="flex items-center gap-6 pt-2">
+          <label class="flex items-center gap-2 text-slate-300">
+            <input type="checkbox" id="modal-bfd-peer-enabled" checked class="rounded text-amber-500 bg-slate-800 border-slate-700">
+            <span class="font-semibold">Enabled</span>
+          </label>
+          <label class="flex items-center gap-2 text-slate-300">
+            <input type="checkbox" id="modal-bfd-peer-multihop" class="rounded text-amber-500 bg-slate-800 border-slate-700">
+            <span>Multihop</span>
+          </label>
+        </div>
+        <div class="pt-4 border-t border-slate-800 flex justify-end space-x-2">
+          <button type="button" onclick="closeBfdPeerModal()" class="px-4 py-1.5 rounded-lg text-slate-400 hover:bg-slate-800">Cancel</button>
+          <button type="submit" class="px-5 py-1.5 rounded-lg font-bold bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-500/20">OK</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: BABEL INSTANCE ================= -->
+  <div id="babel-instance-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden animate-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
+        <h3 id="babel-instance-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <span class="text-teal-400">🌐</span> <span>Babel Instance</span>
+        </h3>
+        <button onclick="closeBabelInstanceModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form onsubmit="submitBabelInstance(event)" class="p-6 space-y-4 text-xs max-h-[85vh] overflow-y-auto">
+        <input type="hidden" id="modal-babel-instance-id">
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Instance Name *</label>
+            <input type="text" id="modal-babel-instance-name" required placeholder="babel1" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Router ID</label>
+            <input type="text" id="modal-babel-instance-routerid" placeholder="Auto or e.g. 10.42.0.1" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Default Metric</label>
+            <input type="number" id="modal-babel-instance-metric" value="10" min="1" max="65535" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Comment</label>
+            <input type="text" id="modal-babel-instance-comment" placeholder="Optional notes" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
+          </div>
+        </div>
+        <div class="border-t border-slate-800 pt-3">
+          <label class="block font-semibold text-slate-300 mb-2">Route Redistribution</label>
+          <div class="grid grid-cols-3 gap-2 text-slate-300">
+            <label class="flex items-center gap-1.5"><input type="checkbox" id="modal-babel-instance-redist-conn" class="rounded text-teal-500 bg-slate-800 border-slate-700"> Connected</label>
+            <label class="flex items-center gap-1.5"><input type="checkbox" id="modal-babel-instance-redist-static" class="rounded text-teal-500 bg-slate-800 border-slate-700"> Static</label>
+            <label class="flex items-center gap-1.5"><input type="checkbox" id="modal-babel-instance-redist-bgp" class="rounded text-teal-500 bg-slate-800 border-slate-700"> BGP</label>
+            <label class="flex items-center gap-1.5"><input type="checkbox" id="modal-babel-instance-redist-ospf" class="rounded text-teal-500 bg-slate-800 border-slate-700"> OSPF</label>
+            <label class="flex items-center gap-1.5"><input type="checkbox" id="modal-babel-instance-redist-default" class="rounded text-teal-500 bg-slate-800 border-slate-700"> Default Route</label>
+          </div>
+        </div>
+        <div class="pt-2 flex items-center gap-2">
+          <label class="flex items-center gap-2 text-slate-300">
+            <input type="checkbox" id="modal-babel-instance-enabled" checked class="rounded text-teal-500 bg-slate-800 border-slate-700">
+            <span class="font-semibold">Enabled</span>
+          </label>
+        </div>
+        <div class="pt-4 border-t border-slate-800 flex justify-end space-x-2">
+          <button type="button" onclick="closeBabelInstanceModal()" class="px-4 py-1.5 rounded-lg text-slate-400 hover:bg-slate-800">Cancel</button>
+          <button type="submit" class="px-5 py-1.5 rounded-lg font-bold bg-teal-600 hover:bg-teal-500 text-white shadow-lg shadow-teal-500/20">OK</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: BABEL INTERFACE ================= -->
+  <div id="babel-interface-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
+        <h3 id="babel-interface-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <span class="text-teal-400">🌐</span> <span>Babel Interface Template</span>
+        </h3>
+        <button onclick="closeBabelInterfaceModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form onsubmit="submitBabelInterface(event)" class="p-6 space-y-4 text-xs">
+        <input type="hidden" id="modal-babel-iface-id">
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Interface Pattern *</label>
+            <input type="text" id="modal-babel-iface-pattern" required placeholder="e.g. eth0, wlan*, or *" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Link Type</label>
+            <select id="modal-babel-iface-type" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+              <option value="wired">Wired (Ethernet / Tunnel)</option>
+              <option value="wireless">Wireless (Mesh)</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">RX Cost</label>
+            <input type="number" id="modal-babel-iface-rxcost" value="10" min="1" max="65535" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Hello Interval (s)</label>
+            <input type="number" id="modal-babel-iface-hello" value="4" min="1" max="3600" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Update Interval (s)</label>
+            <input type="number" id="modal-babel-iface-update" value="16" min="1" max="3600" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">Comment</label>
+          <input type="text" id="modal-babel-iface-comment" placeholder="Optional notes" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
+        </div>
+        <div class="pt-2">
+          <label class="flex items-center gap-2 text-slate-300">
+            <input type="checkbox" id="modal-babel-iface-enabled" checked class="rounded text-teal-500 bg-slate-800 border-slate-700">
+            <span class="font-semibold">Enabled</span>
+          </label>
+        </div>
+        <div class="pt-4 border-t border-slate-800 flex justify-end space-x-2">
+          <button type="button" onclick="closeBabelInterfaceModal()" class="px-4 py-1.5 rounded-lg text-slate-400 hover:bg-slate-800">Cancel</button>
+          <button type="submit" class="px-5 py-1.5 rounded-lg font-bold bg-teal-600 hover:bg-teal-500 text-white shadow-lg shadow-teal-500/20">OK</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: RADV INSTANCE ================= -->
+  <div id="radv-instance-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
+        <h3 id="radv-instance-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <span class="text-blue-400">📢</span> <span>RAdv Instance</span>
+        </h3>
+        <button onclick="closeRAdvInstanceModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form onsubmit="submitRAdvInstance(event)" class="p-6 space-y-4 text-xs">
+        <input type="hidden" id="modal-radv-instance-id">
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">Instance Name *</label>
+          <input type="text" id="modal-radv-instance-name" required placeholder="radv1" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">Comment</label>
+          <input type="text" id="modal-radv-instance-comment" placeholder="Optional notes" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
+        </div>
+        <div class="pt-2">
+          <label class="flex items-center gap-2 text-slate-300">
+            <input type="checkbox" id="modal-radv-instance-enabled" checked class="rounded text-blue-500 bg-slate-800 border-slate-700">
+            <span class="font-semibold">Enabled</span>
+          </label>
+        </div>
+        <div class="pt-4 border-t border-slate-800 flex justify-end space-x-2">
+          <button type="button" onclick="closeRAdvInstanceModal()" class="px-4 py-1.5 rounded-lg text-slate-400 hover:bg-slate-800">Cancel</button>
+          <button type="submit" class="px-5 py-1.5 rounded-lg font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-500/20">OK</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: RADV INTERFACE ================= -->
+  <div id="radv-interface-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
+        <h3 id="radv-interface-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <span class="text-blue-400">📢</span> <span>RAdv Interface Profile</span>
+        </h3>
+        <button onclick="closeRAdvInterfaceModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form onsubmit="submitRAdvInterface(event)" class="p-6 space-y-4 text-xs max-h-[85vh] overflow-y-auto">
+        <input type="hidden" id="modal-radv-iface-id">
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Interface *</label>
+            <input type="text" id="modal-radv-iface-interface" required placeholder="e.g. eth0 or lan0" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Instance</label>
+            <input type="text" id="modal-radv-iface-instance" placeholder="radv1" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Min RA Interval (s)</label>
+            <input type="number" id="modal-radv-iface-min-ra" value="200" min="3" max="1800" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Max RA Interval (s)</label>
+            <input type="number" id="modal-radv-iface-max-ra" value="600" min="4" max="1800" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Default Lifetime (s)</label>
+            <input type="number" id="modal-radv-iface-lifetime" value="1800" min="0" max="9000" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Hop Limit</label>
+            <input type="number" id="modal-radv-iface-hoplimit" value="64" min="0" max="255" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">Advertised IPv6 Prefixes (comma-separated)</label>
+          <input type="text" id="modal-radv-iface-prefixes" placeholder="e.g. 2001:db8:1::/64, fd00::/64" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">RDNSS IPv6 DNS Servers (comma-separated)</label>
+          <input type="text" id="modal-radv-iface-rdnss" placeholder="e.g. 2001:4860:4860::8888, 2606:4700:4700::1111" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">Comment</label>
+          <input type="text" id="modal-radv-iface-comment" placeholder="Optional notes" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
+        </div>
+        <div class="pt-2">
+          <label class="flex items-center gap-2 text-slate-300">
+            <input type="checkbox" id="modal-radv-iface-enabled" checked class="rounded text-blue-500 bg-slate-800 border-slate-700">
+            <span class="font-semibold">Enabled</span>
+          </label>
+        </div>
+        <div class="pt-4 border-t border-slate-800 flex justify-end space-x-2">
+          <button type="button" onclick="closeRAdvInterfaceModal()" class="px-4 py-1.5 rounded-lg text-slate-400 hover:bg-slate-800">Cancel</button>
+          <button type="submit" class="px-5 py-1.5 rounded-lg font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-500/20">OK</button>
+        </div>
+      </form>
     </div>
   </div>
 
