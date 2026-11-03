@@ -455,6 +455,24 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /api/routing/radv/interfaces/{id}", s.handleDeleteRAdvInterface)
 	s.mux.HandleFunc("POST /api/routing/radv/interfaces/{id}/state", s.handleSetRAdvInterfaceState)
 
+	// EIGRP (/routing eigrp)
+	s.mux.HandleFunc("GET /api/routing/eigrp/instances", s.handleListEIGRPInstances)
+	s.mux.HandleFunc("POST /api/routing/eigrp/instances", s.handleSaveEIGRPInstance)
+	s.mux.HandleFunc("DELETE /api/routing/eigrp/instances/{id}", s.handleDeleteEIGRPInstance)
+	s.mux.HandleFunc("POST /api/routing/eigrp/instances/{id}/state", s.handleSetEIGRPInstanceState)
+
+	s.mux.HandleFunc("GET /api/routing/eigrp/interfaces", s.handleListEIGRPInterfaces)
+	s.mux.HandleFunc("POST /api/routing/eigrp/interfaces", s.handleSaveEIGRPInterface)
+	s.mux.HandleFunc("DELETE /api/routing/eigrp/interfaces/{id}", s.handleDeleteEIGRPInterface)
+	s.mux.HandleFunc("POST /api/routing/eigrp/interfaces/{id}/state", s.handleSetEIGRPInterfaceState)
+
+	s.mux.HandleFunc("GET /api/routing/eigrp/networks", s.handleListEIGRPNetworks)
+	s.mux.HandleFunc("POST /api/routing/eigrp/networks", s.handleSaveEIGRPNetwork)
+	s.mux.HandleFunc("DELETE /api/routing/eigrp/networks/{id}", s.handleDeleteEIGRPNetwork)
+
+	s.mux.HandleFunc("GET /api/routing/eigrp/neighbors", s.handleListEIGRPNeighbors)
+	s.mux.HandleFunc("GET /api/routing/eigrp/topology", s.handleListEIGRPTopology)
+
 	// Routing Filters (/routing filter)
 	s.mux.HandleFunc("GET /api/routing/filters", s.handleListRoutingFilters)
 	s.mux.HandleFunc("POST /api/routing/filters", s.handleSaveRoutingFilter)

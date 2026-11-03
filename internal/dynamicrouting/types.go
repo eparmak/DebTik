@@ -566,6 +566,113 @@ type RAdvInterface struct {
 	Comment         string   `json:"comment,omitempty"`
 }
 
+// EIGRPInstance represents an EIGRP routing instance (/routing eigrp instance)
+type EIGRPInstance struct {
+	ID                    string `json:"id"`
+	Name                  string `json:"name"`                   // e.g. "default", "eigrp100"
+	AS                    int    `json:"as"`                     // Autonomous System number, default 100
+	RouterID              string `json:"router_id,omitempty"`    // e.g. "192.168.131.56"
+	VRF                   string `json:"vrf,omitempty"`          // default "main"
+	Enabled               bool   `json:"enabled"`
+	Disabled              bool   `json:"disabled"`
+	Running               bool   `json:"running"`
+	Comment               string `json:"comment,omitempty"`
+	RedistributeConnected bool   `json:"redistribute_connected"`
+	RedistributeStatic    bool   `json:"redistribute_static"`
+	RedistributeOSPF      bool   `json:"redistribute_ospf"`
+	RedistributeBGP       bool   `json:"redistribute_bgp"`
+	RedistributeDefault   bool   `json:"redistribute_default"`
+	Variance              int    `json:"variance,omitempty"`      // default 1
+	MaximumPaths          int    `json:"maximum_paths,omitempty"`  // default 4
+	DefaultMetric         int    `json:"default_metric,omitempty"`
+	K1                    int    `json:"k1"`                      // default 1
+	K2                    int    `json:"k2"`                      // default 0
+	K3                    int    `json:"k3"`                      // default 1
+	K4                    int    `json:"k4"`                      // default 0
+	K5                    int    `json:"k5"`                      // default 0
+}
+
+// UnmarshalJSON supports both int and string for AS and numeric fields.
+func (e *EIGRPInstance) UnmarshalJSON(data []byte) error {
+	type Alias EIGRPInstance
+	aux := struct {
+		RawAS interface{} `json:"as"`
+		*Alias
+	}{
+		Alias: (*Alias)(e),
+	}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	switch v := aux.RawAS.(type) {
+	case float64:
+		e.AS = int(v)
+	case int:
+		e.AS = v
+	case string:
+		if parsed, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+			e.AS = parsed
+		}
+	}
+	if e.AS == 0 {
+		e.AS = 100
+	}
+	if e.Variance == 0 {
+		e.Variance = 1
+	}
+	if e.MaximumPaths == 0 {
+		e.MaximumPaths = 4
+	}
+	return nil
+}
+
+// EIGRPInterface represents an EIGRP interface template (/routing eigrp interface)
+type EIGRPInterface struct {
+	ID            string `json:"id"`
+	Instance      string `json:"instance,omitempty"`      // Instance Name or AS
+	Interface     string `json:"interface"`             // e.g. "eth0" or "*"
+	HelloInterval int    `json:"hello_interval,omitempty"`// Default 5s
+	HoldTime      int    `json:"hold_time,omitempty"`     // Default 15s
+	Passive       bool   `json:"passive"`
+	SplitHorizon  bool   `json:"split_horizon"`           // Default true
+	AuthMode      string `json:"auth_mode,omitempty"`     // "none", "md5"
+	AuthKey       string `json:"auth_key,omitempty"`
+	Disabled      bool   `json:"disabled"`
+	Comment       string `json:"comment,omitempty"`
+}
+
+// EIGRPNetwork represents a network network command under EIGRP (/routing eigrp network)
+type EIGRPNetwork struct {
+	ID       string `json:"id"`
+	Instance string `json:"instance,omitempty"`
+	Network  string `json:"network"` // CIDR, e.g. "192.168.131.0/24"
+	Disabled bool   `json:"disabled"`
+	Comment  string `json:"comment,omitempty"`
+}
+
+// EIGRPNeighborLive represents a live EIGRP neighbor reported by FRR (/routing eigrp neighbor)
+type EIGRPNeighborLive struct {
+	AS        int    `json:"as"`
+	Address   string `json:"address"`
+	Interface string `json:"interface"`
+	HoldTime  int    `json:"hold_time"`
+	Uptime    string `json:"uptime"`
+	SRTT      int    `json:"srtt"`
+	RTO       int    `json:"rto"`
+	SeqNum    int    `json:"seq_num"`
+}
+
+// EIGRPRouteLive represents a route in the EIGRP topology table (/routing eigrp topology)
+type EIGRPRouteLive struct {
+	AS         int    `json:"as"`
+	Prefix     string `json:"prefix"`
+	Successors int    `json:"successors"`
+	Distance   int    `json:"distance"` // Feasible Distance (FD)
+	NextHop    string `json:"next_hop"`
+	Interface  string `json:"interface"`
+	State      string `json:"state"` // "P" (Passive), "A" (Active)
+}
+
 // DynamicRoutingSummary aggregates status for dashboard & badges
 type DynamicRoutingSummary struct {
 	BGPEnabled          bool `json:"bgp_enabled"`
@@ -587,6 +694,9 @@ type DynamicRoutingSummary struct {
 	BabelNeighborCount  int  `json:"babel_neighbor_count"`
 	RAdvEnabled         bool `json:"radv_enabled"`
 	RAdvRunning         bool `json:"radv_running"`
+	EIGRPEnabled        bool `json:"eigrp_enabled"`
+	EIGRPRunning        bool `json:"eigrp_running"`
+	EIGRPNeighborCount  int  `json:"eigrp_neighbor_count"`
 	RoutingFilterCount  int  `json:"routing_filter_count"`
 }
 
@@ -611,6 +721,9 @@ type DynamicConfig struct {
 	BabelInterfaces       []BabelInterface             `json:"babel_interfaces"`
 	RAdvInstances         []RAdvInstance               `json:"radv_instances"`
 	RAdvInterfaces        []RAdvInterface              `json:"radv_interfaces"`
+	EIGRPInstances        []EIGRPInstance              `json:"eigrp_instances"`
+	EIGRPInterfaces       []EIGRPInterface             `json:"eigrp_interfaces"`
+	EIGRPNetworks         []EIGRPNetwork               `json:"eigrp_networks"`
 	RoutingFilters        []RoutingFilterRule          `json:"routing_filters"`
 	RoutingSelectRules    []RoutingFilterSelectRule    `json:"routing_select_rules,omitempty"` // Deprecated: unused in BIRD 2
 	RoutingCommunityLists []RoutingFilterCommunityList `json:"routing_community_lists"`

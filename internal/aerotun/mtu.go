@@ -21,15 +21,20 @@ func underlayMTU(requested int, remote net.IP) (int, error) {
 }
 func underlayMTUForHeader(requested int, remote net.IP, header int) (int, error) {
 	routes, err := netlink.RouteGet(remote)
-	if err != nil {
-		return 0, fmt.Errorf("remote underlay route: %w", err)
-	}
-	if len(routes) == 0 {
-		return 0, fmt.Errorf("no underlay route to %s", remote)
+	if err != nil || len(routes) == 0 {
+		// During system boot or temporary network disconnection, route may not be present yet.
+		// Fallback gracefully to requested MTU if valid, or default 1360.
+		if requested >= 576 {
+			return requested, nil
+		}
+		return 1360, nil
 	}
 	link, err := netlink.LinkByIndex(routes[0].LinkIndex)
 	if err != nil {
-		return 0, err
+		if requested >= 576 {
+			return requested, nil
+		}
+		return 1360, nil
 	}
 	limit := link.Attrs().MTU
 	if routes[0].MTU > 0 && routes[0].MTU < limit {

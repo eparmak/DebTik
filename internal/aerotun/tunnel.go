@@ -123,6 +123,15 @@ func (t *TunnelRunner) Start() error {
 	log.Printf("[AeroTUN] %s started: protocol v%d, UDP %s, MTU %d", t.cfg.Name, t.cfg.Protocol, t.udpConn.LocalAddr(), t.cfg.MTU)
 	return nil
 }
+func (t *TunnelRunner) IsRunning() bool {
+	if t == nil {
+		return false
+	}
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return !t.closed
+}
+
 func (t *TunnelRunner) Stop() {
 	t.mu.Lock()
 	if t.closed {

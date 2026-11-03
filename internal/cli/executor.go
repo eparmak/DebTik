@@ -2402,7 +2402,7 @@ func (e *Executor) handleRouting(parts []string, user *auth.PublicUser) string {
 	}
 
 	if len(parts) == 0 {
-		return ColorYellow + "Routing subsystem. Available: bgp, ospf, rip, bfd, babel, radv, filter\n" + ColorReset
+		return ColorYellow + "Routing subsystem. Available: bgp, ospf, rip, bfd, babel, radv, eigrp, filter\n" + ColorReset
 	}
 
 	sub := strings.ToLower(parts[0])
@@ -2424,6 +2424,9 @@ func (e *Executor) handleRouting(parts []string, user *auth.PublicUser) string {
 
 	case "radv":
 		return e.handleRoutingRAdv(parts[1:], user)
+
+	case "eigrp":
+		return e.handleRoutingEIGRP(parts[1:], user)
 
 	case "filter":
 		return e.handleRoutingFilter(parts[1:], user)
@@ -3984,6 +3987,391 @@ func (e *Executor) handleRAdvInterface(parts []string, user *auth.PublicUser) st
 	default:
 		return ColorRed + "Usage: /routing radv interface [print|add|remove|enable|disable]\n" + ColorReset
 	}
+}
+
+// ==================== EIGRP PROTOCOL ====================
+
+func (e *Executor) handleRoutingEIGRP(parts []string, user *auth.PublicUser) string {
+	if len(parts) == 0 {
+		return e.handleEIGRPInstance([]string{"print"}, user)
+	}
+
+	sub := strings.ToLower(parts[0])
+	switch sub {
+	case "instance", "instances":
+		return e.handleEIGRPInstance(parts[1:], user)
+
+	case "interface", "interfaces":
+		return e.handleEIGRPInterface(parts[1:], user)
+
+	case "network", "networks":
+		return e.handleEIGRPNetwork(parts[1:], user)
+
+	case "neighbor", "neighbors":
+		return e.handleEIGRPNeighbor(parts[1:], user)
+
+	case "topology", "route", "routes":
+		return e.handleEIGRPTopology(parts[1:], user)
+
+	case "print", "pr":
+		return e.handleEIGRPInstance([]string{"print"}, user)
+
+	default:
+		return ColorRed + "Usage: /routing eigrp [instance|interface|network|neighbor|topology]\n" + ColorReset
+	}
+}
+
+func (e *Executor) handleEIGRPInstance(parts []string, user *auth.PublicUser) string {
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
+		instances := e.dynRoutingMgr.ListEIGRPInstances()
+		tbl := NewTable("#", "FLAGS", "NAME", "AS", "ROUTER-ID", "REDISTRIBUTE", "VARIANCE", "STATUS")
+		for idx, inst := range instances {
+			st := "enabled"
+			flags := "I"
+			if inst.Running {
+				flags = "R"
+			}
+			if inst.Disabled {
+				st = "disabled"
+				flags = "X"
+			}
+			var redist []string
+			if inst.RedistributeConnected {
+				redist = append(redist, "connected")
+			}
+			if inst.RedistributeStatic {
+				redist = append(redist, "static")
+			}
+			if inst.RedistributeOSPF {
+				redist = append(redist, "ospf")
+			}
+			if inst.RedistributeBGP {
+				redist = append(redist, "bgp")
+			}
+			redistStr := "-"
+			if len(redist) > 0 {
+				redistStr = strings.Join(redist, ",")
+			}
+			tbl.AddRow(fmt.Sprintf("%d", idx), flags, inst.Name, fmt.Sprintf("%d", inst.AS), inst.RouterID, redistStr, fmt.Sprintf("%d", inst.Variance), st)
+		}
+		return tbl.String()
+	}
+
+	sub := strings.ToLower(parts[0])
+	switch sub {
+	case "add":
+		_, params := parseArgs(parts[1:])
+		name := params["name"]
+		if name == "" {
+			name = "default"
+		}
+		as := 100
+		if v, ok := params["as"]; ok {
+			fmt.Sscanf(v, "%d", &as)
+		}
+		variance := 1
+		if v, ok := params["variance"]; ok {
+			fmt.Sscanf(v, "%d", &variance)
+		}
+		maxPaths := 4
+		if v, ok := params["maximum-paths"]; ok {
+			fmt.Sscanf(v, "%d", &maxPaths)
+		}
+		inst := dynamicrouting.EIGRPInstance{
+			Name:                  name,
+			AS:                    as,
+			RouterID:              params["router-id"],
+			Variance:              variance,
+			MaximumPaths:          maxPaths,
+			Enabled:               true,
+			Disabled:              false,
+			RedistributeConnected: parseCLIEnableDisable(params["redistribute-connected"], false),
+			RedistributeStatic:    parseCLIEnableDisable(params["redistribute-static"], false),
+			RedistributeOSPF:      parseCLIEnableDisable(params["redistribute-ospf"], false),
+			RedistributeBGP:       parseCLIEnableDisable(params["redistribute-bgp"], false),
+			Comment:               params["comment"],
+		}
+		if v, ok := params["default-metric"]; ok {
+			fmt.Sscanf(v, "%d", &inst.DefaultMetric)
+		}
+		if _, err := e.dynRoutingMgr.SaveEIGRPInstance(inst); err != nil {
+			return ColorRed + "Error adding EIGRP instance: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("EIGRP instance %s (AS %d) added.\n", name, as) + ColorReset
+
+	case "remove", "rem", "delete":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /routing eigrp instance remove <#|name|id>\n" + ColorReset
+		}
+		target := pos[0]
+		instances := e.dynRoutingMgr.ListEIGRPInstances()
+		var instID string
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(instances) {
+			instID = instances[idx].ID
+		} else {
+			for _, i := range instances {
+				if i.Name == target || i.ID == target {
+					instID = i.ID
+					break
+				}
+			}
+		}
+		if instID == "" {
+			return ColorRed + fmt.Sprintf("EIGRP instance %s not found\n", target) + ColorReset
+		}
+		if err := e.dynRoutingMgr.DeleteEIGRPInstance(instID); err != nil {
+			return ColorRed + "Error removing EIGRP instance: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("EIGRP instance %s removed.\n", target) + ColorReset
+
+	case "enable":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /routing eigrp instance enable <#|name|id>\n" + ColorReset
+		}
+		target := pos[0]
+		instances := e.dynRoutingMgr.ListEIGRPInstances()
+		var instID string
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(instances) {
+			instID = instances[idx].ID
+		} else {
+			instID = target
+		}
+		if err := e.dynRoutingMgr.SetEIGRPInstanceState(instID, false); err != nil {
+			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("EIGRP instance %s enabled.\n", target) + ColorReset
+
+	case "disable":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /routing eigrp instance disable <#|name|id>\n" + ColorReset
+		}
+		target := pos[0]
+		instances := e.dynRoutingMgr.ListEIGRPInstances()
+		var instID string
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(instances) {
+			instID = instances[idx].ID
+		} else {
+			instID = target
+		}
+		if err := e.dynRoutingMgr.SetEIGRPInstanceState(instID, true); err != nil {
+			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("EIGRP instance %s disabled.\n", target) + ColorReset
+
+	default:
+		return ColorRed + "Usage: /routing eigrp instance [print|add|remove|enable|disable]\n" + ColorReset
+	}
+}
+
+func (e *Executor) handleEIGRPInterface(parts []string, user *auth.PublicUser) string {
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
+		ifaces := e.dynRoutingMgr.ListEIGRPInterfaces()
+		tbl := NewTable("#", "FLAGS", "INTERFACE", "INSTANCE", "HELLO", "HOLD", "PASSIVE", "SPLIT-HORIZON")
+		for idx, iface := range ifaces {
+			flags := "R"
+			if iface.Disabled {
+				flags = "X"
+			}
+			pass := "no"
+			if iface.Passive {
+				pass = "yes"
+			}
+			sh := "yes"
+			if !iface.SplitHorizon {
+				sh = "no"
+			}
+			tbl.AddRow(fmt.Sprintf("%d", idx), flags, iface.Interface, iface.Instance, fmt.Sprintf("%ds", iface.HelloInterval), fmt.Sprintf("%ds", iface.HoldTime), pass, sh)
+		}
+		return tbl.String()
+	}
+
+	sub := strings.ToLower(parts[0])
+	switch sub {
+	case "add":
+		_, params := parseArgs(parts[1:])
+		ifaceName := params["interface"]
+		if ifaceName == "" {
+			return ColorRed + "Error: interface parameter is required (e.g. interface=eth0 or interface=*)\n" + ColorReset
+		}
+		hello := 5
+		if v, ok := params["hello-interval"]; ok {
+			fmt.Sscanf(v, "%d", &hello)
+		}
+		hold := 15
+		if v, ok := params["hold-time"]; ok {
+			fmt.Sscanf(v, "%d", &hold)
+		}
+		sh := true
+		if v, ok := params["split-horizon"]; ok {
+			sh = parseCLIEnableDisable(v, true)
+		}
+		pass := false
+		if v, ok := params["passive"]; ok {
+			pass = parseCLIEnableDisable(v, false)
+		}
+
+		iface := dynamicrouting.EIGRPInterface{
+			Interface:     ifaceName,
+			Instance:      params["instance"],
+			HelloInterval: hello,
+			HoldTime:      hold,
+			Passive:       pass,
+			SplitHorizon:  sh,
+			AuthMode:      params["auth-mode"],
+			AuthKey:       params["auth-key"],
+			Disabled:      false,
+			Comment:       params["comment"],
+		}
+		if _, err := e.dynRoutingMgr.SaveEIGRPInterface(iface); err != nil {
+			return ColorRed + "Error adding EIGRP interface: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("EIGRP interface template %s added.\n", ifaceName) + ColorReset
+
+	case "remove", "rem", "delete":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /routing eigrp interface remove <#|id>\n" + ColorReset
+		}
+		target := pos[0]
+		ifaces := e.dynRoutingMgr.ListEIGRPInterfaces()
+		var ifaceID string
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(ifaces) {
+			ifaceID = ifaces[idx].ID
+		} else {
+			for _, i := range ifaces {
+				if i.Interface == target || i.ID == target {
+					ifaceID = i.ID
+					break
+				}
+			}
+		}
+		if ifaceID == "" {
+			return ColorRed + fmt.Sprintf("EIGRP interface %s not found\n", target) + ColorReset
+		}
+		if err := e.dynRoutingMgr.DeleteEIGRPInterface(ifaceID); err != nil {
+			return ColorRed + "Error removing EIGRP interface: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("EIGRP interface %s removed.\n", target) + ColorReset
+
+	case "enable":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /routing eigrp interface enable <#|id>\n" + ColorReset
+		}
+		target := pos[0]
+		ifaces := e.dynRoutingMgr.ListEIGRPInterfaces()
+		var ifaceID string
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(ifaces) {
+			ifaceID = ifaces[idx].ID
+		} else {
+			ifaceID = target
+		}
+		if err := e.dynRoutingMgr.SetEIGRPInterfaceState(ifaceID, false); err != nil {
+			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("EIGRP interface %s enabled.\n", target) + ColorReset
+
+	case "disable":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /routing eigrp interface disable <#|id>\n" + ColorReset
+		}
+		target := pos[0]
+		ifaces := e.dynRoutingMgr.ListEIGRPInterfaces()
+		var ifaceID string
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(ifaces) {
+			ifaceID = ifaces[idx].ID
+		} else {
+			ifaceID = target
+		}
+		if err := e.dynRoutingMgr.SetEIGRPInterfaceState(ifaceID, true); err != nil {
+			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("EIGRP interface %s disabled.\n", target) + ColorReset
+
+	default:
+		return ColorRed + "Usage: /routing eigrp interface [print|add|remove|enable|disable]\n" + ColorReset
+	}
+}
+
+func (e *Executor) handleEIGRPNetwork(parts []string, user *auth.PublicUser) string {
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
+		nets := e.dynRoutingMgr.ListEIGRPNetworks()
+		tbl := NewTable("#", "NETWORK", "INSTANCE", "COMMENT")
+		for idx, net := range nets {
+			tbl.AddRow(fmt.Sprintf("%d", idx), net.Network, net.Instance, net.Comment)
+		}
+		return tbl.String()
+	}
+
+	sub := strings.ToLower(parts[0])
+	switch sub {
+	case "add":
+		_, params := parseArgs(parts[1:])
+		netCIDR := params["network"]
+		if netCIDR == "" {
+			return ColorRed + "Error: network parameter is required (e.g. network=192.168.131.0/24)\n" + ColorReset
+		}
+		net := dynamicrouting.EIGRPNetwork{
+			Network:  netCIDR,
+			Instance: params["instance"],
+			Comment:  params["comment"],
+		}
+		if _, err := e.dynRoutingMgr.SaveEIGRPNetwork(net); err != nil {
+			return ColorRed + "Error adding EIGRP network: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("EIGRP network %s added.\n", netCIDR) + ColorReset
+
+	case "remove", "rem", "delete":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /routing eigrp network remove <#|id>\n" + ColorReset
+		}
+		target := pos[0]
+		nets := e.dynRoutingMgr.ListEIGRPNetworks()
+		var netID string
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(nets) {
+			netID = nets[idx].ID
+		} else {
+			for _, n := range nets {
+				if n.Network == target || n.ID == target {
+					netID = n.ID
+					break
+				}
+			}
+		}
+		if netID == "" {
+			return ColorRed + fmt.Sprintf("EIGRP network %s not found\n", target) + ColorReset
+		}
+		if err := e.dynRoutingMgr.DeleteEIGRPNetwork(netID); err != nil {
+			return ColorRed + "Error removing EIGRP network: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("EIGRP network %s removed.\n", target) + ColorReset
+
+	default:
+		return ColorRed + "Usage: /routing eigrp network [print|add|remove]\n" + ColorReset
+	}
+}
+
+func (e *Executor) handleEIGRPNeighbor(parts []string, user *auth.PublicUser) string {
+	nbrs := e.dynRoutingMgr.ListEIGRPNeighborsLive()
+	tbl := NewTable("#", "AS", "ADDRESS", "INTERFACE", "HOLD", "UPTIME", "SRTT", "RTO")
+	for idx, n := range nbrs {
+		tbl.AddRow(fmt.Sprintf("%d", idx), fmt.Sprintf("%d", n.AS), n.Address, n.Interface, fmt.Sprintf("%ds", n.HoldTime), n.Uptime, fmt.Sprintf("%dms", n.SRTT), fmt.Sprintf("%d", n.RTO))
+	}
+	return tbl.String()
+}
+
+func (e *Executor) handleEIGRPTopology(parts []string, user *auth.PublicUser) string {
+	routes := e.dynRoutingMgr.ListEIGRPTopologyLive()
+	tbl := NewTable("#", "AS", "STATE", "PREFIX", "SUCCESSORS", "FD", "NEXT-HOP", "INTERFACE")
+	for idx, r := range routes {
+		tbl.AddRow(fmt.Sprintf("%d", idx), fmt.Sprintf("%d", r.AS), r.State, r.Prefix, fmt.Sprintf("%d", r.Successors), fmt.Sprintf("%d", r.Distance), r.NextHop, r.Interface)
+	}
+	return tbl.String()
 }
 
 func parseCLIEnableDisable(val string, defaultVal bool) bool {

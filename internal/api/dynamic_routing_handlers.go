@@ -1142,3 +1142,160 @@ func (s *Server) handleSetRAdvInterfaceState(w http.ResponseWriter, r *http.Requ
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "disabled": req.Disabled})
 }
+
+// ==========================================
+// EIGRP Handlers (/api/routing/eigrp/...)
+// ==========================================
+
+func (s *Server) handleListEIGRPInstances(w http.ResponseWriter, r *http.Request) {
+	insts := s.dynRoutingMgr.ListEIGRPInstances()
+	if insts == nil {
+		insts = []dynamicrouting.EIGRPInstance{}
+	}
+	writeJSON(w, http.StatusOK, insts)
+}
+
+func (s *Server) handleSaveEIGRPInstance(w http.ResponseWriter, r *http.Request) {
+	var inst dynamicrouting.EIGRPInstance
+	if err := json.NewDecoder(r.Body).Decode(&inst); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	res, err := s.dynRoutingMgr.SaveEIGRPInstance(inst)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleDeleteEIGRPInstance(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing instance ID"})
+		return
+	}
+	if err := s.dynRoutingMgr.DeleteEIGRPInstance(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleSetEIGRPInstanceState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Disabled bool `json:"disabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	if err := s.dynRoutingMgr.SetEIGRPInstanceState(id, req.Disabled); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "disabled": req.Disabled})
+}
+
+func (s *Server) handleListEIGRPInterfaces(w http.ResponseWriter, r *http.Request) {
+	ifaces := s.dynRoutingMgr.ListEIGRPInterfaces()
+	if ifaces == nil {
+		ifaces = []dynamicrouting.EIGRPInterface{}
+	}
+	writeJSON(w, http.StatusOK, ifaces)
+}
+
+func (s *Server) handleSaveEIGRPInterface(w http.ResponseWriter, r *http.Request) {
+	var iface dynamicrouting.EIGRPInterface
+	if err := json.NewDecoder(r.Body).Decode(&iface); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	res, err := s.dynRoutingMgr.SaveEIGRPInterface(iface)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleDeleteEIGRPInterface(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing interface ID"})
+		return
+	}
+	if err := s.dynRoutingMgr.DeleteEIGRPInterface(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleSetEIGRPInterfaceState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Disabled bool `json:"disabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	if err := s.dynRoutingMgr.SetEIGRPInterfaceState(id, req.Disabled); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "disabled": req.Disabled})
+}
+
+func (s *Server) handleListEIGRPNetworks(w http.ResponseWriter, r *http.Request) {
+	nets := s.dynRoutingMgr.ListEIGRPNetworks()
+	if nets == nil {
+		nets = []dynamicrouting.EIGRPNetwork{}
+	}
+	writeJSON(w, http.StatusOK, nets)
+}
+
+func (s *Server) handleSaveEIGRPNetwork(w http.ResponseWriter, r *http.Request) {
+	var net dynamicrouting.EIGRPNetwork
+	if err := json.NewDecoder(r.Body).Decode(&net); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	res, err := s.dynRoutingMgr.SaveEIGRPNetwork(net)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleDeleteEIGRPNetwork(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing network ID"})
+		return
+	}
+	if err := s.dynRoutingMgr.DeleteEIGRPNetwork(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleListEIGRPNeighbors(w http.ResponseWriter, r *http.Request) {
+	nbrs := s.dynRoutingMgr.ListEIGRPNeighborsLive()
+	if nbrs == nil {
+		nbrs = []dynamicrouting.EIGRPNeighborLive{}
+	}
+	writeJSON(w, http.StatusOK, nbrs)
+}
+
+func (s *Server) handleListEIGRPTopology(w http.ResponseWriter, r *http.Request) {
+	routes := s.dynRoutingMgr.ListEIGRPTopologyLive()
+	if routes == nil {
+		routes = []dynamicrouting.EIGRPRouteLive{}
+	}
+	writeJSON(w, http.StatusOK, routes)
+}

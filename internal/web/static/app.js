@@ -370,6 +370,7 @@ function navigate(tabName) {
     bfd: { title: 'BFD Fast Session Detection', sub: 'Bidirectional Forwarding Detection (BFD) sub-second link failure detection for BGP and OSPF' },
     babel: { title: 'Babel Dynamic Routing', sub: 'Babel loop-avoiding distance-vector routing for wired and wireless mesh networks (RFC 8966)' },
     radv: { title: 'IPv6 Router Advertisements (RAdv)', sub: 'BIRD 2 ICMPv6 Router Advertisement daemon for IPv6 SLAAC autoconfiguration and RDNSS' },
+    eigrp: { title: 'EIGRP Dynamic Routing', sub: 'Enhanced Interior Gateway Routing Protocol (RFC 7868) DUAL routing, neighbors and topology' },
     'routing-filters': { title: 'Routing Policy Filters', sub: 'Route filter chains, prefix matching, BGP community maps & policy-based path control' },
     'dynamic-routing': { title: 'BGP Dynamic Routing', sub: 'Dynamic routing engine and peering sessions' },
     ppp: { title: 'PPP Servers & Secrets', sub: 'Subscriber authentication, dynamic IP pools and VPN access concentrators' },
@@ -440,6 +441,10 @@ function navigate(tabName) {
   if (tabName === 'radv') {
     loadDynamicRouting();
     switchRadvTab(state.activeRadvTab || 'instances');
+  }
+  if (tabName === 'eigrp') {
+    loadDynamicRouting();
+    switchEigrpTab(state.activeEigrpTab || 'instances');
   }
   if (tabName === 'routing-filters') loadDynamicRouting();
   if (tabName === 'dynamic-routing') loadDynamicRouting();
@@ -804,6 +809,7 @@ function updateBadges() {
     setDotBadge('badge-bfd-dot', d.bfd_running);
     setDotBadge('badge-babel-dot', d.babel_running);
     setDotBadge('badge-radv-dot', d.radv_running);
+    setDotBadge('badge-eigrp-dot', d.eigrp_running);
 
     const bBgp = document.getElementById('badge-bgp-count');
     if (bBgp) bBgp.innerText = (state.bgpPeers || []).length;
@@ -817,6 +823,8 @@ function updateBadges() {
     if (bBabel) bBabel.innerText = (state.babelInterfaces || []).length;
     const bRadv = document.getElementById('badge-radv-count');
     if (bRadv) bRadv.innerText = (state.radvInterfaces || []).length;
+    const bEigrp = document.getElementById('badge-eigrp-count');
+    if (bEigrp) bEigrp.innerText = (state.eigrpInterfaces || []).length || (state.eigrpNetworks || []).length || (state.eigrpInstances || []).length;
     const bFilters = document.getElementById('badge-filters-count');
     if (bFilters) bFilters.innerText = (state.routingFilters || []).length;
   }
@@ -7348,6 +7356,10 @@ function getRouteProtocolBadge(proto) {
       return `<span class="px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">ospf</span>`;
     case 'rip':
       return `<span class="px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase bg-orange-500/20 text-orange-300 border border-orange-500/30">rip</span>`;
+    case 'babel':
+      return `<span class="px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase bg-teal-500/20 text-teal-300 border border-teal-500/30">babel</span>`;
+    case 'eigrp':
+      return `<span class="px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase bg-purple-500/20 text-purple-300 border border-purple-500/30">eigrp</span>`;
     case 'static':
       return `<span class="px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase bg-blue-500/20 text-blue-300 border border-blue-500/30">static</span>`;
     case 'connected':
@@ -9835,7 +9847,8 @@ async function loadDynamicRouting(showToastMsg = false) {
       ripInsts, ripIfaces, ripNbrsLive, ripRoutes,
       bfdInst, bfdIfaces, bfdPeers, bfdSessions,
       babelInsts, babelIfaces, babelLiveIfaces, babelNbrs, babelRoutes,
-      radvInsts, radvIfaces
+      radvInsts, radvIfaces,
+      eigrpInsts, eigrpIfaces, eigrpNets, eigrpNbrs, eigrpTopology
     ] = await Promise.all([
       fetchSafeJson(`${API_BASE}/routing/dynamic/summary`),
       fetchSafeJson(`${API_BASE}/routing/bgp/instance`),
@@ -9867,7 +9880,12 @@ async function loadDynamicRouting(showToastMsg = false) {
       fetchSafeJson(`${API_BASE}/routing/babel/neighbors`),
       fetchSafeJson(`${API_BASE}/routing/babel/routes`),
       fetchSafeJson(`${API_BASE}/routing/radv/instances`),
-      fetchSafeJson(`${API_BASE}/routing/radv/interfaces`)
+      fetchSafeJson(`${API_BASE}/routing/radv/interfaces`),
+      fetchSafeJson(`${API_BASE}/routing/eigrp/instances`),
+      fetchSafeJson(`${API_BASE}/routing/eigrp/interfaces`),
+      fetchSafeJson(`${API_BASE}/routing/eigrp/networks`),
+      fetchSafeJson(`${API_BASE}/routing/eigrp/neighbors`),
+      fetchSafeJson(`${API_BASE}/routing/eigrp/topology`)
     ]);
 
     if (sum) state.dynSummary = sum;
@@ -9906,6 +9924,12 @@ async function loadDynamicRouting(showToastMsg = false) {
     if (radvInsts) state.radvInstances = radvInsts;
     if (radvIfaces) state.radvInterfaces = radvIfaces;
 
+    if (eigrpInsts) state.eigrpInstances = eigrpInsts;
+    if (eigrpIfaces) state.eigrpInterfaces = eigrpIfaces;
+    if (eigrpNets) state.eigrpNetworks = eigrpNets;
+    if (eigrpNbrs) state.eigrpNeighbors = eigrpNbrs;
+    if (eigrpTopology) state.eigrpTopology = eigrpTopology;
+
     try { renderBgpStatusPill(); } catch(e) { console.error('renderBgpStatusPill error:', e); }
     try { renderBgpPeers(); } catch(e) { console.error('renderBgpPeers error:', e); }
     try { renderBgpNetworks(); } catch(e) { console.error('renderBgpNetworks error:', e); }
@@ -9938,6 +9962,12 @@ async function loadDynamicRouting(showToastMsg = false) {
 
     try { renderRAdvInstances(); } catch(e) { console.error('renderRAdvInstances error:', e); }
     try { renderRAdvInterfaces(); } catch(e) { console.error('renderRAdvInterfaces error:', e); }
+
+    try { renderEigrpInstances(); } catch(e) { console.error('renderEigrpInstances error:', e); }
+    try { renderEigrpNetworks(); } catch(e) { console.error('renderEigrpNetworks error:', e); }
+    try { renderEigrpInterfaces(); } catch(e) { console.error('renderEigrpInterfaces error:', e); }
+    try { renderEigrpNeighbors(); } catch(e) { console.error('renderEigrpNeighbors error:', e); }
+    try { renderEigrpTopology(); } catch(e) { console.error('renderEigrpTopology error:', e); }
 
     try { renderRoutingFilters(); } catch(e) { console.error('renderRoutingFilters error:', e); }
     try { updateBadges(); } catch(e) { console.error('updateBadges error:', e); }
@@ -21078,6 +21108,496 @@ async function removeSelectedRadvInterface() {
   await fetch(`${API_BASE}/routing/radv/interfaces/${id}`, { method: 'DELETE' });
   state.selectedRadvRow.interfaces = null;
   await loadDynamicRouting(false);
+}
+
+// ================= EIGRP ROUTING CONTROLLER =================
+
+state.selectedEigrpRow = { instances: null, networks: null, interfaces: null };
+
+function switchEigrpTab(tab) {
+  state.activeEigrpTab = tab;
+  const tabs = ['instances', 'networks', 'interfaces', 'neighbors', 'topology'];
+  tabs.forEach(t => {
+    const btn = document.getElementById(`eigrp-tab-btn-${t}`);
+    const pane = document.getElementById(`eigrp-pane-${t}`);
+    if (btn) {
+      if (t === tab) {
+        btn.className = 'px-3 py-2 text-xs font-semibold border-b-2 border-purple-500 text-white transition flex items-center gap-1.5 whitespace-nowrap';
+      } else {
+        btn.className = 'px-3 py-2 text-xs font-semibold border-b-2 border-transparent text-slate-400 hover:text-white transition flex items-center gap-1.5 whitespace-nowrap';
+      }
+    }
+    if (pane) {
+      if (t === tab) pane.classList.remove('hidden');
+      else pane.classList.add('hidden');
+    }
+  });
+
+  const dlIface = document.getElementById('eigrp-iface-datalist');
+  if (dlIface && state.interfaces) {
+    dlIface.innerHTML = '<option value="*">' + state.interfaces.map(i => `<option value="${escapeHtml(i.name)}">`).join('');
+  }
+  const dlNet = document.getElementById('eigrp-net-datalist');
+  if (dlNet && state.interfaces) {
+    const cidrs = [];
+    state.interfaces.forEach(i => {
+      (i.addrs || []).forEach(a => {
+        if (a.includes('.') && a.includes('/')) cidrs.push(a);
+      });
+    });
+    dlNet.innerHTML = '<option value="0.0.0.0/0">' + cidrs.map(c => `<option value="${escapeHtml(c)}">`).join('');
+  }
+}
+
+function selectEigrpRow(kind, id) {
+  if (!state.selectedEigrpRow) state.selectedEigrpRow = {};
+  if (state.selectedEigrpRow[kind] === id) {
+    state.selectedEigrpRow[kind] = null;
+  } else {
+    state.selectedEigrpRow[kind] = id;
+  }
+  if (kind === 'instances') {
+    renderEigrpInstances();
+    const isSel = !!state.selectedEigrpRow.instances;
+    const btnEn = document.getElementById('btn-eigrp-inst-enable');
+    const btnDis = document.getElementById('btn-eigrp-inst-disable');
+    const btnRem = document.getElementById('btn-eigrp-inst-remove');
+    if (btnEn) btnEn.disabled = !isSel;
+    if (btnDis) btnDis.disabled = !isSel;
+    if (btnRem) btnRem.disabled = !isSel;
+  } else if (kind === 'networks') {
+    renderEigrpNetworks();
+    const isSel = !!state.selectedEigrpRow.networks;
+    const btnRem = document.getElementById('btn-eigrp-net-remove');
+    if (btnRem) btnRem.disabled = !isSel;
+  } else if (kind === 'interfaces') {
+    renderEigrpInterfaces();
+    const isSel = !!state.selectedEigrpRow.interfaces;
+    const btnEn = document.getElementById('btn-eigrp-iface-enable');
+    const btnDis = document.getElementById('btn-eigrp-iface-disable');
+    const btnRem = document.getElementById('btn-eigrp-iface-remove');
+    if (btnEn) btnEn.disabled = !isSel;
+    if (btnDis) btnDis.disabled = !isSel;
+    if (btnRem) btnRem.disabled = !isSel;
+  }
+}
+
+// --- EIGRP INSTANCES ---
+
+function renderEigrpInstances() {
+  const tbody = document.getElementById('eigrp-instances-table-body');
+  if (!tbody) return;
+  const countEl = document.getElementById('eigrp-instances-footer-count');
+  const filter = (document.getElementById('filter-eigrp-instances')?.value || '').toLowerCase();
+  let list = state.eigrpInstances || [];
+  if (filter) {
+    list = list.filter(i => (i.name || '').toLowerCase().includes(filter) || String(i.as || '').includes(filter) || (i.comment || '').toLowerCase().includes(filter));
+  }
+  if (countEl) countEl.innerText = list.length;
+  const selId = state.selectedEigrpRow?.instances;
+  tbody.innerHTML = list.map((inst, idx) => {
+    const isSel = inst.id === selId;
+    const selClass = isSel ? 'bg-[#1b2f48] text-white border-l-2 border-purple-400' : 'hover:bg-[#1a2636] text-slate-300';
+    const flagD = inst.disabled
+      ? '<span class="text-rose-400 font-bold" title="Disabled">X</span>'
+      : (inst.running
+        ? '<span class="text-emerald-400 font-bold" title="Running">R</span>'
+        : '<span class="text-amber-400 font-bold" title="Inactive">I</span>');
+    const redist = [];
+    if (inst.redistribute_connected) redist.push('conn');
+    if (inst.redistribute_static) redist.push('static');
+    if (inst.redistribute_ospf) redist.push('ospf');
+    if (inst.redistribute_bgp) redist.push('bgp');
+    return `
+      <tr class="${selClass} cursor-pointer transition select-none" onclick="selectEigrpRow('instances', '${inst.id}')" ondblclick="openEditEigrpInstanceModal('${inst.id}')">
+        <td class="py-1.5 px-3 w-8 text-center text-slate-500">${idx}</td>
+        <td class="py-1.5 px-3 w-12 text-center">${flagD}</td>
+        <td class="py-1.5 px-3 text-slate-400 italic">${escapeHtml(inst.comment || '')}</td>
+        <td class="py-1.5 px-3 font-semibold text-white flex items-center gap-1.5">
+          <span class="text-purple-400">⚡</span> <span>${escapeHtml(inst.name || 'default')}</span>
+        </td>
+        <td class="py-1.5 px-3 font-mono text-purple-300 font-bold">${inst.as || 100}</td>
+        <td class="py-1.5 px-3 font-mono text-cyan-300">${escapeHtml(inst.router_id || 'auto')}</td>
+        <td class="py-1.5 px-3 font-mono text-cyan-300">${redist.join(', ') || 'none'}</td>
+        <td class="py-1.5 px-3 font-mono text-slate-300">${inst.variance || 1}</td>
+        <td class="py-1.5 px-3 font-mono text-slate-300">${inst.max_paths || 4}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function openEigrpInstanceModal() {
+  document.getElementById('eigrp-instance-modal-title').innerText = 'Add EIGRP Instance';
+  document.getElementById('modal-eigrp-instance-id').value = '';
+  document.getElementById('modal-eigrp-instance-name').value = 'eigrp' + ((state.eigrpInstances || []).length + 1);
+  document.getElementById('modal-eigrp-instance-as').value = '100';
+  document.getElementById('modal-eigrp-instance-routerid').value = '';
+  document.getElementById('modal-eigrp-instance-comment').value = '';
+  document.getElementById('modal-eigrp-instance-variance').value = '1';
+  document.getElementById('modal-eigrp-instance-maxpaths').value = '4';
+  document.getElementById('modal-eigrp-instance-metric').value = '10000';
+  document.getElementById('modal-eigrp-instance-redist-conn').checked = false;
+  document.getElementById('modal-eigrp-instance-redist-static').checked = false;
+  document.getElementById('modal-eigrp-instance-redist-ospf').checked = false;
+  document.getElementById('modal-eigrp-instance-redist-bgp').checked = false;
+  document.getElementById('modal-eigrp-instance-enabled').checked = true;
+  document.getElementById('eigrp-instance-modal')?.classList.remove('hidden');
+}
+
+function openEditEigrpInstanceModal(id) {
+  const inst = (state.eigrpInstances || []).find(i => i.id === id);
+  if (!inst) return;
+  document.getElementById('eigrp-instance-modal-title').innerText = `Edit EIGRP Instance: ${inst.name}`;
+  document.getElementById('modal-eigrp-instance-id').value = inst.id;
+  document.getElementById('modal-eigrp-instance-name').value = inst.name || '';
+  document.getElementById('modal-eigrp-instance-as').value = inst.as || 100;
+  document.getElementById('modal-eigrp-instance-routerid').value = inst.router_id || '';
+  document.getElementById('modal-eigrp-instance-comment').value = inst.comment || '';
+  document.getElementById('modal-eigrp-instance-variance').value = inst.variance || 1;
+  document.getElementById('modal-eigrp-instance-maxpaths').value = inst.max_paths || 4;
+  document.getElementById('modal-eigrp-instance-metric').value = inst.default_metric || 10000;
+  document.getElementById('modal-eigrp-instance-redist-conn').checked = !!inst.redistribute_connected;
+  document.getElementById('modal-eigrp-instance-redist-static').checked = !!inst.redistribute_static;
+  document.getElementById('modal-eigrp-instance-redist-ospf').checked = !!inst.redistribute_ospf;
+  document.getElementById('modal-eigrp-instance-redist-bgp').checked = !!inst.redistribute_bgp;
+  document.getElementById('modal-eigrp-instance-enabled').checked = !inst.disabled;
+  document.getElementById('eigrp-instance-modal')?.classList.remove('hidden');
+}
+
+function closeEigrpInstanceModal() {
+  document.getElementById('eigrp-instance-modal')?.classList.add('hidden');
+}
+
+async function submitEigrpInstance(e) {
+  e.preventDefault();
+  const payload = {
+    id: document.getElementById('modal-eigrp-instance-id').value.trim() || undefined,
+    name: document.getElementById('modal-eigrp-instance-name').value.trim(),
+    as: parseInt(document.getElementById('modal-eigrp-instance-as').value, 10) || 100,
+    router_id: document.getElementById('modal-eigrp-instance-routerid').value.trim(),
+    comment: document.getElementById('modal-eigrp-instance-comment').value.trim(),
+    variance: parseInt(document.getElementById('modal-eigrp-instance-variance').value, 10) || 1,
+    max_paths: parseInt(document.getElementById('modal-eigrp-instance-maxpaths').value, 10) || 4,
+    default_metric: parseInt(document.getElementById('modal-eigrp-instance-metric').value, 10) || 10000,
+    redistribute_connected: document.getElementById('modal-eigrp-instance-redist-conn').checked,
+    redistribute_static: document.getElementById('modal-eigrp-instance-redist-static').checked,
+    redistribute_ospf: document.getElementById('modal-eigrp-instance-redist-ospf').checked,
+    redistribute_bgp: document.getElementById('modal-eigrp-instance-redist-bgp').checked,
+    disabled: !document.getElementById('modal-eigrp-instance-enabled').checked
+  };
+  try {
+    const res = await fetch(`${API_BASE}/routing/eigrp/instances`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) throw new Error(await res.text());
+    closeEigrpInstanceModal();
+    showToast('Saved', `EIGRP instance saved`, 'success');
+    await loadDynamicRouting(false);
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function enableSelectedEigrpInstance() {
+  const id = state.selectedEigrpRow?.instances;
+  if (!id) return;
+  await fetch(`${API_BASE}/routing/eigrp/instances/${id}/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ disabled: false }) });
+  await loadDynamicRouting(false);
+}
+
+async function disableSelectedEigrpInstance() {
+  const id = state.selectedEigrpRow?.instances;
+  if (!id) return;
+  await fetch(`${API_BASE}/routing/eigrp/instances/${id}/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ disabled: true }) });
+  await loadDynamicRouting(false);
+}
+
+async function removeSelectedEigrpInstance() {
+  const id = state.selectedEigrpRow?.instances;
+  if (!id || !confirm('Are you sure you want to remove this EIGRP instance?')) return;
+  await fetch(`${API_BASE}/routing/eigrp/instances/${id}`, { method: 'DELETE' });
+  state.selectedEigrpRow.instances = null;
+  await loadDynamicRouting(false);
+}
+
+// --- EIGRP NETWORKS ---
+
+function renderEigrpNetworks() {
+  const tbody = document.getElementById('eigrp-networks-table-body');
+  if (!tbody) return;
+  const countEl = document.getElementById('eigrp-networks-footer-count');
+  const filter = (document.getElementById('filter-eigrp-networks')?.value || '').toLowerCase();
+  let list = state.eigrpNetworks || [];
+  if (filter) {
+    list = list.filter(n => (n.network || '').toLowerCase().includes(filter) || (n.instance || '').toLowerCase().includes(filter) || (n.comment || '').toLowerCase().includes(filter));
+  }
+  if (countEl) countEl.innerText = list.length;
+  const selId = state.selectedEigrpRow?.networks;
+  tbody.innerHTML = list.map((net, idx) => {
+    const isSel = net.id === selId;
+    const selClass = isSel ? 'bg-[#1b2f48] text-white border-l-2 border-purple-400' : 'hover:bg-[#1a2636] text-slate-300';
+    return `
+      <tr class="${selClass} cursor-pointer transition select-none" onclick="selectEigrpRow('networks', '${net.id}')">
+        <td class="py-1.5 px-3 w-8 text-center text-slate-500">${idx}</td>
+        <td class="py-1.5 px-3 text-slate-400 italic">${escapeHtml(net.comment || '')}</td>
+        <td class="py-1.5 px-3 font-mono font-semibold text-white">${escapeHtml(net.network || '')}</td>
+        <td class="py-1.5 px-3 font-semibold text-purple-300 font-mono">${escapeHtml(net.instance || 'all')}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function openEigrpNetworkModal() {
+  document.getElementById('modal-eigrp-network-id').value = '';
+  const instSel = document.getElementById('modal-eigrp-network-instance');
+  if (instSel) {
+    instSel.innerHTML = '<option value="all">all (Any instance)</option>' +
+      (state.eigrpInstances || []).map(i => `<option value="${escapeHtml(i.name)}">${escapeHtml(i.name)} (AS ${i.as})</option>`).join('');
+  }
+  document.getElementById('modal-eigrp-network-cidr').value = '0.0.0.0/0';
+  document.getElementById('modal-eigrp-network-comment').value = '';
+  document.getElementById('eigrp-network-modal')?.classList.remove('hidden');
+}
+
+function closeEigrpNetworkModal() {
+  document.getElementById('eigrp-network-modal')?.classList.add('hidden');
+}
+
+async function submitEigrpNetwork(e) {
+  e.preventDefault();
+  const payload = {
+    id: document.getElementById('modal-eigrp-network-id').value.trim() || undefined,
+    instance: document.getElementById('modal-eigrp-network-instance').value,
+    network: document.getElementById('modal-eigrp-network-cidr').value.trim(),
+    comment: document.getElementById('modal-eigrp-network-comment').value.trim()
+  };
+  try {
+    const res = await fetch(`${API_BASE}/routing/eigrp/networks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) throw new Error(await res.text());
+    closeEigrpNetworkModal();
+    showToast('Saved', `EIGRP network saved`, 'success');
+    await loadDynamicRouting(false);
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function removeSelectedEigrpNetwork() {
+  const id = state.selectedEigrpRow?.networks;
+  if (!id || !confirm('Are you sure you want to remove this EIGRP network?')) return;
+  await fetch(`${API_BASE}/routing/eigrp/networks/${id}`, { method: 'DELETE' });
+  state.selectedEigrpRow.networks = null;
+  await loadDynamicRouting(false);
+}
+
+// --- EIGRP INTERFACES ---
+
+function renderEigrpInterfaces() {
+  const tbody = document.getElementById('eigrp-interfaces-table-body');
+  if (!tbody) return;
+  const countEl = document.getElementById('eigrp-interfaces-footer-count');
+  const filter = (document.getElementById('filter-eigrp-interfaces')?.value || '').toLowerCase();
+  let list = state.eigrpInterfaces || [];
+  if (filter) {
+    list = list.filter(i => (i.interface || '').toLowerCase().includes(filter) || (i.instance || '').toLowerCase().includes(filter) || (i.comment || '').toLowerCase().includes(filter));
+  }
+  if (countEl) countEl.innerText = list.length;
+  const selId = state.selectedEigrpRow?.interfaces;
+  tbody.innerHTML = list.map((iface, idx) => {
+    const isSel = iface.id === selId;
+    const selClass = isSel ? 'bg-[#1b2f48] text-white border-l-2 border-purple-400' : 'hover:bg-[#1a2636] text-slate-300';
+    const flagD = iface.disabled ? '<span class="text-rose-400 font-bold">X</span>' : '<span class="text-emerald-400 font-bold">E</span>';
+    return `
+      <tr class="${selClass} cursor-pointer transition select-none" onclick="selectEigrpRow('interfaces', '${iface.id}')" ondblclick="openEditEigrpInterfaceModal('${iface.id}')">
+        <td class="py-1.5 px-3 w-8 text-center text-slate-500">${idx}</td>
+        <td class="py-1.5 px-3 w-12 text-center">${flagD}</td>
+        <td class="py-1.5 px-3 text-slate-400 italic">${escapeHtml(iface.comment || '')}</td>
+        <td class="py-1.5 px-3 font-mono font-semibold text-white">${escapeHtml(iface.interface || '*')}</td>
+        <td class="py-1.5 px-3 font-semibold text-purple-300 font-mono">${escapeHtml(iface.instance || 'all')}</td>
+        <td class="py-1.5 px-3 text-slate-400">${iface.hello_interval || 5}s / ${iface.hold_time || 15}s</td>
+        <td class="py-1.5 px-3 font-mono ${iface.passive ? 'text-amber-400 font-bold' : 'text-slate-400'}">${iface.passive ? 'Yes' : 'No'}</td>
+        <td class="py-1.5 px-3 font-mono ${iface.split_horizon ? 'text-emerald-400' : 'text-slate-400'}">${iface.split_horizon ? 'Yes' : 'No'}</td>
+        <td class="py-1.5 px-3 text-slate-300 uppercase font-mono">${escapeHtml(iface.auth_mode || 'none')}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function toggleEigrpAuthKey() {
+  const mode = document.getElementById('modal-eigrp-iface-auth-mode')?.value;
+  const wrap = document.getElementById('modal-eigrp-iface-auth-key-wrap');
+  if (wrap) {
+    if (mode === 'md5') wrap.classList.remove('hidden');
+    else wrap.classList.add('hidden');
+  }
+}
+
+function openEigrpInterfaceModal() {
+  document.getElementById('eigrp-interface-modal-title').innerText = 'Add EIGRP Interface Profile';
+  document.getElementById('modal-eigrp-iface-id').value = '';
+  const instSel = document.getElementById('modal-eigrp-iface-instance');
+  if (instSel) {
+    instSel.innerHTML = '<option value="all">all (Any instance)</option>' +
+      (state.eigrpInstances || []).map(i => `<option value="${escapeHtml(i.name)}">${escapeHtml(i.name)} (AS ${i.as})</option>`).join('');
+  }
+  const dl = document.getElementById('eigrp-iface-datalist');
+  if (dl && state.interfaces) {
+    dl.innerHTML = '<option value="*">' + state.interfaces.map(i => `<option value="${escapeHtml(i.name)}">`).join('');
+  }
+  document.getElementById('modal-eigrp-iface-interface').value = '*';
+  document.getElementById('modal-eigrp-iface-hello').value = '5';
+  document.getElementById('modal-eigrp-iface-hold').value = '15';
+  document.getElementById('modal-eigrp-iface-auth-mode').value = 'none';
+  document.getElementById('modal-eigrp-iface-auth-key').value = '';
+  toggleEigrpAuthKey();
+  document.getElementById('modal-eigrp-iface-passive').checked = false;
+  document.getElementById('modal-eigrp-iface-split-horizon').checked = true;
+  document.getElementById('modal-eigrp-iface-comment').value = '';
+  document.getElementById('modal-eigrp-iface-enabled').checked = true;
+  document.getElementById('eigrp-interface-modal')?.classList.remove('hidden');
+}
+
+function openEditEigrpInterfaceModal(id) {
+  const iface = (state.eigrpInterfaces || []).find(i => i.id === id);
+  if (!iface) return;
+  document.getElementById('eigrp-interface-modal-title').innerText = `Edit EIGRP Interface: ${iface.interface}`;
+  document.getElementById('modal-eigrp-iface-id').value = iface.id;
+  const instSel = document.getElementById('modal-eigrp-iface-instance');
+  if (instSel) {
+    instSel.innerHTML = '<option value="all">all (Any instance)</option>' +
+      (state.eigrpInstances || []).map(i => `<option value="${escapeHtml(i.name)}">${escapeHtml(i.name)} (AS ${i.as})</option>`).join('');
+    instSel.value = iface.instance || 'all';
+  }
+  const dl = document.getElementById('eigrp-iface-datalist');
+  if (dl && state.interfaces) {
+    dl.innerHTML = '<option value="*">' + state.interfaces.map(i => `<option value="${escapeHtml(i.name)}">`).join('');
+  }
+  document.getElementById('modal-eigrp-iface-interface').value = iface.interface || '*';
+  document.getElementById('modal-eigrp-iface-hello').value = iface.hello_interval || 5;
+  document.getElementById('modal-eigrp-iface-hold').value = iface.hold_time || 15;
+  document.getElementById('modal-eigrp-iface-auth-mode').value = iface.auth_mode || 'none';
+  document.getElementById('modal-eigrp-iface-auth-key').value = iface.auth_key || '';
+  toggleEigrpAuthKey();
+  document.getElementById('modal-eigrp-iface-passive').checked = !!iface.passive;
+  document.getElementById('modal-eigrp-iface-split-horizon').checked = iface.split_horizon !== false;
+  document.getElementById('modal-eigrp-iface-comment').value = iface.comment || '';
+  document.getElementById('modal-eigrp-iface-enabled').checked = !iface.disabled;
+  document.getElementById('eigrp-interface-modal')?.classList.remove('hidden');
+}
+
+function closeEigrpInterfaceModal() {
+  document.getElementById('eigrp-interface-modal')?.classList.add('hidden');
+}
+
+async function submitEigrpInterface(e) {
+  e.preventDefault();
+  const payload = {
+    id: document.getElementById('modal-eigrp-iface-id').value.trim() || undefined,
+    instance: document.getElementById('modal-eigrp-iface-instance').value,
+    interface: document.getElementById('modal-eigrp-iface-interface').value.trim(),
+    hello_interval: parseInt(document.getElementById('modal-eigrp-iface-hello').value, 10) || 5,
+    hold_time: parseInt(document.getElementById('modal-eigrp-iface-hold').value, 10) || 15,
+    passive: document.getElementById('modal-eigrp-iface-passive').checked,
+    split_horizon: document.getElementById('modal-eigrp-iface-split-horizon').checked,
+    auth_mode: document.getElementById('modal-eigrp-iface-auth-mode').value,
+    auth_key: document.getElementById('modal-eigrp-iface-auth-key').value.trim(),
+    comment: document.getElementById('modal-eigrp-iface-comment').value.trim(),
+    disabled: !document.getElementById('modal-eigrp-iface-enabled').checked
+  };
+  try {
+    const res = await fetch(`${API_BASE}/routing/eigrp/interfaces`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) throw new Error(await res.text());
+    closeEigrpInterfaceModal();
+    showToast('Saved', `EIGRP interface saved`, 'success');
+    await loadDynamicRouting(false);
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function enableSelectedEigrpInterface() {
+  const id = state.selectedEigrpRow?.interfaces;
+  if (!id) return;
+  await fetch(`${API_BASE}/routing/eigrp/interfaces/${id}/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ disabled: false }) });
+  await loadDynamicRouting(false);
+}
+
+async function disableSelectedEigrpInterface() {
+  const id = state.selectedEigrpRow?.interfaces;
+  if (!id) return;
+  await fetch(`${API_BASE}/routing/eigrp/interfaces/${id}/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ disabled: true }) });
+  await loadDynamicRouting(false);
+}
+
+async function removeSelectedEigrpInterface() {
+  const id = state.selectedEigrpRow?.interfaces;
+  if (!id || !confirm('Are you sure you want to remove this EIGRP interface?')) return;
+  await fetch(`${API_BASE}/routing/eigrp/interfaces/${id}`, { method: 'DELETE' });
+  state.selectedEigrpRow.interfaces = null;
+  await loadDynamicRouting(false);
+}
+
+// --- EIGRP NEIGHBORS (LIVE) ---
+
+function renderEigrpNeighbors() {
+  const tbody = document.getElementById('eigrp-neighbors-table-body');
+  if (!tbody) return;
+  const countEl = document.getElementById('eigrp-neighbors-footer-count');
+  const filter = (document.getElementById('filter-eigrp-neighbors')?.value || '').toLowerCase();
+  let list = state.eigrpNeighbors || [];
+  if (filter) {
+    list = list.filter(n => (n.address || '').toLowerCase().includes(filter) || (n.interface || '').toLowerCase().includes(filter) || String(n.as || '').includes(filter));
+  }
+  if (countEl) countEl.innerText = list.length;
+  tbody.innerHTML = list.map((nbr, idx) => `
+    <tr class="hover:bg-[#1a2636] text-slate-300">
+      <td class="py-1.5 px-3 w-8 text-center text-slate-500">${idx}</td>
+      <td class="py-1.5 px-3 font-mono font-bold text-purple-400">${nbr.as || '-'}</td>
+      <td class="py-1.5 px-3 font-mono font-semibold text-purple-300">${escapeHtml(nbr.address || '')}</td>
+      <td class="py-1.5 px-3 font-mono text-white">${escapeHtml(nbr.interface || '')}</td>
+      <td class="py-1.5 px-3 font-mono text-slate-400">${nbr.hold_time || 0}s</td>
+      <td class="py-1.5 px-3 text-slate-400">${escapeHtml(nbr.uptime || '-')}</td>
+      <td class="py-1.5 px-3 font-mono text-slate-300">${nbr.srtt || 0}</td>
+      <td class="py-1.5 px-3 font-mono text-slate-300">${nbr.rto || 0}</td>
+      <td class="py-1.5 px-3 font-mono text-slate-400">${nbr.q_cnt || 0}</td>
+      <td class="py-1.5 px-3 font-mono text-slate-400">${nbr.seq_num || 0}</td>
+    </tr>
+  `).join('');
+}
+
+// --- EIGRP TOPOLOGY (LIVE) ---
+
+function renderEigrpTopology() {
+  const tbody = document.getElementById('eigrp-topology-table-body');
+  if (!tbody) return;
+  const countEl = document.getElementById('eigrp-topology-footer-count');
+  const filter = (document.getElementById('filter-eigrp-topology')?.value || '').toLowerCase();
+  let list = state.eigrpTopology || [];
+  if (filter) {
+    list = list.filter(t => (t.network || '').toLowerCase().includes(filter) || (t.next_hop || '').toLowerCase().includes(filter) || (t.interface || '').toLowerCase().includes(filter) || String(t.as || '').includes(filter));
+  }
+  if (countEl) countEl.innerText = list.length;
+  tbody.innerHTML = list.map((top, idx) => `
+    <tr class="hover:bg-[#1a2636] text-slate-300">
+      <td class="py-1.5 px-3 w-8 text-center text-slate-500">${idx}</td>
+      <td class="py-1.5 px-3 font-mono font-bold text-purple-400">${top.as || '-'}</td>
+      <td class="py-1.5 px-3 font-mono font-semibold text-white">${escapeHtml(top.network || '')}</td>
+      <td class="py-1.5 px-3 font-mono text-slate-300">${top.successors || 1}</td>
+      <td class="py-1.5 px-3 font-mono text-purple-300">${escapeHtml(top.fd || '-')}</td>
+      <td class="py-1.5 px-3 font-mono text-cyan-300">${escapeHtml(top.next_hop || '-')}</td>
+      <td class="py-1.5 px-3 font-mono text-slate-300">${escapeHtml(top.interface || '-')}</td>
+    </tr>
+  `).join('');
 }
 
 

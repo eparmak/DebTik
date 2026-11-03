@@ -110,6 +110,9 @@ func (m *Manager) initDefaults() {
 		BabelInterfaces:       []BabelInterface{},
 		RAdvInstances:         []RAdvInstance{},
 		RAdvInterfaces:        []RAdvInterface{},
+		EIGRPInstances:        []EIGRPInstance{},
+		EIGRPInterfaces:       []EIGRPInterface{},
+		EIGRPNetworks:         []EIGRPNetwork{},
 		RoutingFilters:        []RoutingFilterRule{},
 		RoutingCommunityLists: []RoutingFilterCommunityList{},
 		RoutingASLists:        []RoutingFilterASList{},
@@ -160,6 +163,15 @@ func (m *Manager) load() error {
 	}
 	if m.config.RAdvInterfaces == nil {
 		m.config.RAdvInterfaces = []RAdvInterface{}
+	}
+	if m.config.EIGRPInstances == nil {
+		m.config.EIGRPInstances = []EIGRPInstance{}
+	}
+	if m.config.EIGRPInterfaces == nil {
+		m.config.EIGRPInterfaces = []EIGRPInterface{}
+	}
+	if m.config.EIGRPNetworks == nil {
+		m.config.EIGRPNetworks = []EIGRPNetwork{}
 	}
 
 	if len(m.config.OSPFInstances) == 0 {
@@ -1295,6 +1307,9 @@ func (m *Manager) applyBirdConfig() error {
 
 	// Synchronize kernel blackhole routes (distance 255) for all active advertised prefixes
 	m.syncKernelBlackholeRoutes()
+
+	// Synchronize FRR EIGRP configuration
+	_ = m.applyFRREigrpConfig()
 
 	return nil
 }
@@ -4042,5 +4057,540 @@ func (m *Manager) GetSummary() DynamicRoutingSummary {
 		summary.RAdvRunning = true
 	}
 
+	for _, inst := range m.config.EIGRPInstances {
+		if (inst.Enabled || !inst.Disabled) && !inst.Disabled {
+			summary.EIGRPEnabled = true
+			break
+		}
+	}
+	if summary.EIGRPEnabled {
+		out, err := exec.Command("vtysh", "-c", "show ip eigrp interfaces").CombinedOutput()
+		if err == nil && strings.Contains(string(out), "EIGRP interfaces for AS") {
+			summary.EIGRPRunning = true
+			nbrs := m.ListEIGRPNeighborsLive()
+			summary.EIGRPNeighborCount = len(nbrs)
+		}
+	}
+
 	return summary
+}
+
+// ==========================================
+// EIGRP Management (FRRouting eigrpd backend)
+// ==========================================
+
+func (m *Manager) generateFRREigrpConfig() string {
+	var sb strings.Builder
+	sb.WriteString("frr version 10.3\n")
+	sb.WriteString("frr defaults traditional\n")
+	sb.WriteString("hostname DebTik\n")
+	sb.WriteString("log syslog informational\n")
+	sb.WriteString("!\n")
+
+	hasActiveEigrp := false
+	for _, inst := range m.config.EIGRPInstances {
+		if !inst.Disabled {
+			hasActiveEigrp = true
+			break
+		}
+	}
+
+	if !hasActiveEigrp {
+		sb.WriteString("line vty\n!\nend\n")
+		return sb.String()
+	}
+
+	// Interface configurations
+	for _, iface := range m.config.EIGRPInterfaces {
+		if iface.Disabled || iface.Interface == "" || iface.Interface == "*" {
+			continue
+		}
+		sb.WriteString(fmt.Sprintf("interface %s\n", iface.Interface))
+		if iface.HelloInterval > 0 {
+			sb.WriteString(fmt.Sprintf(" ip hello-interval eigrp %d\n", iface.HelloInterval))
+		}
+		if iface.HoldTime > 0 {
+			sb.WriteString(fmt.Sprintf(" ip hold-time eigrp %d\n", iface.HoldTime))
+		}
+		if !iface.SplitHorizon {
+			sb.WriteString(" no ip split-horizon eigrp\n")
+		} else {
+			sb.WriteString(" ip split-horizon eigrp\n")
+		}
+		if iface.AuthMode == "md5" && iface.AuthKey != "" {
+			sb.WriteString(" ip authentication mode eigrp md5\n")
+		}
+		sb.WriteString("!\n")
+	}
+
+	// Router EIGRP instances
+	for _, inst := range m.config.EIGRPInstances {
+		if inst.Disabled {
+			continue
+		}
+		as := inst.AS
+		if as <= 0 {
+			as = 100
+		}
+		sb.WriteString(fmt.Sprintf("router eigrp %d\n", as))
+		if inst.RouterID != "" {
+			sb.WriteString(fmt.Sprintf(" eigrp router-id %s\n", inst.RouterID))
+		}
+
+		// Passive interfaces matching this instance
+		for _, iface := range m.config.EIGRPInterfaces {
+			if iface.Disabled || !iface.Passive || iface.Interface == "" || iface.Interface == "*" {
+				continue
+			}
+			if iface.Instance == "" || strings.EqualFold(iface.Instance, inst.Name) || iface.Instance == fmt.Sprintf("%d", as) {
+				sb.WriteString(fmt.Sprintf(" passive-interface %s\n", iface.Interface))
+			}
+		}
+
+		// Networks
+		hasNets := false
+		for _, net := range m.config.EIGRPNetworks {
+			if net.Disabled || net.Network == "" {
+				continue
+			}
+			if net.Instance == "" || strings.EqualFold(net.Instance, inst.Name) || net.Instance == fmt.Sprintf("%d", as) {
+				sb.WriteString(fmt.Sprintf(" network %s\n", strings.TrimSpace(net.Network)))
+				hasNets = true
+			}
+		}
+
+		// Fallback wildcard network if none specified
+		if !hasNets {
+			sb.WriteString(" network 0.0.0.0/0\n")
+		}
+
+		// Redistribution
+		if inst.RedistributeConnected {
+			sb.WriteString(" redistribute connected\n")
+		}
+		if inst.RedistributeStatic {
+			sb.WriteString(" redistribute static\n")
+		}
+		if inst.RedistributeOSPF {
+			sb.WriteString(" redistribute ospf\n")
+		}
+		if inst.RedistributeBGP {
+			sb.WriteString(" redistribute bgp\n")
+		}
+		if inst.Variance > 1 {
+			sb.WriteString(fmt.Sprintf(" variance %d\n", inst.Variance))
+		}
+		if inst.MaximumPaths > 0 && inst.MaximumPaths != 4 {
+			sb.WriteString(fmt.Sprintf(" maximum-paths %d\n", inst.MaximumPaths))
+		}
+		if inst.DefaultMetric > 0 {
+			sb.WriteString(fmt.Sprintf(" default-metric %d 100 255 1 1500\n", inst.DefaultMetric))
+		}
+		if inst.K1 != 0 || inst.K2 != 0 || inst.K3 != 0 || inst.K4 != 0 || inst.K5 != 0 {
+			sb.WriteString(fmt.Sprintf(" metric weights %d %d %d %d %d\n", inst.K1, inst.K2, inst.K3, inst.K4, inst.K5))
+		}
+		sb.WriteString("!\n")
+	}
+
+	sb.WriteString("line vty\n!\nend\n")
+	return sb.String()
+}
+
+func (m *Manager) applyFRREigrpConfig() error {
+	if _, err := exec.LookPath("vtysh"); err != nil {
+		return nil
+	}
+
+	cfgText := m.generateFRREigrpConfig()
+	frrConfPath := "/etc/frr/frr.conf"
+
+	hasActiveEigrp := false
+	for _, inst := range m.config.EIGRPInstances {
+		if !inst.Disabled {
+			hasActiveEigrp = true
+			break
+		}
+	}
+
+	// Ensure eigrpd=yes in /etc/frr/daemons if active
+	if hasActiveEigrp {
+		if data, err := os.ReadFile("/etc/frr/daemons"); err == nil {
+			daemonsContent := string(data)
+			if strings.Contains(daemonsContent, "eigrpd=no") {
+				newContent := strings.Replace(daemonsContent, "eigrpd=no", "eigrpd=yes", 1)
+				_ = os.WriteFile("/etc/frr/daemons", []byte(newContent), 0644)
+				_ = exec.Command("systemctl", "restart", "frr").Run()
+			}
+		}
+	}
+
+	tmpPath := frrConfPath + ".new"
+	if err := os.WriteFile(tmpPath, []byte(cfgText), 0640); err != nil {
+		return err
+	}
+	_ = exec.Command("chown", "frr:frr", tmpPath).Run()
+
+	out, err := exec.Command("vtysh", "-f", tmpPath).CombinedOutput()
+	if err != nil {
+		_ = os.Remove(tmpPath)
+		log.Printf("[DynamicRouting] vtysh -f error: %s (%v)", string(out), err)
+		return fmt.Errorf("EIGRP FRR apply failed: %s: %w", string(out), err)
+	}
+
+	_ = os.Rename(tmpPath, frrConfPath)
+	_ = os.Chmod(frrConfPath, 0640)
+	_ = exec.Command("chown", "frr:frr", frrConfPath).Run()
+
+	return nil
+}
+
+func (m *Manager) ListEIGRPInstances() []EIGRPInstance {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	out, err := exec.Command("vtysh", "-c", "show ip eigrp interfaces").CombinedOutput()
+	runningOutput := string(out)
+
+	res := make([]EIGRPInstance, len(m.config.EIGRPInstances))
+	copy(res, m.config.EIGRPInstances)
+	for i := range res {
+		as := res[i].AS
+		if as <= 0 {
+			as = 100
+		}
+		res[i].Running = (err == nil && strings.Contains(runningOutput, fmt.Sprintf("AS(%d)", as))) && !res[i].Disabled
+		res[i].Enabled = !res[i].Disabled
+	}
+	return res
+}
+
+func (m *Manager) SaveEIGRPInstance(inst EIGRPInstance) (*EIGRPInstance, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if !inst.Disabled {
+		inst.Enabled = true
+	} else {
+		inst.Enabled = false
+	}
+	if inst.ID == "" {
+		inst.ID = fmt.Sprintf("eigrp-inst-%d", time.Now().UnixNano())
+	}
+	if inst.Name == "" {
+		inst.Name = "default"
+	}
+	if inst.AS <= 0 {
+		inst.AS = 100
+	}
+	if inst.Variance <= 0 {
+		inst.Variance = 1
+	}
+	if inst.MaximumPaths <= 0 {
+		inst.MaximumPaths = 4
+	}
+
+	found := false
+	for i, existing := range m.config.EIGRPInstances {
+		if existing.ID == inst.ID || strings.EqualFold(existing.Name, inst.Name) {
+			m.config.EIGRPInstances[i] = inst
+			found = true
+			break
+		}
+	}
+	if !found {
+		m.config.EIGRPInstances = append(m.config.EIGRPInstances, inst)
+	}
+
+	if err := m.save(); err != nil {
+		return nil, err
+	}
+	if err := m.applyFRREigrpConfig(); err != nil {
+		return nil, err
+	}
+	return &inst, nil
+}
+
+func (m *Manager) DeleteEIGRPInstance(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	newInsts := make([]EIGRPInstance, 0, len(m.config.EIGRPInstances))
+	for _, inst := range m.config.EIGRPInstances {
+		if inst.ID == id || inst.Name == id {
+			continue
+		}
+		newInsts = append(newInsts, inst)
+	}
+	m.config.EIGRPInstances = newInsts
+
+	if err := m.save(); err != nil {
+		return err
+	}
+	return m.applyFRREigrpConfig()
+}
+
+func (m *Manager) SetEIGRPInstanceState(id string, disabled bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for i := range m.config.EIGRPInstances {
+		if m.config.EIGRPInstances[i].ID == id || m.config.EIGRPInstances[i].Name == id {
+			m.config.EIGRPInstances[i].Disabled = disabled
+			m.config.EIGRPInstances[i].Enabled = !disabled
+			break
+		}
+	}
+
+	if err := m.save(); err != nil {
+		return err
+	}
+	return m.applyFRREigrpConfig()
+}
+
+func (m *Manager) ListEIGRPInterfaces() []EIGRPInterface {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	res := make([]EIGRPInterface, len(m.config.EIGRPInterfaces))
+	copy(res, m.config.EIGRPInterfaces)
+	return res
+}
+
+func (m *Manager) SaveEIGRPInterface(iface EIGRPInterface) (*EIGRPInterface, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if iface.ID == "" {
+		iface.ID = fmt.Sprintf("eigrp-iface-%d", time.Now().UnixNano())
+	}
+	if iface.Interface == "" {
+		iface.Interface = "*"
+	}
+	if iface.HelloInterval <= 0 {
+		iface.HelloInterval = 5
+	}
+	if iface.HoldTime <= 0 {
+		iface.HoldTime = 15
+	}
+
+	found := false
+	for i, existing := range m.config.EIGRPInterfaces {
+		if existing.ID == iface.ID {
+			m.config.EIGRPInterfaces[i] = iface
+			found = true
+			break
+		}
+	}
+	if !found {
+		m.config.EIGRPInterfaces = append(m.config.EIGRPInterfaces, iface)
+	}
+
+	if err := m.save(); err != nil {
+		return nil, err
+	}
+	if err := m.applyFRREigrpConfig(); err != nil {
+		return nil, err
+	}
+	return &iface, nil
+}
+
+func (m *Manager) DeleteEIGRPInterface(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	newIfaces := make([]EIGRPInterface, 0, len(m.config.EIGRPInterfaces))
+	for _, iface := range m.config.EIGRPInterfaces {
+		if iface.ID == id {
+			continue
+		}
+		newIfaces = append(newIfaces, iface)
+	}
+	m.config.EIGRPInterfaces = newIfaces
+
+	if err := m.save(); err != nil {
+		return err
+	}
+	return m.applyFRREigrpConfig()
+}
+
+func (m *Manager) SetEIGRPInterfaceState(id string, disabled bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for i := range m.config.EIGRPInterfaces {
+		if m.config.EIGRPInterfaces[i].ID == id {
+			m.config.EIGRPInterfaces[i].Disabled = disabled
+			break
+		}
+	}
+
+	if err := m.save(); err != nil {
+		return err
+	}
+	return m.applyFRREigrpConfig()
+}
+
+func (m *Manager) ListEIGRPNetworks() []EIGRPNetwork {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	res := make([]EIGRPNetwork, len(m.config.EIGRPNetworks))
+	copy(res, m.config.EIGRPNetworks)
+	return res
+}
+
+func (m *Manager) SaveEIGRPNetwork(net EIGRPNetwork) (*EIGRPNetwork, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if net.ID == "" {
+		net.ID = fmt.Sprintf("eigrp-net-%d", time.Now().UnixNano())
+	}
+
+	found := false
+	for i, existing := range m.config.EIGRPNetworks {
+		if existing.ID == net.ID {
+			m.config.EIGRPNetworks[i] = net
+			found = true
+			break
+		}
+	}
+	if !found {
+		m.config.EIGRPNetworks = append(m.config.EIGRPNetworks, net)
+	}
+
+	if err := m.save(); err != nil {
+		return nil, err
+	}
+	if err := m.applyFRREigrpConfig(); err != nil {
+		return nil, err
+	}
+	return &net, nil
+}
+
+func (m *Manager) DeleteEIGRPNetwork(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	newNets := make([]EIGRPNetwork, 0, len(m.config.EIGRPNetworks))
+	for _, net := range m.config.EIGRPNetworks {
+		if net.ID == id {
+			continue
+		}
+		newNets = append(newNets, net)
+	}
+	m.config.EIGRPNetworks = newNets
+
+	if err := m.save(); err != nil {
+		return err
+	}
+	return m.applyFRREigrpConfig()
+}
+
+func (m *Manager) ListEIGRPNeighborsLive() []EIGRPNeighborLive {
+	if _, err := exec.LookPath("vtysh"); err != nil {
+		return []EIGRPNeighborLive{}
+	}
+	out, err := exec.Command("vtysh", "-c", "show ip eigrp neighbors").CombinedOutput()
+	if err != nil {
+		return []EIGRPNeighborLive{}
+	}
+
+	lines := strings.Split(string(out), "\n")
+	var res []EIGRPNeighborLive
+	curAS := 0
+
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.Contains(trimmed, "AS(") {
+			if idx := strings.Index(trimmed, "AS("); idx != -1 {
+				sub := trimmed[idx+3:]
+				if endIdx := strings.Index(sub, ")"); endIdx != -1 {
+					fmt.Sscanf(sub[:endIdx], "%d", &curAS)
+				}
+			}
+			continue
+		}
+
+		fields := strings.Fields(trimmed)
+		if len(fields) >= 7 && len(fields[0]) > 0 && fields[0][0] >= '0' && fields[0][0] <= '9' {
+			nbr := EIGRPNeighborLive{
+				AS:        curAS,
+				Address:   fields[1],
+				Interface: fields[2],
+				Uptime:    fields[4],
+			}
+			fmt.Sscanf(fields[3], "%d", &nbr.HoldTime)
+			fmt.Sscanf(fields[5], "%d", &nbr.SRTT)
+			fmt.Sscanf(fields[6], "%d", &nbr.RTO)
+			if len(fields) >= 9 {
+				fmt.Sscanf(fields[8], "%d", &nbr.SeqNum)
+			}
+			res = append(res, nbr)
+		}
+	}
+	return res
+}
+
+func (m *Manager) ListEIGRPTopologyLive() []EIGRPRouteLive {
+	if _, err := exec.LookPath("vtysh"); err != nil {
+		return []EIGRPRouteLive{}
+	}
+	out, err := exec.Command("vtysh", "-c", "show ip eigrp topology").CombinedOutput()
+	if err != nil {
+		return []EIGRPRouteLive{}
+	}
+
+	lines := strings.Split(string(out), "\n")
+	var res []EIGRPRouteLive
+	curAS := 0
+	var curRoute *EIGRPRouteLive
+
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.Contains(trimmed, "AS(") {
+			if idx := strings.Index(trimmed, "AS("); idx != -1 {
+				sub := trimmed[idx+3:]
+				if endIdx := strings.Index(sub, ")"); endIdx != -1 {
+					fmt.Sscanf(sub[:endIdx], "%d", &curAS)
+				}
+			}
+			continue
+		}
+
+		if strings.HasPrefix(trimmed, "P ") || strings.HasPrefix(trimmed, "A ") {
+			fields := strings.Fields(trimmed)
+			if len(fields) >= 2 {
+				r := EIGRPRouteLive{
+					AS:     curAS,
+					State:  fields[0],
+					Prefix: strings.TrimSuffix(fields[1], ","),
+				}
+				for i := 2; i < len(fields)-1; i++ {
+					if fields[i] == "successors," && i > 0 {
+						fmt.Sscanf(fields[i-1], "%d", &r.Successors)
+					}
+					if fields[i] == "is" && i < len(fields)-1 {
+						fmt.Sscanf(strings.TrimSuffix(fields[i+1], ","), "%d", &r.Distance)
+					}
+				}
+				curRoute = &r
+			}
+			continue
+		}
+
+		if strings.HasPrefix(trimmed, "via ") && curRoute != nil {
+			sub := strings.TrimPrefix(trimmed, "via ")
+			parts := strings.Split(sub, ",")
+			if len(parts) >= 2 {
+				curRoute.NextHop = strings.TrimSpace(parts[0])
+				curRoute.Interface = strings.TrimSpace(parts[1])
+			} else {
+				curRoute.NextHop = strings.TrimSpace(sub)
+			}
+			res = append(res, *curRoute)
+			curRoute = nil
+		}
+	}
+	return res
 }

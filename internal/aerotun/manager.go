@@ -16,8 +16,9 @@ type Manager struct {
 	instances map[string]TunnelInstance
 	runners   map[string]*TunnelRunner
 	errors    map[string]string
-	filePath  string
-	health    *healthMonitor
+	filePath       string
+	health         *healthMonitor
+	supervisorStop chan struct{}
 }
 
 func NewManager() *Manager { return NewManagerWithPath(StoragePath) }
@@ -45,6 +46,9 @@ func NewManagerWithPath(path string) *Manager {
 	}
 	m.health = newHealthMonitor(filepath.Join(filepath.Dir(path), "aerotun_health.json"))
 	go m.monitorHealth()
+
+	m.supervisorStop = make(chan struct{})
+	go m.supervisorLoop()
 
 	return m
 }
@@ -344,6 +348,13 @@ func (m *Manager) startRunnerLocked(id string) error {
 }
 
 func (m *Manager) StopAll() {
+	if m.supervisorStop != nil {
+		select {
+		case <-m.supervisorStop:
+		default:
+			close(m.supervisorStop)
+		}
+	}
 	if m.health != nil {
 		m.health.stop()
 	}
@@ -355,6 +366,34 @@ func (m *Manager) StopAll() {
 			runner.Stop()
 		}
 		delete(m.runners, id)
+	}
+}
+
+func (m *Manager) supervisorLoop() {
+	ticker := time.NewTicker(3 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-m.supervisorStop:
+			return
+		case <-ticker.C:
+			m.mu.Lock()
+			for id, inst := range m.instances {
+				if !inst.Disabled {
+					runner := m.runners[id]
+					if runner == nil || !runner.IsRunning() {
+						if err := m.startRunnerLocked(id); err != nil {
+							m.errors[id] = err.Error()
+						} else {
+							delete(m.errors, id)
+							log.Printf("[AeroTUN] Auto-started tunnel %s (%s)", inst.Name, id)
+						}
+					}
+				}
+			}
+			m.mu.Unlock()
+		}
 	}
 }
 
