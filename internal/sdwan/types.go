@@ -42,8 +42,9 @@ type SDWANMember struct {
 	PacketLoss       float64      `json:"packet_loss"`       // Packet loss percentage (0.0 - 100.0)
 	Jitter           float64      `json:"jitter"`            // Latency jitter in ms
 	LastChecked      time.Time    `json:"last_checked"`
-	ConsecutiveFails int          `json:"consecutive_fails"` // Counter for sequential probe failures
-	TableID          int          `json:"table_id"`          // Kernel routing table ID (e.g. 1101)
+	ConsecutiveFails     int          `json:"consecutive_fails"`     // Counter for sequential probe failures
+	ConsecutiveSuccesses int          `json:"consecutive_successes"` // Counter for sequential probe successes
+	TableID              int          `json:"table_id"`              // Kernel routing table ID (e.g. 1101)
 	MarkHex          string       `json:"mark_hex"`          // Fwmark hex string (e.g. "0x5d01")
 	MarkInt          uint32       `json:"mark_int"`          // Fwmark integer
 }

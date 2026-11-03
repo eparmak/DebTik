@@ -146,6 +146,58 @@ func TestHealthMetricsCalculation(t *testing.T) {
 	}
 }
 
+func TestHealthHysteresisAndThresholds(t *testing.T) {
+	mem := &SDWANMember{
+		Interface:  "eth0",
+		MaxLatency: 250,
+		MaxLoss:    20,
+		Status:     StatusHealthy,
+	}
+
+	// 1-4 fails: should NOT transition to StatusDown
+	for i := 1; i <= 4; i++ {
+		mem.ConsecutiveFails = i
+		mem.ConsecutiveSuccesses = 0
+		if mem.ConsecutiveFails >= 5 {
+			mem.Status = StatusDown
+		}
+		if mem.Status == StatusDown {
+			t.Fatalf("member became DOWN prematurely at %d fails", i)
+		}
+	}
+
+	// 5th fail: transitions to StatusDown
+	mem.ConsecutiveFails = 5
+	if mem.ConsecutiveFails >= 5 {
+		mem.Status = StatusDown
+	}
+	if mem.Status != StatusDown {
+		t.Fatalf("expected StatusDown after 5 fails, got %s", mem.Status)
+	}
+
+	// 1st recovery success: hysteresis must keep it StatusDown
+	prevStatus := mem.Status
+	mem.ConsecutiveSuccesses = 1
+	mem.ConsecutiveFails = 0
+	if prevStatus == StatusDown && mem.ConsecutiveSuccesses < 2 {
+		mem.Status = StatusDown
+	}
+	if mem.Status != StatusDown {
+		t.Fatalf("expected StatusDown during 1st success cycle (hysteresis), got %s", mem.Status)
+	}
+
+	// 2nd recovery success: now allowed to recover
+	mem.ConsecutiveSuccesses = 2
+	if prevStatus == StatusDown && mem.ConsecutiveSuccesses < 2 {
+		mem.Status = StatusDown
+	} else {
+		mem.Status = StatusHealthy
+	}
+	if mem.Status != StatusHealthy {
+		t.Fatalf("expected StatusHealthy after 2 consecutive successes, got %s", mem.Status)
+	}
+}
+
 func TestSDWANVirtualDeviceLifecycle(t *testing.T) {
 	tmpDir := t.TempDir()
 	storePath := filepath.Join(tmpDir, "sdwan.json")

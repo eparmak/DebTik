@@ -106,15 +106,20 @@ func (h *HealthMonitor) runProbeIteration(groups []*SDWANGroup) {
 			// Calculate telemetry
 			m.LastChecked = time.Now()
 			if success {
+				m.ConsecutiveSuccesses++
 				m.ConsecutiveFails = 0
 			} else {
 				m.ConsecutiveFails++
+				m.ConsecutiveSuccesses = 0
 			}
 
 			h.calculateMetrics(m, history)
 
-			// Determine status based on SLA thresholds
-			if m.ConsecutiveFails >= 3 {
+			// Determine status based on SLA thresholds with anti-flapping hysteresis
+			if m.ConsecutiveFails >= 5 {
+				m.Status = StatusDown
+			} else if prevStatus == StatusDown && m.ConsecutiveSuccesses < 2 {
+				// Require 2 consecutive successful probe cycles before recovering from DOWN
 				m.Status = StatusDown
 			} else {
 				maxLat := float64(m.MaxLatency)
@@ -149,15 +154,21 @@ func (h *HealthMonitor) runProbeIteration(groups []*SDWANGroup) {
 }
 
 func (h *HealthMonitor) executeProbe(iface, target string) (float64, bool) {
-	// ping -c 1 -W 2 -I <iface> <target>
-	cmd := exec.Command("ping", "-c", "1", "-W", "2", "-I", iface, target)
+	// Sanitize probe target: fallback if empty, ending in .0, or known rate-limited anycast target
+	cleanTarget := strings.TrimSpace(target)
+	if cleanTarget == "" || cleanTarget == "188.114.97.0" || strings.HasSuffix(cleanTarget, ".0") {
+		cleanTarget = "1.1.1.1"
+	}
+
+	// ping -c 2 -W 2 -i 0.2 -I <iface> <cleanTarget>
+	cmd := exec.Command("ping", "-c", "2", "-W", "2", "-i", "0.2", "-I", iface, cleanTarget)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return 0, false
 	}
 
 	str := string(out)
-	if !strings.Contains(str, "1 received") && !strings.Contains(str, "1 packets received") {
+	if strings.Contains(str, "100% packet loss") || strings.Contains(str, " 0 received") || strings.Contains(str, "0 packets received") {
 		return 0, false
 	}
 

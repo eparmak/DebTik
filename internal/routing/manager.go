@@ -896,6 +896,43 @@ func normalizeDst(dst string) string {
 	return dst
 }
 
+func detectGatewayForInterface(ifaceName string) string {
+	link, err := netlink.LinkByName(ifaceName)
+	if err == nil {
+		routes, err := netlink.RouteList(link, netlink.FAMILY_V4)
+		if err == nil {
+			for _, r := range routes {
+				if (r.Dst == nil || r.Dst.IP.IsUnspecified()) && r.Gw != nil && !r.Gw.IsUnspecified() {
+					return r.Gw.String()
+				}
+			}
+			for _, r := range routes {
+				if r.Gw != nil && !r.Gw.IsUnspecified() {
+					return r.Gw.String()
+				}
+			}
+		}
+	}
+	out, err := exec.Command("ip", "route", "show", "dev", ifaceName).CombinedOutput()
+	if err == nil {
+		lines := strings.Split(string(out), "\n")
+		for _, l := range lines {
+			if strings.Contains(l, "via ") {
+				fields := strings.Fields(l)
+				for i, f := range fields {
+					if f == "via" && i+1 < len(fields) {
+						gw := fields[i+1]
+						if net.ParseIP(gw) != nil {
+							return gw
+						}
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
 func (m *RoutingManager) syncRouteGroupToKernel(dstAddress, routingTable string, distance int) error {
 	normDst := normalizeDst(dstAddress)
 	tbl := strings.TrimSpace(routingTable)
@@ -985,18 +1022,27 @@ func (m *RoutingManager) syncRouteGroupToKernel(dstAddress, routingTable string,
 			args = []string{"route", "replace", "blackhole", normDst}
 		} else {
 			args = []string{"route", "replace", normDst}
+			iface := strings.TrimSpace(r.Interface)
 			if gw != "" {
 				if net.ParseIP(gw) != nil {
 					args = append(args, "via", gw)
 				} else {
-					args = append(args, "dev", gw)
+					// Gateway field contains an interface name
+					targetDev := gw
+					if iface == "" {
+						iface = targetDev
+					}
+					if detectedGw := detectGatewayForInterface(targetDev); detectedGw != "" {
+						args = append(args, "via", detectedGw)
+					} else {
+						args = append(args, "dev", targetDev)
+					}
 				}
 			}
-			iface := strings.TrimSpace(r.Interface)
-			if iface != "" && gw != iface && (gw == "" || net.ParseIP(gw) != nil) {
+			if iface != "" && (gw == "" || net.ParseIP(gw) != nil || (gw != "" && detectGatewayForInterface(gw) != "")) {
 				args = append(args, "dev", iface)
 			}
-			if gw != "" && iface != "" && net.ParseIP(gw) != nil {
+			if iface != "" && (gw != "" || detectGatewayForInterface(iface) != "") {
 				args = append(args, "onlink")
 			}
 		}
@@ -1028,18 +1074,19 @@ func (m *RoutingManager) syncRouteGroupToKernel(dstAddress, routingTable string,
 	for _, r := range activeRoutes {
 		args = append(args, "nexthop")
 		gw := strings.TrimSpace(r.Gateway)
-		if gw != "" && net.ParseIP(gw) != nil {
-			args = append(args, "via", gw)
-		}
 		iface := strings.TrimSpace(r.Interface)
 		if iface == "" && gw != "" && net.ParseIP(gw) == nil {
 			iface = gw
 		}
-		if iface != "" {
-			args = append(args, "dev", iface)
+		if gw != "" && net.ParseIP(gw) != nil {
+			args = append(args, "via", gw)
+		} else if iface != "" {
+			if detectedGw := detectGatewayForInterface(iface); detectedGw != "" {
+				args = append(args, "via", detectedGw)
+			}
 		}
-		if gw != "" && iface != "" && net.ParseIP(gw) != nil {
-			args = append(args, "onlink")
+		if iface != "" {
+			args = append(args, "dev", iface, "onlink")
 		}
 		args = append(args, "weight", "1")
 	}
