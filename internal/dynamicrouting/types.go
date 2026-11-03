@@ -1,5 +1,11 @@
 package dynamicrouting
 
+import (
+	"encoding/json"
+	"strconv"
+	"strings"
+)
+
 // BGPInstance represents global BGP settings (/routing bgp instance)
 type BGPInstance struct {
 	Enabled               bool   `json:"enabled"`
@@ -126,6 +132,39 @@ type OSPFInstance struct {
 	OriginateDefault      string `json:"originate_default,omitempty"` // "never", "if-installed", "always"
 	DefaultMetric         int    `json:"default_metric"`
 	Running               bool   `json:"running"`
+}
+
+// UnmarshalJSON supports both int (2, 3) and string ("2", "3", "ospfv2", "ospfv3") for Version.
+func (o *OSPFInstance) UnmarshalJSON(data []byte) error {
+	type Alias OSPFInstance
+	aux := struct {
+		RawVersion interface{} `json:"version"`
+		*Alias
+	}{
+		Alias: (*Alias)(o),
+	}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	switch v := aux.RawVersion.(type) {
+	case float64:
+		o.Version = int(v)
+	case int:
+		o.Version = v
+	case string:
+		vStr := strings.ToLower(strings.TrimSpace(v))
+		if strings.Contains(vStr, "3") || strings.Contains(vStr, "v3") || vStr == "ipv6" {
+			o.Version = 3
+		} else if strings.Contains(vStr, "2") || strings.Contains(vStr, "v2") || vStr == "ipv4" {
+			o.Version = 2
+		} else if parsed, err := strconv.Atoi(vStr); err == nil {
+			o.Version = parsed
+		}
+	}
+	if o.Version <= 0 {
+		o.Version = 2
+	}
+	return nil
 }
 
 // OSPFArea represents an OSPF area (/routing ospf area)
@@ -309,6 +348,39 @@ type RIPInstance struct {
 	TimeoutTime           int    `json:"timeout_time"`           // default 180
 	GarbageTime           int    `json:"garbage_time"`           // default 120
 	Running               bool   `json:"running"`
+}
+
+// UnmarshalJSON supports both int (2, 1) and string ("2", "1", "rip2", "ripng") for Version.
+func (r *RIPInstance) UnmarshalJSON(data []byte) error {
+	type Alias RIPInstance
+	aux := struct {
+		RawVersion interface{} `json:"version"`
+		*Alias
+	}{
+		Alias: (*Alias)(r),
+	}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	switch v := aux.RawVersion.(type) {
+	case float64:
+		r.Version = int(v)
+	case int:
+		r.Version = v
+	case string:
+		vStr := strings.ToLower(strings.TrimSpace(v))
+		if strings.Contains(vStr, "ng") || strings.Contains(vStr, "v1") || vStr == "1" || vStr == "ipv6" {
+			r.Version = 1
+		} else if strings.Contains(vStr, "2") || vStr == "ipv4" {
+			r.Version = 2
+		} else if parsed, err := strconv.Atoi(vStr); err == nil {
+			r.Version = parsed
+		}
+	}
+	if r.Version == 0 {
+		r.Version = 2
+	}
+	return nil
 }
 
 // RIPInterface represents a RIP interface template (/routing rip interface)

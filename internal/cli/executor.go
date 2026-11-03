@@ -2835,7 +2835,14 @@ func (e *Executor) handleRIPInstance(parts []string, user *auth.PublicUser) stri
 		}
 		ver := 2
 		if v, ok := params["version"]; ok {
-			fmt.Sscanf(v, "%d", &ver)
+			vLower := strings.ToLower(strings.TrimSpace(v))
+			if strings.Contains(vLower, "ng") || vLower == "1" || vLower == "ripng" || vLower == "ipv6" {
+				ver = 1
+			} else if strings.Contains(vLower, "2") || vLower == "rip2" || vLower == "ipv4" {
+				ver = 2
+			} else {
+				fmt.Sscanf(v, "%d", &ver)
+			}
 		}
 		inst := dynamicrouting.RIPInstance{
 			Name:                  name,
