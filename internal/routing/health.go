@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"debtik/internal/sdwan"
 	"github.com/vishvananda/netlink"
 )
 
@@ -167,6 +168,18 @@ func (m *RoutingManager) checkAllRoutesHealth(now time.Time) {
 		iface := r.Interface
 		if iface == "" && r.Gateway != "" {
 			iface = resolveGatewayInterface(r.Gateway)
+		}
+
+		// If this route is bound to an SD-WAN group, resolve egress interface to the group's active member
+		if sdwan.IsSDWANGroup(iface) || sdwan.IsSDWANGroup(r.Gateway) {
+			targetSDWAN := iface
+			if !sdwan.IsSDWANGroup(targetSDWAN) {
+				targetSDWAN = r.Gateway
+			}
+			resolved, ok := sdwan.ResolveGroupForRouting(targetSDWAN)
+			if ok && len(resolved) > 0 {
+				iface = resolved[0].Interface
+			}
 		}
 
 		// Threshold

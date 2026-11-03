@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"debtik/internal/sdwan"
 )
 
 func TestDeduplicationOnLoad(t *testing.T) {
@@ -387,4 +389,100 @@ func TestMultipathMixedNexthopFlags(t *testing.T) {
 	// Cleanup
 	_ = mgr.DeleteRoute(r1.ID)
 	_ = mgr.DeleteRoute(r2.ID)
+}
+
+func TestSDWANRouteGroupResolution(t *testing.T) {
+	tmpDir := t.TempDir()
+	sdwanPath := filepath.Join(tmpDir, "sdwan.json")
+	sdwanMgr := sdwan.NewManager(sdwanPath)
+	defer sdwanMgr.Stop()
+
+	// 1. Create failover group
+	group := &sdwan.SDWANGroup{
+		ID:   "sdwan-grp-test",
+		Name: "sdwan-test",
+		Mode: sdwan.ModeFailover,
+		Members: []*sdwan.SDWANMember{
+			{
+				ID:        "mem-1",
+				Interface: "Fibergrid",
+				Gateway:   "100.68.0.1",
+				Priority:  1,
+				Status:    sdwan.StatusHealthy,
+			},
+			{
+				ID:        "mem-2",
+				Interface: "wgx-Space",
+				Gateway:   "",
+				Priority:  2,
+				Status:    sdwan.StatusHealthy,
+			},
+		},
+	}
+	if err := sdwanMgr.Save(group); err != nil {
+		t.Fatalf("failed to save sdwan test group: %v", err)
+	}
+
+	// 2. Test resolution when primary is healthy
+	nhList, ok := sdwan.ResolveGroupForRouting("sdwan-test")
+	if !ok || len(nhList) != 1 {
+		t.Fatalf("expected 1 resolved nexthop, got %d (ok=%v)", len(nhList), ok)
+	}
+	if nhList[0].Interface != "Fibergrid" || nhList[0].Gateway != "100.68.0.1" {
+		t.Fatalf("expected Fibergrid via 100.68.0.1, got %s via %s", nhList[0].Interface, nhList[0].Gateway)
+	}
+
+	// 3. Mark primary as DOWN and verify automatic failover to wgx-Space
+	group.Members[0].Status = sdwan.StatusDown
+	if err := sdwanMgr.Save(group); err != nil {
+		t.Fatalf("failed to update sdwan group: %v", err)
+	}
+
+	nhListAfter, ok := sdwan.ResolveGroupForRouting("sdwan-test")
+	if !ok || len(nhListAfter) != 1 {
+		t.Fatalf("expected 1 resolved nexthop after failover, got %d", len(nhListAfter))
+	}
+	if nhListAfter[0].Interface != "wgx-Space" {
+		t.Fatalf("expected failover to wgx-Space, got %s", nhListAfter[0].Interface)
+	}
+
+	// 4. Test RoutingManager saving a static route mapped to SD-WAN group
+	routesPath := filepath.Join(tmpDir, "static_routes.json")
+	rulesPath := filepath.Join(tmpDir, "policy_rules.json")
+	customPath := filepath.Join(tmpDir, "custom_tables.json")
+
+	StaticRoutesStorePath = routesPath
+	PolicyRulesStorePath = rulesPath
+	CustomTablesStorePath = customPath
+
+	mgr := NewRoutingManager()
+	defer mgr.Stop()
+
+	sdwanRoute := RouteItem{
+		DstAddress:   "198.51.200.0/24",
+		Interface:    "sdwan-test",
+		RoutingTable: "main",
+		Distance:     5,
+	}
+	if err := mgr.SaveRoute(&sdwanRoute); err != nil {
+		t.Fatalf("failed to save static route pointing to SD-WAN group: %v", err)
+	}
+
+	// Verify route is present and active
+	routes := mgr.ListRoutes()
+	found := false
+	for _, r := range routes {
+		if r.DstAddress == "198.51.200.0/24" {
+			found = true
+			if r.Interface != "sdwan-test" {
+				t.Errorf("expected route interface sdwan-test, got %s", r.Interface)
+			}
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("SD-WAN static route not found in ListRoutes")
+	}
+
+	_ = mgr.DeleteRoute(sdwanRoute.ID)
 }

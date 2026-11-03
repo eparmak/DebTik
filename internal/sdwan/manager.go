@@ -16,6 +16,40 @@ const DefaultStorePath = "/etc/debtik/sdwan.json"
 // Global resolver registered for firewall integration
 var GlobalManager *Manager
 
+// ResolvedRouteNexthop represents a target egress interface/gateway for routing.
+type ResolvedRouteNexthop struct {
+	Gateway   string `json:"gateway"`
+	Interface string `json:"interface"`
+	Weight    int    `json:"weight"`
+}
+
+var (
+	stateChangeCallbacks []func()
+	stateChangeMu        sync.Mutex
+)
+
+// RegisterStateChangeCallback registers a function to be invoked when SD-WAN link health or topology changes.
+func RegisterStateChangeCallback(cb func()) {
+	if cb == nil {
+		return
+	}
+	stateChangeMu.Lock()
+	defer stateChangeMu.Unlock()
+	stateChangeCallbacks = append(stateChangeCallbacks, cb)
+}
+
+// NotifyStateChange invokes all registered state change callbacks.
+func NotifyStateChange() {
+	stateChangeMu.Lock()
+	cbs := make([]func(), len(stateChangeCallbacks))
+	copy(cbs, stateChangeCallbacks)
+	stateChangeMu.Unlock()
+
+	for _, cb := range cbs {
+		go cb()
+	}
+}
+
 // Manager coordinates SD-WAN group configurations, kernel routing, and SLA health monitoring.
 type Manager struct {
 	mu        sync.RWMutex
@@ -43,6 +77,7 @@ func NewManager(customStore ...string) *Manager {
 		groups := mgr.listLocked()
 		mgr.mu.RUnlock()
 		_ = mgr.engine.Sync(groups)
+		NotifyStateChange()
 	})
 
 	mgr.load()
@@ -201,6 +236,7 @@ func (m *Manager) Save(g *SDWANGroup) error {
 func (m *Manager) syncLocked() error {
 	err := m.engine.Sync(m.listLocked())
 	_ = m.save()
+	NotifyStateChange()
 	return err
 }
 
@@ -486,5 +522,180 @@ func (m *Manager) RenameInterface(oldName, newName string) {
 	if modified {
 		_ = m.save()
 		_ = m.engine.Sync(m.listLocked())
+		NotifyStateChange()
 	}
+}
+
+// ResolveGroupForRouting resolves an SD-WAN group name or ID to active egress nexthops for kernel routing.
+func (m *Manager) ResolveGroupForRouting(groupNameOrID string) ([]ResolvedRouteNexthop, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	g := m.findLocked(groupNameOrID)
+	if g == nil || g.Disabled || len(g.Members) == 0 {
+		return nil, false
+	}
+
+	var candidates []*SDWANMember
+	for _, mem := range g.Members {
+		if !mem.Disabled && mem.Interface != "" {
+			candidates = append(candidates, mem)
+		}
+	}
+	if len(candidates) == 0 {
+		return nil, false
+	}
+
+	var online []*SDWANMember
+	for _, mem := range candidates {
+		if mem.Status != StatusDown {
+			online = append(online, mem)
+		}
+	}
+	// Fallback to all enabled candidates if all are down so traffic isn't completely blackholed
+	if len(online) == 0 {
+		online = candidates
+	}
+
+	switch g.Mode {
+	case ModeFailover:
+		// Sort by priority (1 is highest priority)
+		sort.Slice(online, func(i, j int) bool {
+			p1, p2 := online[i].Priority, online[j].Priority
+			if p1 <= 0 {
+				p1 = 100
+			}
+			if p2 <= 0 {
+				p2 = 100
+			}
+			return p1 < p2
+		})
+		primary := online[0]
+		gw := primary.Gateway
+		if gw == "" {
+			gw = m.engine.detectInterfaceGateway(primary.Interface)
+		}
+		return []ResolvedRouteNexthop{{
+			Gateway:   gw,
+			Interface: primary.Interface,
+			Weight:    1,
+		}}, true
+
+	case ModeLowestLatency:
+		best := online[0]
+		for _, mem := range online[1:] {
+			if mem.LiveLatency > 0 && (best.LiveLatency <= 0 || mem.LiveLatency < best.LiveLatency) {
+				best = mem
+			}
+		}
+		gw := best.Gateway
+		if gw == "" {
+			gw = m.engine.detectInterfaceGateway(best.Interface)
+		}
+		return []ResolvedRouteNexthop{{
+			Gateway:   gw,
+			Interface: best.Interface,
+			Weight:    1,
+		}}, true
+
+	case ModeLowestLoss:
+		best := online[0]
+		for _, mem := range online[1:] {
+			if mem.PacketLoss < best.PacketLoss {
+				best = mem
+			}
+		}
+		gw := best.Gateway
+		if gw == "" {
+			gw = m.engine.detectInterfaceGateway(best.Interface)
+		}
+		return []ResolvedRouteNexthop{{
+			Gateway:   gw,
+			Interface: best.Interface,
+			Weight:    1,
+		}}, true
+
+	case ModeWeighted, ModePCC:
+		fallthrough
+	default:
+		var res []ResolvedRouteNexthop
+		for _, mem := range online {
+			gw := mem.Gateway
+			if gw == "" {
+				gw = m.engine.detectInterfaceGateway(mem.Interface)
+			}
+			w := mem.Weight
+			if w <= 0 {
+				w = 1
+			}
+			res = append(res, ResolvedRouteNexthop{
+				Gateway:   gw,
+				Interface: mem.Interface,
+				Weight:    w,
+			})
+		}
+		return res, true
+	}
+}
+
+// ResolveGroupForRouting resolves an SD-WAN group name or ID via GlobalManager or file fallback.
+func ResolveGroupForRouting(groupNameOrID string) ([]ResolvedRouteNexthop, bool) {
+	if GlobalManager != nil {
+		return GlobalManager.ResolveGroupForRouting(groupNameOrID)
+	}
+
+	// Fallback to reading file if GlobalManager is not yet initialized
+	data, err := os.ReadFile(DefaultStorePath)
+	if err != nil {
+		return nil, false
+	}
+	var groups []*SDWANGroup
+	if err := json.Unmarshal(data, &groups); err != nil {
+		return nil, false
+	}
+	for _, g := range groups {
+		if strings.EqualFold(g.Name, groupNameOrID) || g.ID == groupNameOrID {
+			if g.Disabled || len(g.Members) == 0 {
+				return nil, false
+			}
+			var res []ResolvedRouteNexthop
+			for _, m := range g.Members {
+				if !m.Disabled && m.Interface != "" {
+					res = append(res, ResolvedRouteNexthop{
+						Gateway:   m.Gateway,
+						Interface: m.Interface,
+						Weight:    m.Weight,
+					})
+				}
+			}
+			return res, len(res) > 0
+		}
+	}
+	return nil, false
+}
+
+// IsSDWANGroup reports whether the given name corresponds to an active or configured SD-WAN group.
+func IsSDWANGroup(name string) bool {
+	clean := strings.TrimSpace(name)
+	if clean == "" {
+		return false
+	}
+	if GlobalManager != nil {
+		return GlobalManager.Has(clean)
+	}
+
+	data, err := os.ReadFile(DefaultStorePath)
+	if err != nil {
+		return false
+	}
+	var groups []*SDWANGroup
+	if err := json.Unmarshal(data, &groups); err != nil {
+		return false
+	}
+	for _, g := range groups {
+		if strings.EqualFold(g.Name, clean) || g.ID == clean {
+			return true
+		}
+	}
+	return false
 }
