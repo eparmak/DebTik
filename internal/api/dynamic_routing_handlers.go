@@ -633,3 +633,504 @@ func (s *Server) handleSetASListState(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "disabled": req.Disabled})
 }
+
+// -------------------------------------------------------------
+// RIP Handlers (/api/routing/rip/*)
+// -------------------------------------------------------------
+
+func (s *Server) handleListRIPInstances(w http.ResponseWriter, r *http.Request) {
+	insts := s.dynRoutingMgr.ListRIPInstances()
+	if insts == nil {
+		insts = []dynamicrouting.RIPInstance{}
+	}
+	writeJSON(w, http.StatusOK, insts)
+}
+
+func (s *Server) handleSaveRIPInstance(w http.ResponseWriter, r *http.Request) {
+	var inst dynamicrouting.RIPInstance
+	if err := json.NewDecoder(r.Body).Decode(&inst); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	res, err := s.dynRoutingMgr.SaveRIPInstance(inst)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleDeleteRIPInstance(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing instance ID"})
+		return
+	}
+	if err := s.dynRoutingMgr.DeleteRIPInstance(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleSetRIPInstanceState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Disabled bool `json:"disabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	if err := s.dynRoutingMgr.SetRIPInstanceState(id, req.Disabled); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "disabled": req.Disabled})
+}
+
+func (s *Server) handleListRIPInterfaces(w http.ResponseWriter, r *http.Request) {
+	ifaces := s.dynRoutingMgr.ListRIPInterfaces()
+	if ifaces == nil {
+		ifaces = []dynamicrouting.RIPInterface{}
+	}
+	writeJSON(w, http.StatusOK, ifaces)
+}
+
+func (s *Server) handleSaveRIPInterface(w http.ResponseWriter, r *http.Request) {
+	var iface dynamicrouting.RIPInterface
+	if err := json.NewDecoder(r.Body).Decode(&iface); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	res, err := s.dynRoutingMgr.SaveRIPInterface(iface)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleDeleteRIPInterface(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing interface ID"})
+		return
+	}
+	if err := s.dynRoutingMgr.DeleteRIPInterface(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleSetRIPInterfaceState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Disabled bool `json:"disabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	if err := s.dynRoutingMgr.SetRIPInterfaceState(id, req.Disabled); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "disabled": req.Disabled})
+}
+
+func (s *Server) handleListRIPNeighbors(w http.ResponseWriter, r *http.Request) {
+	nbrs := s.dynRoutingMgr.ListRIPNeighbors()
+	if nbrs == nil {
+		nbrs = []dynamicrouting.RIPNeighbor{}
+	}
+	writeJSON(w, http.StatusOK, nbrs)
+}
+
+func (s *Server) handleSaveRIPNeighbor(w http.ResponseWriter, r *http.Request) {
+	var nbr dynamicrouting.RIPNeighbor
+	if err := json.NewDecoder(r.Body).Decode(&nbr); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	res, err := s.dynRoutingMgr.SaveRIPNeighbor(nbr)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleDeleteRIPNeighbor(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing neighbor ID"})
+		return
+	}
+	if err := s.dynRoutingMgr.DeleteRIPNeighbor(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleGetRIPNeighborsLive(w http.ResponseWriter, r *http.Request) {
+	nbrs := s.dynRoutingMgr.GetRIPNeighbors()
+	if nbrs == nil {
+		nbrs = []dynamicrouting.RIPNeighborLive{}
+	}
+	writeJSON(w, http.StatusOK, nbrs)
+}
+
+func (s *Server) handleGetRIPRoutes(w http.ResponseWriter, r *http.Request) {
+	rts := s.dynRoutingMgr.GetRIPRoutes()
+	if rts == nil {
+		rts = []dynamicrouting.RIPRoute{}
+	}
+	writeJSON(w, http.StatusOK, rts)
+}
+
+// -------------------------------------------------------------
+// BFD Handlers (/api/routing/bfd/*)
+// -------------------------------------------------------------
+
+func (s *Server) handleGetBFDInstance(w http.ResponseWriter, r *http.Request) {
+	inst := s.dynRoutingMgr.GetBFDInstance()
+	writeJSON(w, http.StatusOK, inst)
+}
+
+func (s *Server) handleSaveBFDInstance(w http.ResponseWriter, r *http.Request) {
+	var inst dynamicrouting.BFDInstance
+	if err := json.NewDecoder(r.Body).Decode(&inst); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	if err := s.dynRoutingMgr.SaveBFDInstance(inst); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.dynRoutingMgr.GetBFDInstance())
+}
+
+func (s *Server) handleListBFDInterfaces(w http.ResponseWriter, r *http.Request) {
+	ifaces := s.dynRoutingMgr.ListBFDInterfaces()
+	if ifaces == nil {
+		ifaces = []dynamicrouting.BFDInterface{}
+	}
+	writeJSON(w, http.StatusOK, ifaces)
+}
+
+func (s *Server) handleSaveBFDInterface(w http.ResponseWriter, r *http.Request) {
+	var iface dynamicrouting.BFDInterface
+	if err := json.NewDecoder(r.Body).Decode(&iface); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	res, err := s.dynRoutingMgr.SaveBFDInterface(iface)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleDeleteBFDInterface(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing interface ID"})
+		return
+	}
+	if err := s.dynRoutingMgr.DeleteBFDInterface(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleSetBFDInterfaceState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Disabled bool `json:"disabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	if err := s.dynRoutingMgr.SetBFDInterfaceState(id, req.Disabled); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "disabled": req.Disabled})
+}
+
+func (s *Server) handleListBFDNeighbors(w http.ResponseWriter, r *http.Request) {
+	nbrs := s.dynRoutingMgr.ListBFDNeighbors()
+	if nbrs == nil {
+		nbrs = []dynamicrouting.BFDNeighbor{}
+	}
+	writeJSON(w, http.StatusOK, nbrs)
+}
+
+func (s *Server) handleSaveBFDNeighbor(w http.ResponseWriter, r *http.Request) {
+	var nbr dynamicrouting.BFDNeighbor
+	if err := json.NewDecoder(r.Body).Decode(&nbr); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	res, err := s.dynRoutingMgr.SaveBFDNeighbor(nbr)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleDeleteBFDNeighbor(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing neighbor ID"})
+		return
+	}
+	if err := s.dynRoutingMgr.DeleteBFDNeighbor(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleGetBFDSessions(w http.ResponseWriter, r *http.Request) {
+	sessions := s.dynRoutingMgr.GetBFDSessions()
+	if sessions == nil {
+		sessions = []dynamicrouting.BFDSession{}
+	}
+	writeJSON(w, http.StatusOK, sessions)
+}
+
+// -------------------------------------------------------------
+// Babel Handlers (/api/routing/babel/*)
+// -------------------------------------------------------------
+
+func (s *Server) handleListBabelInstances(w http.ResponseWriter, r *http.Request) {
+	insts := s.dynRoutingMgr.ListBabelInstances()
+	if insts == nil {
+		insts = []dynamicrouting.BabelInstance{}
+	}
+	writeJSON(w, http.StatusOK, insts)
+}
+
+func (s *Server) handleSaveBabelInstance(w http.ResponseWriter, r *http.Request) {
+	var inst dynamicrouting.BabelInstance
+	if err := json.NewDecoder(r.Body).Decode(&inst); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	res, err := s.dynRoutingMgr.SaveBabelInstance(inst)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleDeleteBabelInstance(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing instance ID"})
+		return
+	}
+	if err := s.dynRoutingMgr.DeleteBabelInstance(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleSetBabelInstanceState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Disabled bool `json:"disabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	if err := s.dynRoutingMgr.SetBabelInstanceState(id, req.Disabled); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "disabled": req.Disabled})
+}
+
+func (s *Server) handleListBabelInterfaces(w http.ResponseWriter, r *http.Request) {
+	ifaces := s.dynRoutingMgr.ListBabelInterfaces()
+	if ifaces == nil {
+		ifaces = []dynamicrouting.BabelInterface{}
+	}
+	writeJSON(w, http.StatusOK, ifaces)
+}
+
+func (s *Server) handleSaveBabelInterface(w http.ResponseWriter, r *http.Request) {
+	var iface dynamicrouting.BabelInterface
+	if err := json.NewDecoder(r.Body).Decode(&iface); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	res, err := s.dynRoutingMgr.SaveBabelInterface(iface)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleDeleteBabelInterface(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing interface ID"})
+		return
+	}
+	if err := s.dynRoutingMgr.DeleteBabelInterface(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleSetBabelInterfaceState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Disabled bool `json:"disabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	if err := s.dynRoutingMgr.SetBabelInterfaceState(id, req.Disabled); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "disabled": req.Disabled})
+}
+
+func (s *Server) handleGetBabelNeighbors(w http.ResponseWriter, r *http.Request) {
+	nbrs := s.dynRoutingMgr.GetBabelNeighbors()
+	if nbrs == nil {
+		nbrs = []dynamicrouting.BabelNeighbor{}
+	}
+	writeJSON(w, http.StatusOK, nbrs)
+}
+
+func (s *Server) handleGetBabelRoutes(w http.ResponseWriter, r *http.Request) {
+	rts := s.dynRoutingMgr.GetBabelRoutes()
+	if rts == nil {
+		rts = []dynamicrouting.BabelRoute{}
+	}
+	writeJSON(w, http.StatusOK, rts)
+}
+
+// -------------------------------------------------------------
+// RAdv Handlers (/api/routing/radv/*)
+// -------------------------------------------------------------
+
+func (s *Server) handleListRAdvInstances(w http.ResponseWriter, r *http.Request) {
+	insts := s.dynRoutingMgr.ListRAdvInstances()
+	if insts == nil {
+		insts = []dynamicrouting.RAdvInstance{}
+	}
+	writeJSON(w, http.StatusOK, insts)
+}
+
+func (s *Server) handleSaveRAdvInstance(w http.ResponseWriter, r *http.Request) {
+	var inst dynamicrouting.RAdvInstance
+	if err := json.NewDecoder(r.Body).Decode(&inst); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	res, err := s.dynRoutingMgr.SaveRAdvInstance(inst)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleDeleteRAdvInstance(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing instance ID"})
+		return
+	}
+	if err := s.dynRoutingMgr.DeleteRAdvInstance(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleSetRAdvInstanceState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Disabled bool `json:"disabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	if err := s.dynRoutingMgr.SetRAdvInstanceState(id, req.Disabled); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "disabled": req.Disabled})
+}
+
+func (s *Server) handleListRAdvInterfaces(w http.ResponseWriter, r *http.Request) {
+	ifaces := s.dynRoutingMgr.ListRAdvInterfaces()
+	if ifaces == nil {
+		ifaces = []dynamicrouting.RAdvInterface{}
+	}
+	writeJSON(w, http.StatusOK, ifaces)
+}
+
+func (s *Server) handleSaveRAdvInterface(w http.ResponseWriter, r *http.Request) {
+	var iface dynamicrouting.RAdvInterface
+	if err := json.NewDecoder(r.Body).Decode(&iface); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+	res, err := s.dynRoutingMgr.SaveRAdvInterface(iface)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleDeleteRAdvInterface(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing interface ID"})
+		return
+	}
+	if err := s.dynRoutingMgr.DeleteRAdvInterface(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (s *Server) handleSetRAdvInterfaceState(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Disabled bool `json:"disabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON"})
+		return
+	}
+	if err := s.dynRoutingMgr.SetRAdvInterfaceState(id, req.Disabled); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"status": "success", "disabled": req.Disabled})
+}

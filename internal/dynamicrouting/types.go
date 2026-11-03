@@ -166,6 +166,7 @@ type OSPFInterface struct {
 	Passive       bool   `json:"passive"`
 	Auth          string `json:"auth,omitempty"`       // none, simple, md5
 	AuthKey       string `json:"auth_key,omitempty"`
+	UseBFD        bool   `json:"use_bfd,omitempty"`
 	Disabled      bool   `json:"disabled"`
 	Comment       string `json:"comment,omitempty"`
 
@@ -288,6 +289,189 @@ type RoutingFilterASList struct {
 	Comment  string `json:"comment,omitempty"`
 }
 
+// RIPInstance represents a RIP routing instance (/routing rip instance)
+type RIPInstance struct {
+	ID                    string `json:"id"`
+	Name                  string `json:"name"`                   // e.g. "default"
+	Version               int    `json:"version"`                // 2 for IPv4, 1 for RIPng IPv6 (default 2)
+	VRF                   string `json:"vrf,omitempty"`          // default "main"
+	RoutingTable          string `json:"routing_table,omitempty"`// default "main"
+	Enabled               bool   `json:"enabled"`
+	Disabled              bool   `json:"disabled"`
+	Comment               string `json:"comment,omitempty"`
+	RedistributeConnected bool   `json:"redistribute_connected"`
+	RedistributeStatic    bool   `json:"redistribute_static"`
+	RedistributeOSPF      bool   `json:"redistribute_ospf"`
+	RedistributeBGP       bool   `json:"redistribute_bgp"`
+	RedistributeDefault   bool   `json:"redistribute_default"`
+	DefaultMetric         int    `json:"default_metric"`         // default 1
+	UpdateTime            int    `json:"update_time"`            // default 30
+	TimeoutTime           int    `json:"timeout_time"`           // default 180
+	GarbageTime           int    `json:"garbage_time"`           // default 120
+	Running               bool   `json:"running"`
+}
+
+// RIPInterface represents a RIP interface template (/routing rip interface)
+type RIPInterface struct {
+	ID        string `json:"id"`
+	Instance  string `json:"instance,omitempty"`
+	Interface string `json:"interface"`          // e.g. "eth0" or "*"
+	Metric    int    `json:"metric"`             // Metric/cost added (default 1)
+	Mode      string `json:"mode,omitempty"`     // "multicast", "broadcast" (default multicast)
+	Passive   bool   `json:"passive"`
+	UseBFD    bool   `json:"use_bfd,omitempty"`
+	Auth      string `json:"auth,omitempty"`     // "none", "simple", "md5"
+	AuthKey   string `json:"auth_key,omitempty"`
+	Disabled  bool   `json:"disabled"`
+	Comment   string `json:"comment,omitempty"`
+}
+
+// RIPNeighbor represents an explicit RIP neighbor (/routing rip neighbor)
+type RIPNeighbor struct {
+	ID        string `json:"id"`
+	Instance  string `json:"instance,omitempty"`
+	Address   string `json:"address"`            // Neighbor IP
+	Interface string `json:"interface,omitempty"`
+	Disabled  bool   `json:"disabled"`
+	Comment   string `json:"comment,omitempty"`
+}
+
+// RIPNeighborLive represents a live RIP neighbor detected by BIRD
+type RIPNeighborLive struct {
+	Address   string `json:"address"`
+	Interface string `json:"interface"`
+	Uptime    string `json:"uptime"`
+	LastSeen  string `json:"last_seen"`
+}
+
+// RIPRoute represents an active RIP route learned or advertised
+type RIPRoute struct {
+	Prefix    string `json:"prefix"`
+	NextHop   string `json:"next_hop"`
+	Metric    int    `json:"metric"`
+	Interface string `json:"interface"`
+	Uptime    string `json:"uptime"`
+}
+
+// BFDInstance represents global BFD settings (/routing bfd instance)
+type BFDInstance struct {
+	Enabled  bool   `json:"enabled"`
+	Disabled bool   `json:"disabled"`
+	Comment  string `json:"comment,omitempty"`
+	Running  bool   `json:"running"`
+}
+
+// BFDInterface represents a BFD interface template (/routing bfd interface)
+type BFDInterface struct {
+	ID             string `json:"id"`
+	Interface      string `json:"interface"`                 // e.g. "eth0" or "*"
+	MinRxInterval  int    `json:"min_rx_interval"`           // ms, default 100
+	MinTxInterval  int    `json:"min_tx_interval"`           // ms, default 100
+	IdleTxInterval int    `json:"idle_tx_interval,omitempty"`// ms, default 1000
+	Multiplier     int    `json:"multiplier"`                // default 3
+	Passive        bool   `json:"passive"`
+	Auth           string `json:"auth,omitempty"`            // "none", "simple", "meticulous keyed sha1"
+	AuthKey        string `json:"auth_key,omitempty"`
+	Disabled       bool   `json:"disabled"`
+	Comment        string `json:"comment,omitempty"`
+}
+
+// BFDNeighbor represents an explicit BFD neighbor / peer (/routing bfd peer)
+type BFDNeighbor struct {
+	ID        string `json:"id"`
+	Address   string `json:"address"`
+	Interface string `json:"interface,omitempty"`
+	Multihop  bool   `json:"multihop"`
+	Disabled  bool   `json:"disabled"`
+	Comment   string `json:"comment,omitempty"`
+}
+
+// BFDSession represents a live BFD session (/routing bfd session)
+type BFDSession struct {
+	IP        string `json:"ip"`
+	Interface string `json:"interface"`
+	State     string `json:"state"`     // "Up", "Down", "Init", "AdminDown"
+	Since     string `json:"since"`
+	Interval  string `json:"interval"`
+	Timeout   string `json:"timeout"`
+}
+
+// BabelInstance represents a Babel instance (/routing babel instance)
+type BabelInstance struct {
+	ID                    string `json:"id"`
+	Name                  string `json:"name"` // "default"
+	RouterID              string `json:"router_id,omitempty"`
+	VRF                   string `json:"vrf,omitempty"`
+	RoutingTable          string `json:"routing_table,omitempty"`
+	Enabled               bool   `json:"enabled"`
+	Disabled              bool   `json:"disabled"`
+	Comment               string `json:"comment,omitempty"`
+	RedistributeConnected bool   `json:"redistribute_connected"`
+	RedistributeStatic    bool   `json:"redistribute_static"`
+	RedistributeOSPF      bool   `json:"redistribute_ospf"`
+	RedistributeBGP       bool   `json:"redistribute_bgp"`
+	RedistributeDefault   bool   `json:"redistribute_default"`
+	DefaultMetric         int    `json:"default_metric"`
+	Running               bool   `json:"running"`
+}
+
+// BabelInterface represents a Babel interface template (/routing babel interface)
+type BabelInterface struct {
+	ID             string `json:"id"`
+	Instance       string `json:"instance,omitempty"`
+	Interface      string `json:"interface"`           // "eth0" or "*"
+	Type           string `json:"type,omitempty"`      // "wired", "wireless" (default "wired")
+	RxCost         int    `json:"rxcost,omitempty"`    // default 10 or 96
+	HelloInterval  int    `json:"hello_interval,omitempty"` // default 4 s
+	UpdateInterval int    `json:"update_interval,omitempty"` // default 16 s
+	Auth           string `json:"auth,omitempty"`      // "none", "mac"
+	AuthKey        string `json:"auth_key,omitempty"`
+	Disabled       bool   `json:"disabled"`
+	Comment        string `json:"comment,omitempty"`
+}
+
+// BabelNeighbor represents a live Babel neighbor (/routing babel neighbor)
+type BabelNeighbor struct {
+	IP        string `json:"ip"`
+	Interface string `json:"interface"`
+	Metric    int    `json:"metric"`
+	Cost      int    `json:"cost"`
+	Uptime    string `json:"uptime"`
+}
+
+// BabelRoute represents an active Babel route (/routing babel route)
+type BabelRoute struct {
+	Prefix    string `json:"prefix"`
+	NextHop   string `json:"next_hop"`
+	Metric    int    `json:"metric"`
+	Interface string `json:"interface"`
+}
+
+// RAdvInstance represents an IPv6 Router Advertisement instance (/routing radv instance)
+type RAdvInstance struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"` // "default"
+	Enabled  bool   `json:"enabled"`
+	Disabled bool   `json:"disabled"`
+	Comment  string `json:"comment,omitempty"`
+	Running  bool   `json:"running"`
+}
+
+// RAdvInterface represents a RAdv interface (/routing radv interface)
+type RAdvInterface struct {
+	ID              string   `json:"id"`
+	Instance        string   `json:"instance,omitempty"`
+	Interface       string   `json:"interface"`
+	MinRAInterval   int      `json:"min_ra_interval,omitempty"`   // default 200 s
+	MaxRAInterval   int      `json:"max_ra_interval,omitempty"`   // default 600 s
+	DefaultLifetime int      `json:"default_lifetime,omitempty"` // default 1800 s
+	HopLimit        int      `json:"hop_limit,omitempty"`        // default 64
+	Prefixes        []string `json:"prefixes,omitempty"`         // IPv6 prefixes e.g. ["2001:db8::/64"]
+	RDNSS           []string `json:"rdnss,omitempty"`            // IPv6 DNS servers e.g. ["2001:4860:4860::8888"]
+	Disabled        bool     `json:"disabled"`
+	Comment         string   `json:"comment,omitempty"`
+}
+
 // DynamicRoutingSummary aggregates status for dashboard & badges
 type DynamicRoutingSummary struct {
 	BGPEnabled          bool `json:"bgp_enabled"`
@@ -298,6 +482,17 @@ type DynamicRoutingSummary struct {
 	OSPFRunning         bool `json:"ospf_running"`
 	OSPFNeighborCount   int  `json:"ospf_neighbor_count"`
 	OSPFAdjacentCount   int  `json:"ospf_adjacent_count"`
+	RIPEnabled          bool `json:"rip_enabled"`
+	RIPRunning          bool `json:"rip_running"`
+	RIPNeighborCount    int  `json:"rip_neighbor_count"`
+	BFDEnabled          bool `json:"bfd_enabled"`
+	BFDRunning          bool `json:"bfd_running"`
+	BFDSessionCount     int  `json:"bfd_session_count"`
+	BabelEnabled        bool `json:"babel_enabled"`
+	BabelRunning        bool `json:"babel_running"`
+	BabelNeighborCount  int  `json:"babel_neighbor_count"`
+	RAdvEnabled         bool `json:"radv_enabled"`
+	RAdvRunning         bool `json:"radv_running"`
 	RoutingFilterCount  int  `json:"routing_filter_count"`
 }
 
@@ -312,6 +507,16 @@ type DynamicConfig struct {
 	OSPFAreaRanges        []OSPFAreaRange              `json:"ospf_area_ranges"`
 	OSPFInterfaces        []OSPFInterface              `json:"ospf_interfaces"`
 	OSPFStaticNbrs        []OSPFStaticNeighbor         `json:"ospf_static_nbrs"`
+	RIPInstances          []RIPInstance                `json:"rip_instances"`
+	RIPInterfaces         []RIPInterface               `json:"rip_interfaces"`
+	RIPNeighbors          []RIPNeighbor                `json:"rip_neighbors"`
+	BFDInstance           BFDInstance                  `json:"bfd_instance"`
+	BFDInterfaces         []BFDInterface               `json:"bfd_interfaces"`
+	BFDNeighbors          []BFDNeighbor                `json:"bfd_neighbors"`
+	BabelInstances        []BabelInstance              `json:"babel_instances"`
+	BabelInterfaces       []BabelInterface             `json:"babel_interfaces"`
+	RAdvInstances         []RAdvInstance               `json:"radv_instances"`
+	RAdvInterfaces        []RAdvInterface              `json:"radv_interfaces"`
 	RoutingFilters        []RoutingFilterRule          `json:"routing_filters"`
 	RoutingSelectRules    []RoutingFilterSelectRule    `json:"routing_select_rules,omitempty"` // Deprecated: unused in BIRD 2
 	RoutingCommunityLists []RoutingFilterCommunityList `json:"routing_community_lists"`

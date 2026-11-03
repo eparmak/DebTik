@@ -749,6 +749,10 @@ func (c *Completer) buildCommandTree() *Node {
 	fwAddrListAdd.AddChild(&Node{Name: "address="})
 	fwAddrListAdd.AddChild(&Node{Name: "comment="})
 
+	// /ip firewall connection
+	fwConn := fwNode.AddChild(&Node{Name: "connection", Aliases: []string{"connections"}})
+	addPrint(fwConn)
+
 	// /ip service
 	serviceNode := ipNode.AddChild(&Node{Name: "service", Aliases: []string{"services"}})
 	addPrint(serviceNode)
@@ -927,6 +931,142 @@ func (c *Completer) buildCommandTree() *Node {
 	rfRuleAdd.AddChild(&Node{Name: "action=", Dynamic: func() []string { return []string{"accept", "discard", "reject"} }})
 	rfRuleAdd.AddChild(&Node{Name: "prefix="})
 	rfRuleAdd.AddChild(&Node{Name: "prefix-len="})
+	rfRuleAdd.AddChild(&Node{Name: "rule-order="})
+
+	rfComm := routingFilter.AddChild(&Node{Name: "community-list", Aliases: []string{"community-lists"}})
+	addPrint(rfComm)
+	addRemove(rfComm)
+	rfCommAdd := rfComm.AddChild(&Node{Name: "add"})
+	rfCommAdd.AddChild(&Node{Name: "name="})
+	rfCommAdd.AddChild(&Node{Name: "communities="})
+
+	rfAS := routingFilter.AddChild(&Node{Name: "as-list", Aliases: []string{"as-lists", "num-list", "num-lists"}})
+	addPrint(rfAS)
+	addRemove(rfAS)
+	rfASAdd := rfAS.AddChild(&Node{Name: "add"})
+	rfASAdd.AddChild(&Node{Name: "name="})
+	rfASAdd.AddChild(&Node{Name: "range="})
+
+	// /routing rip
+	ripNode := routingNode.AddChild(&Node{Name: "rip"})
+	ripInst := ripNode.AddChild(&Node{Name: "instance", Aliases: []string{"instances"}})
+	addPrint(ripInst)
+	addRemove(ripInst)
+	addEnableDisable(ripInst)
+	ripInstAdd := ripInst.AddChild(&Node{Name: "add"})
+	ripInstAdd.AddChild(&Node{Name: "name="})
+	ripInstAdd.AddChild(&Node{Name: "version=", Dynamic: func() []string { return []string{"1", "2"} }})
+	ripInstAdd.AddChild(&Node{Name: "redistribute-connected=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	ripInstAdd.AddChild(&Node{Name: "redistribute-static=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	ripInstAdd.AddChild(&Node{Name: "redistribute-ospf=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	ripInstAdd.AddChild(&Node{Name: "redistribute-bgp=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	ripInstAdd.AddChild(&Node{Name: "redistribute-default=", Dynamic: func() []string { return []string{"yes", "no"} }})
+
+	ripIface := ripNode.AddChild(&Node{Name: "interface", Aliases: []string{"interfaces"}})
+	addPrint(ripIface)
+	addRemove(ripIface)
+	addEnableDisable(ripIface)
+	ripIfaceAdd := ripIface.AddChild(&Node{Name: "add"})
+	ripIfaceAdd.AddChild(&Node{Name: "interface=", Dynamic: dynInterfaces})
+	ripIfaceAdd.AddChild(&Node{Name: "instance="})
+	ripIfaceAdd.AddChild(&Node{Name: "metric="})
+	ripIfaceAdd.AddChild(&Node{Name: "mode=", Dynamic: func() []string { return []string{"multicast", "broadcast"} }})
+	ripIfaceAdd.AddChild(&Node{Name: "passive=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	ripIfaceAdd.AddChild(&Node{Name: "use-bfd=", Dynamic: func() []string { return []string{"yes", "no"} }})
+
+	ripNbr := ripNode.AddChild(&Node{Name: "neighbor", Aliases: []string{"neighbors"}})
+	addPrint(ripNbr)
+	addRemove(ripNbr)
+	ripNbrAdd := ripNbr.AddChild(&Node{Name: "add"})
+	ripNbrAdd.AddChild(&Node{Name: "address="})
+	ripNbrAdd.AddChild(&Node{Name: "instance="})
+
+	ripRoutes := ripNode.AddChild(&Node{Name: "routes", Aliases: []string{"route"}})
+	addPrint(ripRoutes)
+
+	// /routing bfd
+	bfdNode := routingNode.AddChild(&Node{Name: "bfd"})
+	bfdInst := bfdNode.AddChild(&Node{Name: "instance"})
+	addPrint(bfdInst)
+	bfdInstSet := bfdInst.AddChild(&Node{Name: "set"})
+	bfdInstSet.AddChild(&Node{Name: "enabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
+
+	bfdIface := bfdNode.AddChild(&Node{Name: "interface", Aliases: []string{"interfaces"}})
+	addPrint(bfdIface)
+	addRemove(bfdIface)
+	addEnableDisable(bfdIface)
+	bfdIfaceAdd := bfdIface.AddChild(&Node{Name: "add"})
+	bfdIfaceAdd.AddChild(&Node{Name: "interface=", Dynamic: dynInterfaces})
+	bfdIfaceAdd.AddChild(&Node{Name: "min-rx="})
+	bfdIfaceAdd.AddChild(&Node{Name: "min-tx="})
+	bfdIfaceAdd.AddChild(&Node{Name: "idle-tx="})
+	bfdIfaceAdd.AddChild(&Node{Name: "multiplier="})
+	bfdIfaceAdd.AddChild(&Node{Name: "passive=", Dynamic: func() []string { return []string{"yes", "no"} }})
+
+	bfdPeer := bfdNode.AddChild(&Node{Name: "peer", Aliases: []string{"peers", "neighbor", "neighbors"}})
+	addPrint(bfdPeer)
+	addRemove(bfdPeer)
+	bfdPeerAdd := bfdPeer.AddChild(&Node{Name: "add"})
+	bfdPeerAdd.AddChild(&Node{Name: "address="})
+	bfdPeerAdd.AddChild(&Node{Name: "interface=", Dynamic: dynInterfaces})
+	bfdPeerAdd.AddChild(&Node{Name: "multihop=", Dynamic: func() []string { return []string{"yes", "no"} }})
+
+	bfdSession := bfdNode.AddChild(&Node{Name: "session", Aliases: []string{"sessions"}})
+	addPrint(bfdSession)
+
+	// /routing babel
+	babelNode := routingNode.AddChild(&Node{Name: "babel"})
+	babelInst := babelNode.AddChild(&Node{Name: "instance", Aliases: []string{"instances"}})
+	addPrint(babelInst)
+	addRemove(babelInst)
+	addEnableDisable(babelInst)
+	babelInstAdd := babelInst.AddChild(&Node{Name: "add"})
+	babelInstAdd.AddChild(&Node{Name: "name="})
+	babelInstAdd.AddChild(&Node{Name: "router-id="})
+	babelInstAdd.AddChild(&Node{Name: "redistribute-connected=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	babelInstAdd.AddChild(&Node{Name: "redistribute-static=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	babelInstAdd.AddChild(&Node{Name: "redistribute-ospf=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	babelInstAdd.AddChild(&Node{Name: "redistribute-bgp=", Dynamic: func() []string { return []string{"yes", "no"} }})
+
+	babelIface := babelNode.AddChild(&Node{Name: "interface", Aliases: []string{"interfaces"}})
+	addPrint(babelIface)
+	addRemove(babelIface)
+	addEnableDisable(babelIface)
+	babelIfaceAdd := babelIface.AddChild(&Node{Name: "add"})
+	babelIfaceAdd.AddChild(&Node{Name: "interface=", Dynamic: dynInterfaces})
+	babelIfaceAdd.AddChild(&Node{Name: "instance="})
+	babelIfaceAdd.AddChild(&Node{Name: "type=", Dynamic: func() []string { return []string{"wired", "wireless"} }})
+	babelIfaceAdd.AddChild(&Node{Name: "rxcost="})
+	babelIfaceAdd.AddChild(&Node{Name: "hello-interval="})
+	babelIfaceAdd.AddChild(&Node{Name: "update-interval="})
+
+	babelNbr := babelNode.AddChild(&Node{Name: "neighbor", Aliases: []string{"neighbors"}})
+	addPrint(babelNbr)
+
+	babelRoutes := babelNode.AddChild(&Node{Name: "routes", Aliases: []string{"route"}})
+	addPrint(babelRoutes)
+
+	// /routing radv
+	radvNode := routingNode.AddChild(&Node{Name: "radv"})
+	radvInst := radvNode.AddChild(&Node{Name: "instance", Aliases: []string{"instances"}})
+	addPrint(radvInst)
+	addRemove(radvInst)
+	addEnableDisable(radvInst)
+	radvInstAdd := radvInst.AddChild(&Node{Name: "add"})
+	radvInstAdd.AddChild(&Node{Name: "name="})
+
+	radvIface := radvNode.AddChild(&Node{Name: "interface", Aliases: []string{"interfaces"}})
+	addPrint(radvIface)
+	addRemove(radvIface)
+	addEnableDisable(radvIface)
+	radvIfaceAdd := radvIface.AddChild(&Node{Name: "add"})
+	radvIfaceAdd.AddChild(&Node{Name: "interface=", Dynamic: dynInterfaces})
+	radvIfaceAdd.AddChild(&Node{Name: "instance="})
+	radvIfaceAdd.AddChild(&Node{Name: "min-ra-interval="})
+	radvIfaceAdd.AddChild(&Node{Name: "max-ra-interval="})
+	radvIfaceAdd.AddChild(&Node{Name: "default-lifetime="})
+	radvIfaceAdd.AddChild(&Node{Name: "prefixes="})
+	radvIfaceAdd.AddChild(&Node{Name: "rdnss="})
 
 	// 4. /tool
 	toolNode := root.AddChild(&Node{Name: "tool"})
@@ -942,6 +1082,21 @@ func (c *Completer) buildCommandTree() *Node {
 	toolBtest.AddChild(&Node{Name: "target="})
 	toolBtest.AddChild(&Node{Name: "duration="})
 	toolBtest.AddChild(&Node{Name: "direction=", Dynamic: func() []string { return []string{"receive", "send", "both"} }})
+
+	toolNetwatch := toolNode.AddChild(&Node{Name: "netwatch"})
+	addPrint(toolNetwatch)
+	addRemove(toolNetwatch)
+	toolNWAdd := toolNetwatch.AddChild(&Node{Name: "add"})
+	toolNWAdd.AddChild(&Node{Name: "host="})
+	toolNWAdd.AddChild(&Node{Name: "interval="})
+	toolNWAdd.AddChild(&Node{Name: "timeout="})
+
+	toolIPScan := toolNode.AddChild(&Node{Name: "ip-scan"})
+	toolIPScan.AddChild(&Node{Name: "interface=", Dynamic: dynInterfaces})
+	toolIPScan.AddChild(&Node{Name: "address-range="})
+
+	toolTorch := toolNode.AddChild(&Node{Name: "torch", Aliases: []string{"sniff"}})
+	toolTorch.AddChild(&Node{Name: "interface=", Dynamic: dynInterfaces})
 
 	// 5. /log
 	logNode := root.AddChild(&Node{Name: "log"})
@@ -976,7 +1131,14 @@ func (c *Completer) buildCommandTree() *Node {
 	sysIdentSet := sysIdent.AddChild(&Node{Name: "set"})
 	sysIdentSet.AddChild(&Node{Name: "name="})
 
+	sysPkg := sysNode.AddChild(&Node{Name: "package", Aliases: []string{"upgrade"}})
+	addPrint(sysPkg)
+	sysPkgUpdate := sysPkg.AddChild(&Node{Name: "update"})
+	sysPkgUpdate.AddChild(&Node{Name: "check"})
+	sysPkgUpdate.AddChild(&Node{Name: "install"})
+
 	sysNode.AddChild(&Node{Name: "reboot"})
+	sysNode.AddChild(&Node{Name: "shutdown", Aliases: []string{"poweroff"}})
 
 	// 8. /certificate
 	certNode := root.AddChild(&Node{Name: "certificate", Aliases: []string{"certificates", "cert"}})

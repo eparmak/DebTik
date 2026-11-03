@@ -398,6 +398,62 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/routing/ospf/lsa", s.handleGetOSPFLSA)
 	s.mux.HandleFunc("GET /api/routing/ospf/routes", s.handleGetOSPFRoutes)
 
+	// RIP (/routing rip)
+	s.mux.HandleFunc("GET /api/routing/rip/instances", s.handleListRIPInstances)
+	s.mux.HandleFunc("POST /api/routing/rip/instances", s.handleSaveRIPInstance)
+	s.mux.HandleFunc("DELETE /api/routing/rip/instances/{id}", s.handleDeleteRIPInstance)
+	s.mux.HandleFunc("POST /api/routing/rip/instances/{id}/state", s.handleSetRIPInstanceState)
+
+	s.mux.HandleFunc("GET /api/routing/rip/interfaces", s.handleListRIPInterfaces)
+	s.mux.HandleFunc("POST /api/routing/rip/interfaces", s.handleSaveRIPInterface)
+	s.mux.HandleFunc("DELETE /api/routing/rip/interfaces/{id}", s.handleDeleteRIPInterface)
+	s.mux.HandleFunc("POST /api/routing/rip/interfaces/{id}/state", s.handleSetRIPInterfaceState)
+
+	s.mux.HandleFunc("GET /api/routing/rip/neighbors", s.handleListRIPNeighbors)
+	s.mux.HandleFunc("POST /api/routing/rip/neighbors", s.handleSaveRIPNeighbor)
+	s.mux.HandleFunc("DELETE /api/routing/rip/neighbors/{id}", s.handleDeleteRIPNeighbor)
+	s.mux.HandleFunc("GET /api/routing/rip/neighbors-live", s.handleGetRIPNeighborsLive)
+	s.mux.HandleFunc("GET /api/routing/rip/routes", s.handleGetRIPRoutes)
+
+	// BFD (/routing bfd)
+	s.mux.HandleFunc("GET /api/routing/bfd/instance", s.handleGetBFDInstance)
+	s.mux.HandleFunc("POST /api/routing/bfd/instance", s.handleSaveBFDInstance)
+
+	s.mux.HandleFunc("GET /api/routing/bfd/interfaces", s.handleListBFDInterfaces)
+	s.mux.HandleFunc("POST /api/routing/bfd/interfaces", s.handleSaveBFDInterface)
+	s.mux.HandleFunc("DELETE /api/routing/bfd/interfaces/{id}", s.handleDeleteBFDInterface)
+	s.mux.HandleFunc("POST /api/routing/bfd/interfaces/{id}/state", s.handleSetBFDInterfaceState)
+
+	s.mux.HandleFunc("GET /api/routing/bfd/peers", s.handleListBFDNeighbors)
+	s.mux.HandleFunc("POST /api/routing/bfd/peers", s.handleSaveBFDNeighbor)
+	s.mux.HandleFunc("DELETE /api/routing/bfd/peers/{id}", s.handleDeleteBFDNeighbor)
+	s.mux.HandleFunc("GET /api/routing/bfd/sessions", s.handleGetBFDSessions)
+
+	// Babel (/routing babel)
+	s.mux.HandleFunc("GET /api/routing/babel/instances", s.handleListBabelInstances)
+	s.mux.HandleFunc("POST /api/routing/babel/instances", s.handleSaveBabelInstance)
+	s.mux.HandleFunc("DELETE /api/routing/babel/instances/{id}", s.handleDeleteBabelInstance)
+	s.mux.HandleFunc("POST /api/routing/babel/instances/{id}/state", s.handleSetBabelInstanceState)
+
+	s.mux.HandleFunc("GET /api/routing/babel/interfaces", s.handleListBabelInterfaces)
+	s.mux.HandleFunc("POST /api/routing/babel/interfaces", s.handleSaveBabelInterface)
+	s.mux.HandleFunc("DELETE /api/routing/babel/interfaces/{id}", s.handleDeleteBabelInterface)
+	s.mux.HandleFunc("POST /api/routing/babel/interfaces/{id}/state", s.handleSetBabelInterfaceState)
+
+	s.mux.HandleFunc("GET /api/routing/babel/neighbors", s.handleGetBabelNeighbors)
+	s.mux.HandleFunc("GET /api/routing/babel/routes", s.handleGetBabelRoutes)
+
+	// RAdv (/routing radv)
+	s.mux.HandleFunc("GET /api/routing/radv/instances", s.handleListRAdvInstances)
+	s.mux.HandleFunc("POST /api/routing/radv/instances", s.handleSaveRAdvInstance)
+	s.mux.HandleFunc("DELETE /api/routing/radv/instances/{id}", s.handleDeleteRAdvInstance)
+	s.mux.HandleFunc("POST /api/routing/radv/instances/{id}/state", s.handleSetRAdvInstanceState)
+
+	s.mux.HandleFunc("GET /api/routing/radv/interfaces", s.handleListRAdvInterfaces)
+	s.mux.HandleFunc("POST /api/routing/radv/interfaces", s.handleSaveRAdvInterface)
+	s.mux.HandleFunc("DELETE /api/routing/radv/interfaces/{id}", s.handleDeleteRAdvInterface)
+	s.mux.HandleFunc("POST /api/routing/radv/interfaces/{id}/state", s.handleSetRAdvInterfaceState)
+
 	// Routing Filters (/routing filter)
 	s.mux.HandleFunc("GET /api/routing/filters", s.handleListRoutingFilters)
 	s.mux.HandleFunc("POST /api/routing/filters", s.handleSaveRoutingFilter)
