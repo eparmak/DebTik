@@ -2,6 +2,7 @@ package vpn
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -34,6 +35,7 @@ func TestSyncSecretsInheritanceAndOverrides(t *testing.T) {
 
 	mgr := &PPPServerManager{
 		baseDir:  tmpDir,
+		pppDir:   tmpDir,
 		profiles: make(map[string]*PPPProfile),
 		secrets:  make(map[string]*PPPSecret),
 	}
@@ -92,7 +94,7 @@ func TestSyncSecretsInheritanceAndOverrides(t *testing.T) {
 		t.Fatalf("sync error: %v", err)
 	}
 
-	data, err := os.ReadFile("/etc/ppp/chap-secrets")
+	data, err := os.ReadFile(filepath.Join(tmpDir, "chap-secrets"))
 	if err != nil {
 		t.Skip("skipping chap-secrets read if no root permission")
 	}
@@ -111,5 +113,12 @@ func TestSyncSecretsInheritanceAndOverrides(t *testing.T) {
 	// Verify user_range_inherit got first available from p2p (192.168.133.2)
 	if !strings.Contains(content, "\"user_range_inherit\"\t*\t\"pass2\"\t192.168.133.2") {
 		t.Errorf("user_range_inherit expected 192.168.133.2 in chap-secrets, got:\n%s", content)
+	}
+}
+
+func TestSyncSecretsReportsWriteFailure(t *testing.T) {
+	m := &PPPServerManager{pppDir: filepath.Join(t.TempDir(), "missing"), profiles: map[string]*PPPProfile{}, secrets: map[string]*PPPSecret{}}
+	if err := m.syncSecretsToSystemLocked(); err == nil {
+		t.Fatal("expected write error")
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -20,9 +21,32 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:8282", "DebTik CLI server address")
 	username := flag.String("u", "", "Username for automatic authentication")
 	password := flag.String("p", "", "Password for automatic authentication")
+	jsonOutput := flag.Bool("json", false, "Return a JSON envelope in single-command mode")
+	passwordStdin := flag.Bool("password-stdin", false, "Read password from standard input (single-command mode)")
+	timeout := flag.Duration("timeout", 60*time.Second, "Single-command timeout")
 	cmdFlag := flag.String("c", "", "Execute a single command non-interactively and exit")
 	flag.Parse()
 
+	if *jsonOutput && *cmdFlag == "" {
+		fmt.Fprintln(os.Stderr, "-json requires -c")
+		os.Exit(1)
+	}
+	if *passwordStdin {
+		if *cmdFlag == "" || *password != "" {
+			fmt.Fprintln(os.Stderr, "-password-stdin requires -c and cannot be combined with -p")
+			os.Exit(1)
+		}
+		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		*password = strings.TrimRight(line, "\r\n")
+	}
+	if *timeout <= 0 {
+		fmt.Fprintln(os.Stderr, "-timeout must be positive")
+		os.Exit(1)
+	}
 	conn, err := net.DialTimeout("tcp", *addr, 3*time.Second)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "\033[31mError: Could not connect to DebTik CLI service on %s\033[0m\n", *addr)
@@ -33,7 +57,7 @@ func main() {
 
 	// If one-shot command execution is requested:
 	if *cmdFlag != "" {
-		if err := runOneShot(conn, *username, *password, *cmdFlag); err != nil {
+		if err := runOneShot(conn, *username, *password, *cmdFlag, *timeout, *jsonOutput); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -47,19 +71,56 @@ func main() {
 	}
 }
 
-func runOneShot(conn net.Conn, username, password, command string) error {
+func runOneShot(conn net.Conn, username, password, command string, timeout time.Duration, jsonOutput bool) error {
 	reader := bufio.NewReader(conn)
 	if username == "" || password == "" {
 		return fmt.Errorf("single-command mode requires -u and -p")
 	}
-	if err := autoLogin(conn, reader, username, password); err != nil {
+	if err := autoLogin(conn, reader, username, password, io.Discard); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(conn, "%s\nquit\n", command); err != nil {
+	if strings.ContainsAny(command, "\r\n") {
+		return fmt.Errorf("single-command mode accepts one line")
+	}
+	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
 		return err
 	}
-	_, err := io.Copy(os.Stdout, reader)
-	return err
+	if _, err := fmt.Fprintf(conn, ":exec-status %s\n", command); err != nil {
+		return err
+	}
+	data, err := io.ReadAll(reader)
+	if err != nil {
+		return fmt.Errorf("command failed or timed out: %w", err)
+	}
+	const begin = "DEBTIK-EXEC-BEGIN"
+	const marker = "DEBTIK-EXEC-STATUS:"
+	response := string(data)
+	start := strings.Index(response, begin)
+	index := strings.LastIndex(response, marker)
+	if start < 0 || index < start+len(begin) {
+		return fmt.Errorf("server did not return command status; update the server")
+	}
+	output := strings.TrimPrefix(response[start+len(begin):index], "\r\n")
+	output = strings.TrimPrefix(output, "\n")
+	status := strings.TrimSpace(response[index+len(marker):])
+	if status != "0" && status != "1" {
+		return fmt.Errorf("invalid command status")
+	}
+	if jsonOutput {
+		if err := json.NewEncoder(os.Stdout).Encode(struct {
+			Output string `json:"output"`
+			Status int    `json:"status"`
+			OK     bool   `json:"ok"`
+		}{output, int(status[0] - '0'), status == "0"}); err != nil {
+			return err
+		}
+	} else {
+		fmt.Print(output)
+	}
+	if status != "0" {
+		return fmt.Errorf("command failed (status %s)", status)
+	}
+	return nil
 }
 
 func runInteractive(conn net.Conn, username, password string) error {
@@ -68,7 +129,7 @@ func runInteractive(conn net.Conn, username, password string) error {
 		if username == "" || password == "" {
 			return fmt.Errorf("provide both -u and -p")
 		}
-		if err := autoLogin(conn, reader, username, password); err != nil {
+		if err := autoLogin(conn, reader, username, password, os.Stdout); err != nil {
 			return err
 		}
 	}
@@ -97,7 +158,7 @@ func runInteractive(conn net.Conn, username, password string) error {
 	}
 }
 
-func autoLogin(conn net.Conn, reader *bufio.Reader, username, password string) error {
+func autoLogin(conn net.Conn, reader *bufio.Reader, username, password string, welcome io.Writer) error {
 	if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		return err
 	}
@@ -133,7 +194,7 @@ func autoLogin(conn net.Conn, reader *bufio.Reader, username, password string) e
 			return fmt.Errorf("authentication rejected")
 		}
 		if strings.HasSuffix(text, "] > ") {
-			_, err := fmt.Fprint(os.Stdout, text)
+			_, err := fmt.Fprint(welcome, text)
 			return err
 		}
 	}

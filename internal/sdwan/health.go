@@ -28,7 +28,10 @@ type HealthMonitor struct {
 	mu            sync.RWMutex
 	samples       map[string][]probeSample // memberID -> rolling probe samples
 	cancel        context.CancelFunc
+	done          chan struct{}
 	onStateChange func()
+	applyResults  func([]*SDWANGroup) bool
+	probe         func(string, string) (float64, bool)
 }
 
 func NewHealthMonitor(onStateChange func()) *HealthMonitor {
@@ -42,8 +45,10 @@ func NewHealthMonitor(onStateChange func()) *HealthMonitor {
 func (h *HealthMonitor) Start(getGroups func() []*SDWANGroup) {
 	ctx, cancel := context.WithCancel(context.Background())
 	h.cancel = cancel
+	h.done = make(chan struct{})
 
 	go func() {
+		defer close(h.done)
 		ticker := time.NewTicker(3 * time.Second)
 		defer ticker.Stop()
 
@@ -53,7 +58,16 @@ func (h *HealthMonitor) Start(getGroups func() []*SDWANGroup) {
 				return
 			case <-ticker.C:
 				groups := getGroups()
-				h.runProbeIteration(groups)
+				changed := h.runProbeIteration(groups)
+				if ctx.Err() != nil {
+					return
+				}
+				if h.applyResults != nil {
+					changed = h.applyResults(groups)
+				}
+				if changed && h.onStateChange != nil {
+					h.onStateChange()
+				}
 			}
 		}
 	}()
@@ -63,93 +77,96 @@ func (h *HealthMonitor) Start(getGroups func() []*SDWANGroup) {
 func (h *HealthMonitor) Stop() {
 	if h.cancel != nil {
 		h.cancel()
+		if h.done != nil {
+			<-h.done
+		}
 	}
 }
 
-func (h *HealthMonitor) runProbeIteration(groups []*SDWANGroup) {
-	stateChanged := false
-
-	for _, g := range groups {
-		if g.Disabled {
+func (h *HealthMonitor) runProbeIteration(groups []*SDWANGroup) bool {
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 8)
+	changes := make(chan bool, 1)
+	for _, group := range groups {
+		if group == nil || group.Disabled {
 			continue
 		}
-
-		for _, m := range g.Members {
-			if m.Disabled || m.Interface == "" {
-				m.Status = StatusDisabled
+		for _, member := range group.Members {
+			if member == nil {
 				continue
 			}
-
-			probeTarget := m.TargetProbe
-			if probeTarget == "" {
-				probeTarget = "1.1.1.1"
+			if member.Disabled || member.Interface == "" {
+				member.Status = StatusDisabled
+				continue
 			}
-
-			// Run ICMP ping probe
-			latency, success := h.executeProbe(m.Interface, probeTarget)
-
-			h.mu.Lock()
-			history := h.samples[m.ID]
-			history = append(history, probeSample{
-				latency: latency,
-				success: success,
-				t:       time.Now(),
-			})
-			if len(history) > 10 {
-				history = history[len(history)-10:]
-			}
-			h.samples[m.ID] = history
-			h.mu.Unlock()
-
-			prevStatus := m.Status
-
-			// Calculate telemetry
-			m.LastChecked = time.Now()
-			if success {
-				m.ConsecutiveSuccesses++
-				m.ConsecutiveFails = 0
-			} else {
-				m.ConsecutiveFails++
-				m.ConsecutiveSuccesses = 0
-			}
-
-			h.calculateMetrics(m, history)
-
-			// Determine status based on SLA thresholds with anti-flapping hysteresis
-			if m.ConsecutiveFails >= 5 {
-				m.Status = StatusDown
-			} else if prevStatus == StatusDown && m.ConsecutiveSuccesses < 2 {
-				// Require 2 consecutive successful probe cycles before recovering from DOWN
-				m.Status = StatusDown
-			} else {
-				maxLat := float64(m.MaxLatency)
-				if maxLat <= 0 {
-					maxLat = 250.0
+			wg.Add(1)
+			slots <- struct{}{}
+			go func(m *SDWANMember) {
+				defer wg.Done()
+				defer func() { <-slots }()
+				target := m.TargetProbe
+				if target == "" {
+					target = "1.1.1.1"
 				}
-				maxLoss := float64(m.MaxLoss)
-				if maxLoss <= 0 {
-					maxLoss = 20.0
+				probe := h.executeProbe
+				if h.probe != nil {
+					probe = h.probe
 				}
-
-				if m.PacketLoss > maxLoss || m.LiveLatency > maxLat {
-					m.Status = StatusDegraded
+				latency, success := probe(m.Interface, target)
+				h.mu.Lock()
+				sampleKey := m.ID + "\x00" + m.Interface + "\x00" + target
+				history := append(h.samples[sampleKey], probeSample{latency: latency, success: success, t: time.Now()})
+				if len(history) > 10 {
+					history = history[len(history)-10:]
+				}
+				h.samples[sampleKey] = history
+				history = append([]probeSample(nil), history...)
+				h.mu.Unlock()
+				previous := m.Status
+				m.LastChecked = time.Now()
+				if success {
+					m.ConsecutiveSuccesses++
+					m.ConsecutiveFails = 0
 				} else {
-					m.Status = StatusHealthy
+					m.ConsecutiveFails++
+					m.ConsecutiveSuccesses = 0
 				}
-			}
-
-			// Check if link transitioned between UP and DOWN
-			if (prevStatus == StatusDown && m.Status != StatusDown) ||
-				(prevStatus != StatusDown && m.Status == StatusDown) {
-				stateChanged = true
-				log.Printf("[SD-WAN] Health alert: %s status changed from %s to %s (latency: %.1fms, loss: %.1f%%)",
-					m.Interface, prevStatus, m.Status, m.LiveLatency, m.PacketLoss)
-			}
+				h.calculateMetrics(m, history)
+				if m.ConsecutiveFails >= 5 {
+					m.Status = StatusDown
+				} else if previous == StatusDown && m.ConsecutiveSuccesses < 2 {
+					m.Status = StatusDown
+				} else {
+					maxLat := float64(m.MaxLatency)
+					if maxLat <= 0 {
+						maxLat = 250
+					}
+					maxLoss := float64(m.MaxLoss)
+					if maxLoss <= 0 {
+						maxLoss = 20
+					}
+					if m.PacketLoss > maxLoss || m.LiveLatency > maxLat {
+						m.Status = StatusDegraded
+					} else {
+						m.Status = StatusHealthy
+					}
+				}
+				if (previous == StatusDown) != (m.Status == StatusDown) {
+					select {
+					case changes <- true:
+					default:
+					}
+					log.Printf("[SD-WAN] Health alert: %s status changed from %s to %s (latency: %.1fms, loss: %.1f%%)", m.Interface, previous, m.Status, m.LiveLatency, m.PacketLoss)
+				}
+			}(member)
 		}
 	}
-
-	if stateChanged && h.onStateChange != nil {
-		h.onStateChange()
+	wg.Wait()
+	select {
+	case <-changes:
+		return true
+	default:
+		return false
 	}
 }
 

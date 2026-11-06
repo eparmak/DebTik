@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"debtik/internal/auth"
 	"debtik/internal/dynamicrouting"
 	"debtik/internal/sdwan"
+	"debtik/internal/services"
 	"debtik/internal/vpn"
 )
 
@@ -372,5 +374,57 @@ func TestRoutingOSPFCLI(t *testing.T) {
 	out, _ = e.Execute("/routing ospf instance remove ospf-test", admin)
 	if !strings.Contains(out, "removed") {
 		t.Fatalf("failed to remove ospf-test: %s", out)
+	}
+}
+
+func TestCLIRejectsInvalidNetworkParameters(t *testing.T) {
+	svc := services.NewManager(filepath.Join(t.TempDir(), "services.json"))
+	e := &Executor{servicesMgr: svc, vpnMgr: &vpn.Manager{VXLAN: &vpn.VXLANManager{}}}
+	admin := &auth.PublicUser{Role: auth.RoleFull}
+	for _, command := range []string{
+		"/ip service set ssh port=invalid", "/ip service set ssh port=65536", "/ip service set ssh disabled=maybe",
+		"/interface vxlan add vni=42 learning=maybe", "/interface vxlan add vni=42 port=invalid", "/interface vxlan add vni=42 port=65536", "/interface vxlan add vni=42 mtu=bad",
+	} {
+		output, _ := e.Execute(command, admin)
+		if commandExitStatus(output) == 0 {
+			t.Errorf("%s accepted: %q", command, output)
+		}
+	}
+	service, _ := svc.GetService("ssh")
+	if service.Disabled || service.Port != 2222 {
+		t.Fatalf("service unexpectedly changed: %+v", service)
+	}
+}
+
+func TestBFDCLIReportsSaveFailure(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "dynamic.json")
+	mgr := dynamicrouting.NewManager(configPath)
+	peer, err := mgr.SaveBFDNeighbor(dynamicrouting.BFDNeighbor{Address: "192.0.2.10", Disabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(configPath); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Mkdir(configPath, 0700); err != nil {
+		t.Fatal(err)
+	}
+	executor := &Executor{dynRoutingMgr: mgr}
+	output, _ := executor.Execute("/routing bfd peer enable "+peer.ID, &auth.PublicUser{Role: auth.RoleFull})
+	if commandExitStatus(output) == 0 || !strings.Contains(output, "Error applying BFD peer") {
+		t.Fatalf("failure reported as success: %q", output)
+	}
+}
+
+func TestPingFailureWithOutputReturnsFailureStatus(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "ping")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf '100%% packet loss\\n'\nexit 1\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	output, _ := (&Executor{}).Execute("ping 192.0.2.1 count=1", &auth.PublicUser{Role: auth.RoleFull})
+	if commandExitStatus(output) != 1 || !strings.Contains(output, "100% packet loss") {
+		t.Fatalf("failure lost: %q", output)
 	}
 }

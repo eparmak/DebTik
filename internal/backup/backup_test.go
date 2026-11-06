@@ -243,3 +243,48 @@ func TestLocalBackupsAndPruning(t *testing.T) {
 		t.Error("Expected error on traversal filename")
 	}
 }
+
+func TestRestoreReportsNetworkWriteFailure(t *testing.T) {
+	root := t.TempDir()
+	debtik := filepath.Join(root, "debtik")
+	network := filepath.Join(root, "network")
+	if err := os.MkdirAll(network, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(network, "test.cfg"), []byte("old"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	mgr := NewManager(debtik, network, filepath.Join(root, "backups"), nil)
+	data, _, err := mgr.CreateBackup("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(network, "test.cfg")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(network, "test.cfg"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	_, err = mgr.RestoreBackup(bytes.NewReader(data), int64(len(data)))
+	if err == nil || !strings.Contains(err.Error(), "failed restoring network file") {
+		t.Fatalf("expected write failure, got %v", err)
+	}
+}
+
+func TestRestoreRequiresSafetyBackup(t *testing.T) {
+	root := t.TempDir()
+	source := NewManager(filepath.Join(root, "source"), filepath.Join(root, "network"), filepath.Join(root, "store"), nil)
+	data, _, err := source.CreateBackup("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked := filepath.Join(root, "not-a-directory")
+	if err := os.WriteFile(blocked, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mgr := NewManager(filepath.Join(root, "target"), filepath.Join(root, "network"), filepath.Join(blocked, "backups"), nil)
+	_, err = mgr.RestoreBackup(bytes.NewReader(data), int64(len(data)))
+	if err == nil || !strings.Contains(err.Error(), "safety backup") {
+		t.Fatalf("expected safety backup failure, got %v", err)
+	}
+}

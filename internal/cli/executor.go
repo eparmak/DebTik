@@ -612,9 +612,11 @@ func (e *Executor) handleInterfaceWireGuard(parts []string, user *auth.PublicUse
 		privKey := params["private-key"]
 		port := 51820
 		if portStr != "" {
-			if pVal, err := strconv.Atoi(portStr); err == nil && pVal > 0 {
-				port = pVal
+			pVal, err := strconv.Atoi(portStr)
+			if err != nil || pVal < 1 || pVal > 65535 {
+				return ColorRed + "Invalid listen-port: expected 1-65535\n" + ColorReset
 			}
+			port = pVal
 		}
 		if name == "" {
 			return ColorRed + "Usage: /interface wireguard add name=<name> [listen-port=<port>]\n" + ColorReset
@@ -712,13 +714,18 @@ func (e *Executor) handleWireGuardPeers(parts []string, user *auth.PublicUser) s
 			allowedList = strings.Split(allowed, ",")
 		}
 
-		epHost := endpoint
+		epHost := ""
 		epPort := 0
-		if strings.Contains(endpoint, ":") {
-			parts := strings.Split(endpoint, ":")
-			epHost = parts[0]
-			if p, err := strconv.Atoi(parts[1]); err == nil {
-				epPort = p
+		if endpoint != "" {
+			var portText string
+			var err error
+			epHost, portText, err = net.SplitHostPort(endpoint)
+			if err != nil || epHost == "" {
+				return ColorRed + "Invalid endpoint: expected host:port (use [IPv6]:port)\n" + ColorReset
+			}
+			epPort, err = strconv.Atoi(portText)
+			if err != nil || epPort < 1 || epPort > 65535 {
+				return ColorRed + "Invalid endpoint port: expected 1-65535\n" + ColorReset
 			}
 		}
 
@@ -901,23 +908,31 @@ func (e *Executor) handleInterfaceVXLAN(parts []string, user *auth.PublicUser) s
 
 		port := 4789
 		if pStr := params["port"]; pStr != "" {
-			if p, err := strconv.Atoi(pStr); err == nil && p > 0 && p <= 65535 {
-				port = p
+			p, err := strconv.Atoi(pStr)
+			if err != nil || p < 1 || p > 65535 {
+				return ColorRed + "Invalid port: expected 1-65535\n" + ColorReset
 			}
+			port = p
 		}
 
 		mtu := 1500
 		if mStr := params["mtu"]; mStr != "" {
-			if m, err := strconv.Atoi(mStr); err == nil && m >= 576 {
-				mtu = m
+			m, err := strconv.Atoi(mStr)
+			if err != nil || m < 576 {
+				return ColorRed + "Invalid MTU: expected at least 576\n" + ColorReset
 			}
+			mtu = m
 		}
 
 		learning := true
 		if lStr := params["learning"]; lStr != "" {
-			lLower := strings.ToLower(lStr)
-			if lLower == "no" || lLower == "false" || lLower == "0" {
+			switch strings.ToLower(lStr) {
+			case "no", "false", "0":
 				learning = false
+			case "yes", "true", "1":
+				learning = true
+			default:
+				return ColorRed + "Invalid learning value: use yes or no\n" + ColorReset
 			}
 		}
 
@@ -952,23 +967,31 @@ func (e *Executor) handleInterfaceVXLAN(parts []string, user *auth.PublicUser) s
 			return ColorRed + fmt.Sprintf("VXLAN interface %q not found\n", pos[0]) + ColorReset
 		}
 
+		updated := *inst
+		inst = &updated
 		if newName := params["name"]; newName != "" {
 			inst.Name = newName
 		}
 		if vniStr := params["vni"]; vniStr != "" {
-			if v, err := strconv.Atoi(vniStr); err == nil && v >= 1 && v <= 16777215 {
-				inst.VNI = v
+			v, err := strconv.Atoi(vniStr)
+			if err != nil || v < 1 || v > 16777215 {
+				return ColorRed + "Invalid VNI\n" + ColorReset
 			}
+			inst.VNI = v
 		}
 		if pStr := params["port"]; pStr != "" {
-			if p, err := strconv.Atoi(pStr); err == nil && p > 0 {
-				inst.Port = p
+			p, err := strconv.Atoi(pStr)
+			if err != nil || p < 1 || p > 65535 {
+				return ColorRed + "Invalid Port\n" + ColorReset
 			}
+			inst.Port = p
 		}
 		if mStr := params["mtu"]; mStr != "" {
-			if m, err := strconv.Atoi(mStr); err == nil && m >= 576 {
-				inst.MTU = m
+			m, err := strconv.Atoi(mStr)
+			if err != nil || m < 576 {
+				return ColorRed + "Invalid MTU\n" + ColorReset
 			}
+			inst.MTU = m
 		}
 		if mac := params["mac-address"]; mac != "" {
 			inst.MACAddress = mac
@@ -987,6 +1010,16 @@ func (e *Executor) handleInterfaceVXLAN(parts []string, user *auth.PublicUser) s
 		}
 		if iface := params["interface"]; iface != "" {
 			inst.ParentInterface = iface
+		}
+		if value, ok := params["learning"]; ok {
+			switch strings.ToLower(value) {
+			case "no", "false", "0":
+				inst.Learning = false
+			case "yes", "true", "1":
+				inst.Learning = true
+			default:
+				return ColorRed + "Invalid learning value: use yes or no\n" + ColorReset
+			}
 		}
 		if cmt, ok := params["comment"]; ok {
 			inst.Comment = cmt
@@ -2374,12 +2407,21 @@ func (e *Executor) handleIPService(parts []string, user *auth.PublicUser) string
 		disabled := svc.Disabled
 		certName := svc.Certificate
 		if pStr, ok := params["port"]; ok {
-			if pVal, err := strconv.Atoi(pStr); err == nil && pVal > 0 && pVal < 65536 {
-				port = pVal
+			pVal, err := strconv.Atoi(pStr)
+			if err != nil || pVal < 1 || pVal > 65535 {
+				return ColorRed + "Invalid port: expected 1-65535\n" + ColorReset
 			}
+			port = pVal
 		}
 		if dStr, ok := params["disabled"]; ok {
-			disabled = (strings.ToLower(dStr) == "yes" || strings.ToLower(dStr) == "true")
+			switch strings.ToLower(dStr) {
+			case "yes", "true":
+				disabled = true
+			case "no", "false":
+				disabled = false
+			default:
+				return ColorRed + "Invalid disabled value: use yes or no\n" + ColorReset
+			}
 		}
 		if cStr, ok := params["certificate"]; ok {
 			certName = cStr
@@ -3476,14 +3518,18 @@ func (e *Executor) handleBFDNeighbor(parts []string, user *auth.PublicUser) stri
 		for _, n := range nbrs {
 			if n.Address == target || n.ID == target {
 				n.Disabled = false
-				_, _ = e.dynRoutingMgr.SaveBFDNeighbor(n)
+				if _, err := e.dynRoutingMgr.SaveBFDNeighbor(n); err != nil {
+					return ColorRed + "Error applying BFD peer: " + err.Error() + "\n" + ColorReset
+				}
 				return ColorGreen + fmt.Sprintf("BFD peer %s enabled.\n", target) + ColorReset
 			}
 		}
 		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(nbrs) {
 			nbr := nbrs[idx]
 			nbr.Disabled = false
-			_, _ = e.dynRoutingMgr.SaveBFDNeighbor(nbr)
+			if _, err := e.dynRoutingMgr.SaveBFDNeighbor(nbr); err != nil {
+				return ColorRed + "Error applying BFD peer: " + err.Error() + "\n" + ColorReset
+			}
 			return ColorGreen + fmt.Sprintf("BFD peer %s enabled.\n", nbr.Address) + ColorReset
 		}
 		return ColorRed + "BFD peer not found: " + target + "\n" + ColorReset
@@ -3498,14 +3544,18 @@ func (e *Executor) handleBFDNeighbor(parts []string, user *auth.PublicUser) stri
 		for _, n := range nbrs {
 			if n.Address == target || n.ID == target {
 				n.Disabled = true
-				_, _ = e.dynRoutingMgr.SaveBFDNeighbor(n)
+				if _, err := e.dynRoutingMgr.SaveBFDNeighbor(n); err != nil {
+					return ColorRed + "Error applying BFD peer: " + err.Error() + "\n" + ColorReset
+				}
 				return ColorGreen + fmt.Sprintf("BFD peer %s disabled.\n", target) + ColorReset
 			}
 		}
 		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(nbrs) {
 			nbr := nbrs[idx]
 			nbr.Disabled = true
-			_, _ = e.dynRoutingMgr.SaveBFDNeighbor(nbr)
+			if _, err := e.dynRoutingMgr.SaveBFDNeighbor(nbr); err != nil {
+				return ColorRed + "Error applying BFD peer: " + err.Error() + "\n" + ColorReset
+			}
 			return ColorGreen + fmt.Sprintf("BFD peer %s disabled.\n", nbr.Address) + ColorReset
 		}
 		return ColorRed + "BFD peer not found: " + target + "\n" + ColorReset
@@ -6236,8 +6286,8 @@ func (e *Executor) handlePing(args []string) string {
 
 	cmd := exec.Command("ping", "-c", count, target)
 	out, err := cmd.CombinedOutput()
-	if err != nil && len(out) == 0 {
-		return ColorRed + "Ping execution failed: " + err.Error() + ColorReset + "\n"
+	if err != nil {
+		return ColorRed + "Ping failed: " + err.Error() + "\n" + string(out) + ColorReset + "\n"
 	}
 	return string(out)
 }

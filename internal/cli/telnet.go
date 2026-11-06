@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"io"
 	"net"
 )
 
@@ -14,11 +15,11 @@ const (
 	sb   = 250
 	se   = 240
 
-	optEcho             = 1
-	optSuppressGoAhead  = 3
-	optTerminalType     = 24
-	optWindowSize       = 31
-	optLinemode         = 34
+	optEcho            = 1
+	optSuppressGoAhead = 3
+	optTerminalType    = 24
+	optWindowSize      = 31
+	optLinemode        = 34
 )
 
 // TelnetConn wraps a net.Conn and handles RFC 854 Telnet negotiations
@@ -26,6 +27,9 @@ const (
 type TelnetConn struct {
 	net.Conn
 	subnegotiation bool
+	state          byte
+	optionCommand  byte
+	lastCR         bool
 }
 
 func NewTelnetConn(conn net.Conn) *TelnetConn {
@@ -46,69 +50,63 @@ func (tc *TelnetConn) initNegotiation() {
 }
 
 func (tc *TelnetConn) Read(p []byte) (n int, err error) {
-	buf := make([]byte, len(p))
-	rawN, err := tc.Conn.Read(buf)
-	if err != nil {
-		return 0, err
+	if len(p) == 0 {
+		return 0, nil
 	}
-
-	var clean bytes.Buffer
-	i := 0
-	for i < rawN {
-		b := buf[i]
-		if b == iac {
-			if i+1 >= rawN {
-				break
-			}
-			cmd := buf[i+1]
-			switch cmd {
-			case iac: // Escaped 255
-				clean.WriteByte(iac)
-				i += 2
-			case will, wont, do, dont:
-				if i+2 < rawN {
-					opt := buf[i+2]
-					tc.handleOption(cmd, opt)
-					i += 3
-				} else {
-					i = rawN
+	buf := make([]byte, len(p))
+	for {
+		rawN, readErr := tc.Conn.Read(buf)
+		var clean bytes.Buffer
+		for _, b := range buf[:rawN] {
+			switch tc.state {
+			case 1: // IAC
+				tc.state = 0
+				switch b {
+				case iac:
+					if !tc.subnegotiation {
+						clean.WriteByte(iac)
+					}
+				case will, wont, do, dont:
+					tc.optionCommand = b
+					tc.state = 2
+				case sb:
+					tc.subnegotiation = true
+				case se:
+					tc.subnegotiation = false
 				}
-			case sb: // Subnegotiation start
-				tc.subnegotiation = true
-				i += 2
-			case se: // Subnegotiation end
-				tc.subnegotiation = false
-				i += 2
-			default:
-				i += 2
-			}
-			continue
-		}
-
-		if tc.subnegotiation {
-			i++
-			continue
-		}
-
-		// Normalize CR NUL or CR LF into LF for standard terminal handling
-		if b == '\r' {
-			if i+1 < rawN && (buf[i+1] == '\n' || buf[i+1] == 0) {
-				clean.WriteByte('\n')
-				i += 2
+				continue
+			case 2:
+				tc.handleOption(tc.optionCommand, b)
+				tc.state = 0
 				continue
 			}
-			clean.WriteByte('\n')
-			i++
-			continue
+			if b == iac {
+				tc.state = 1
+				continue
+			}
+			if tc.subnegotiation {
+				continue
+			}
+			if tc.lastCR {
+				tc.lastCR = false
+				if b == '\n' || b == 0 {
+					continue
+				}
+			}
+			if b == '\r' {
+				clean.WriteByte('\n')
+				tc.lastCR = true
+			} else {
+				clean.WriteByte(b)
+			}
 		}
-
-		clean.WriteByte(b)
-		i++
+		if clean.Len() > 0 {
+			return copy(p, clean.Bytes()), readErr
+		}
+		if readErr != nil {
+			return 0, readErr
+		}
 	}
-
-	res := clean.Bytes()
-	copy(p, res)
-	return len(res), nil
 }
 
 func (tc *TelnetConn) handleOption(cmd, opt byte) {
@@ -134,5 +132,12 @@ func (tc *TelnetConn) Write(p []byte) (n int, err error) {
 		}
 		out.WriteByte(b)
 	}
-	return tc.Conn.Write(out.Bytes())
+	written, err := tc.Conn.Write(out.Bytes())
+	if err != nil {
+		return 0, err
+	}
+	if written != out.Len() {
+		return 0, io.ErrShortWrite
+	}
+	return len(p), nil
 }

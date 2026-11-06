@@ -2,9 +2,13 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net"
+	"os"
 	"testing"
+	"time"
 )
 
 func TestAutomaticLoginWaitsForSuccessAndPreservesBufferedData(t *testing.T) {
@@ -40,7 +44,7 @@ func TestAutomaticLoginWaitsForSuccessAndPreservesBufferedData(t *testing.T) {
 				done <- err
 			}()
 			r := bufio.NewReader(client)
-			err := autoLogin(client, r, "admin", "test-password")
+			err := autoLogin(client, r, "admin", "test-password", io.Discard)
 			if (err == nil) != accepted {
 				t.Fatalf("accepted=%v err=%v", accepted, err)
 			}
@@ -54,5 +58,70 @@ func TestAutomaticLoginWaitsForSuccessAndPreservesBufferedData(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestOneShotReportsCommandFailure(t *testing.T) {
+	for _, status := range []string{"0", "1", "missing"} {
+		t.Run(status, func(t *testing.T) {
+			client, server := net.Pipe()
+			defer client.Close()
+			go func() {
+				defer server.Close()
+				r := bufio.NewReader(server)
+				fmt.Fprint(server, "login:")
+				r.ReadString('\n')
+				fmt.Fprint(server, "password:")
+				r.ReadString('\n')
+				fmt.Fprint(server, "[user@router] > ")
+				r.ReadString('\n')
+				if status != "missing" {
+					fmt.Fprintf(server, "DEBTIK-EXEC-BEGIN\nresult\nDEBTIK-EXEC-STATUS:%s\n", status)
+				}
+			}()
+			err := runOneShot(client, "user", "password", "invalid", time.Second, false)
+			if (err == nil) != (status == "0") {
+				t.Fatalf("status %s: %v", status, err)
+			}
+		})
+	}
+}
+
+func TestOneShotJSONEnvelope(t *testing.T) {
+	client, server := net.Pipe()
+	defer client.Close()
+	go func() {
+		defer server.Close()
+		r := bufio.NewReader(server)
+		fmt.Fprint(server, "login:")
+		r.ReadString('\n')
+		fmt.Fprint(server, "password:")
+		r.ReadString('\n')
+		fmt.Fprint(server, "[user@router] > ")
+		r.ReadString('\n')
+		fmt.Fprint(server, "echoed command\r\nDEBTIK-EXEC-BEGIN\r\nresult\r\nDEBTIK-EXEC-STATUS:1\r\n")
+	}()
+	original := os.Stdout
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = write
+	defer func() { os.Stdout = original; read.Close() }()
+	err = runOneShot(client, "user", "password", "invalid", time.Second, true)
+	write.Close()
+	if err == nil {
+		t.Fatal("expected failure")
+	}
+	var got struct {
+		Output string `json:"output"`
+		Status int    `json:"status"`
+		OK     bool   `json:"ok"`
+	}
+	if err := json.NewDecoder(read).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got.OK || got.Status != 1 || got.Output != "result\r\n" {
+		t.Fatalf("unexpected envelope: %+v", got)
 	}
 }

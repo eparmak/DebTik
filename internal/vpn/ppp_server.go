@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"os/exec"
@@ -31,10 +32,10 @@ type PPPProfile struct {
 // ======================== PPP Secrets (/ppp secret) ========================
 type PPPSecret struct {
 	ID            string `json:"id"`
-	Name          string `json:"name"`           // Username
-	Password      string `json:"password"`       // Password
-	Service       string `json:"service"`        // "any", "pppoe", "pptp", "l2tp"
-	Profile       string `json:"profile"`        // Profile name
+	Name          string `json:"name"`     // Username
+	Password      string `json:"password"` // Password
+	Service       string `json:"service"`  // "any", "pppoe", "pptp", "l2tp"
+	Profile       string `json:"profile"`  // Profile name
 	LocalAddress  string `json:"local_address,omitempty"`
 	RemoteAddress string `json:"remote_address,omitempty"`
 	CallerID      string `json:"caller_id,omitempty"`
@@ -110,6 +111,7 @@ type ActivePPPSession struct {
 type PPPServerManager struct {
 	mu           sync.RWMutex
 	baseDir      string
+	pppDir       string
 	profiles     map[string]*PPPProfile
 	secrets      map[string]*PPPSecret
 	pppoeServer  PPPoEServerConfig
@@ -122,6 +124,7 @@ type PPPServerManager struct {
 func NewPPPServerManager() *PPPServerManager {
 	mgr := &PPPServerManager{
 		baseDir:      "/etc/debtik/vpn",
+		pppDir:       "/etc/ppp",
 		profiles:     make(map[string]*PPPProfile),
 		secrets:      make(map[string]*PPPSecret),
 		pppoePIDFile: "/var/run/debtik-pppoe-server.pid",
@@ -156,7 +159,9 @@ func NewPPPServerManager() *PPPServerManager {
 
 	mgr.initDefaults()
 	mgr.loadAll()
-	mgr.SyncSecretsToSystem()
+	if err := mgr.SyncSecretsToSystem(); err != nil {
+		log.Printf("[PPP] Failed to synchronize secrets: %v", err)
+	}
 	mgr.applyAll()
 	return mgr
 }
@@ -285,7 +290,9 @@ func (m *PPPServerManager) SaveProfile(p *PPPProfile) error {
 	}
 
 	// Re-synchronize secrets to system since secrets may inherit IP addresses from this profile
-	_ = m.syncSecretsToSystemLocked()
+	if err := m.syncSecretsToSystemLocked(); err != nil {
+		return fmt.Errorf("profile saved, but PPP secrets could not be applied: %w", err)
+	}
 
 	// Re-apply servers if their configured DefaultProfile was updated
 	if m.l2tpServer.Enabled && m.l2tpServer.DefaultProfile == p.Name {
@@ -511,8 +518,15 @@ func (m *PPPServerManager) syncSecretsToSystemLocked() error {
 	}
 
 	content := strings.Join(lines, "\n") + "\n"
-	_ = os.WriteFile("/etc/ppp/chap-secrets", []byte(content), 0600)
-	_ = os.WriteFile("/etc/ppp/pap-secrets", []byte(content), 0600)
+	dir := m.pppDir
+	if dir == "" {
+		dir = "/etc/ppp"
+	}
+	for _, name := range []string{"chap-secrets", "pap-secrets"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
+			return fmt.Errorf("writing %s: %w", name, err)
+		}
+	}
 	return nil
 }
 

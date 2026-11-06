@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=root
-ExecStart=/usr/local/bin/debtik -addr :80
+ExecStart=/usr/local/bin/debtik
 Restart=always
 RestartSec=3s
 LimitNOFILE=65535

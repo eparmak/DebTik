@@ -620,6 +620,7 @@
             <div>
               <h1 id="page-title" class="text-lg font-bold text-white tracking-tight">Dashboard Overview</h1>
               <div id="telemetry-health" role="status" aria-live="polite" class="text-[10px] text-amber-400">Waiting for fresh data</div>
+              <div id="view-data-health" role="status" class="text-[10px] text-amber-400">View data: waiting</div>
               <p id="page-subtitle" class="text-xs text-slate-400">DebTik - Debian Linux Router appliance management</p>
             </div>
           </div>
@@ -5030,6 +5031,15 @@
               </div>
               <p class="text-xs text-slate-400">Comprehensive network diagnostic suite: ICMP echo latency, path route tracing, continuous MTR telemetry, DNS resolution, and TCP port probing.</p>
             </div>
+          </div>
+
+          <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-5 space-y-3">
+            <div class="flex items-center justify-between gap-3 flex-wrap">
+              <div><h3 class="text-sm font-bold text-white">Network overview</h3><p class="text-xs text-slate-400">Current configuration and reported state; this does not test reachability.</p></div>
+              <button type="button" onclick="loadNetworkOverview()" class="px-3 py-2 text-xs rounded bg-slate-800 text-slate-200 hover:bg-slate-700">Refresh overview</button>
+            </div>
+            <div id="tools-overview-time" role="status" class="text-xs text-slate-400">Loading...</div>
+            <div id="tools-overview" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
           </div>
 
           <!-- Tools Subtabs Navigation -->

@@ -73,15 +73,13 @@ func NewManager(customStore ...string) *Manager {
 	}
 
 	mgr.monitor = NewHealthMonitor(func() {
-		mgr.mu.RLock()
-		groups := mgr.listLocked()
-		mgr.mu.RUnlock()
-		_ = mgr.engine.Sync(groups)
+		mgr.SyncAll()
 		NotifyStateChange()
 	})
 
 	mgr.load()
 	mgr.SyncAll()
+	mgr.monitor.applyResults = mgr.applyProbeResults
 	mgr.monitor.Start(func() []*SDWANGroup {
 		return mgr.List()
 	})
@@ -154,11 +152,60 @@ func (m *Manager) listLocked() []*SDWANGroup {
 	return list
 }
 
-// List returns a sorted copy of all configured SD-WAN groups.
+func copyGroup(g *SDWANGroup) *SDWANGroup {
+	if g == nil {
+		return nil
+	}
+	copy := *g
+	copy.Members = make([]*SDWANMember, len(g.Members))
+	for i, member := range g.Members {
+		if member != nil {
+			v := *member
+			copy.Members[i] = &v
+		}
+	}
+	return &copy
+}
+
+// applyProbeResults merges telemetry only if the tested configuration is still current.
+func (m *Manager) applyProbeResults(groups []*SDWANGroup) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	changed := false
+	for _, result := range groups {
+		live := m.groups[result.ID]
+		if live == nil || live.Disabled != result.Disabled {
+			continue
+		}
+		for _, observed := range result.Members {
+			if observed == nil {
+				continue
+			}
+			for _, member := range live.Members {
+				if member == nil || member.ID != observed.ID || member.Interface != observed.Interface || member.TargetProbe != observed.TargetProbe || member.Disabled != observed.Disabled || member.MaxLatency != observed.MaxLatency || member.MaxLoss != observed.MaxLoss {
+					continue
+				}
+				if (member.Status == StatusDown) != (observed.Status == StatusDown) {
+					changed = true
+				}
+				member.Status, member.LiveLatency, member.PacketLoss, member.Jitter = observed.Status, observed.LiveLatency, observed.PacketLoss, observed.Jitter
+				member.LastChecked, member.ConsecutiveFails, member.ConsecutiveSuccesses = observed.LastChecked, observed.ConsecutiveFails, observed.ConsecutiveSuccesses
+				break
+			}
+		}
+	}
+	return changed
+}
+
+// List returns independent snapshots of all configured SD-WAN groups.
 func (m *Manager) List() []*SDWANGroup {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.listLocked()
+	groups := m.listLocked()
+	for i, group := range groups {
+		groups[i] = copyGroup(group)
+	}
+	return groups
 }
 
 // Get returns an SD-WAN group by ID or group name.
@@ -167,11 +214,11 @@ func (m *Manager) Get(idOrName string) (*SDWANGroup, bool) {
 	defer m.mu.RUnlock()
 
 	if g, ok := m.groups[idOrName]; ok {
-		return g, true
+		return copyGroup(g), true
 	}
 	for _, g := range m.groups {
 		if strings.EqualFold(g.Name, idOrName) {
-			return g, true
+			return copyGroup(g), true
 		}
 	}
 	return nil, false
@@ -202,15 +249,32 @@ func (m *Manager) Save(g *SDWANGroup) error {
 		}
 	}
 
-	// Preserve existing members if not specified in update payload
+	// Preserve live metrics while applying group settings; callers may hold stale snapshots.
 	if existing, ok := m.groups[g.ID]; ok {
 		if g.Members == nil && existing.Members != nil {
-			g.Members = existing.Members
+			g.Members = copyGroup(existing).Members
+		} else {
+			for _, member := range g.Members {
+				if member == nil {
+					return fmt.Errorf("sd-wan member must not be null")
+				}
+				for _, old := range existing.Members {
+					if old != nil && ((member.ID != "" && member.ID == old.ID) || (member.ID == "" && member.Interface == old.Interface)) {
+						member.Status, member.LiveLatency, member.PacketLoss, member.Jitter = old.Status, old.LiveLatency, old.PacketLoss, old.Jitter
+						member.LastChecked, member.ConsecutiveFails, member.ConsecutiveSuccesses = old.LastChecked, old.ConsecutiveFails, old.ConsecutiveSuccesses
+						member.TableID, member.MarkHex, member.MarkInt = old.TableID, old.MarkHex, old.MarkInt
+						break
+					}
+				}
+			}
 		}
 	}
 
 	// Ensure member IDs and initial statuses
 	for _, mem := range g.Members {
+		if mem == nil {
+			return fmt.Errorf("sd-wan member must not be null")
+		}
 		if mem.ID == "" {
 			mem.ID = fmt.Sprintf("mem-%d-%s", time.Now().UnixNano(), mem.Interface)
 		}
@@ -225,7 +289,7 @@ func (m *Manager) Save(g *SDWANGroup) error {
 		}
 	}
 
-	m.groups[g.ID] = g
+	m.groups[g.ID] = copyGroup(g)
 	if err := m.save(); err != nil {
 		return err
 	}
@@ -311,7 +375,8 @@ func (m *Manager) AddMember(groupIDOrName string, mem *SDWANMember) error {
 	}
 	mem.Status = StatusHealthy
 
-	g.Members = append(g.Members, mem)
+	memberCopy := *mem
+	g.Members = append(g.Members, &memberCopy)
 	if err := m.save(); err != nil {
 		return err
 	}
@@ -373,8 +438,12 @@ func (m *Manager) UpdateMember(groupIDOrName string, mem *SDWANMember) error {
 	mem.PacketLoss = g.Members[idx].PacketLoss
 	mem.Jitter = g.Members[idx].Jitter
 	mem.ConsecutiveFails = g.Members[idx].ConsecutiveFails
+	mem.ConsecutiveSuccesses = g.Members[idx].ConsecutiveSuccesses
+	mem.LastChecked = g.Members[idx].LastChecked
+	mem.TableID, mem.MarkHex, mem.MarkInt = g.Members[idx].TableID, g.Members[idx].MarkHex, g.Members[idx].MarkInt
 
-	g.Members[idx] = mem
+	memberCopy := *mem
+	g.Members[idx] = &memberCopy
 	if err := m.save(); err != nil {
 		return err
 	}
@@ -644,8 +713,12 @@ func ResolveGroupForRouting(groupNameOrID string) ([]ResolvedRouteNexthop, bool)
 		return GlobalManager.ResolveGroupForRouting(groupNameOrID)
 	}
 
-	// Fallback to reading file if GlobalManager is not yet initialized
-	data, err := os.ReadFile(DefaultStorePath)
+	// During startup use the same mode and health selection as the live manager.
+	return resolveGroupFromFile(DefaultStorePath, groupNameOrID)
+}
+
+func resolveGroupFromFile(path, groupNameOrID string) ([]ResolvedRouteNexthop, bool) {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, false
 	}
@@ -653,25 +726,13 @@ func ResolveGroupForRouting(groupNameOrID string) ([]ResolvedRouteNexthop, bool)
 	if err := json.Unmarshal(data, &groups); err != nil {
 		return nil, false
 	}
-	for _, g := range groups {
-		if strings.EqualFold(g.Name, groupNameOrID) || g.ID == groupNameOrID {
-			if g.Disabled || len(g.Members) == 0 {
-				return nil, false
-			}
-			var res []ResolvedRouteNexthop
-			for _, m := range g.Members {
-				if !m.Disabled && m.Interface != "" {
-					res = append(res, ResolvedRouteNexthop{
-						Gateway:   m.Gateway,
-						Interface: m.Interface,
-						Weight:    m.Weight,
-					})
-				}
-			}
-			return res, len(res) > 0
+	mgr := &Manager{groups: make(map[string]*SDWANGroup), engine: NewKernelEngine()}
+	for _, group := range groups {
+		if group != nil {
+			mgr.groups[group.ID] = group
 		}
 	}
-	return nil, false
+	return mgr.ResolveGroupForRouting(groupNameOrID)
 }
 
 // IsSDWANGroup reports whether the given name corresponds to an active or configured SD-WAN group.

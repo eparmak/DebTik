@@ -2,6 +2,7 @@ package sdwan
 
 import (
 	"net"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -232,5 +233,17 @@ func TestSDWANVirtualDeviceLifecycle(t *testing.T) {
 	}
 	if _, err := netlink.LinkByName("sdwantest0"); err == nil {
 		t.Fatalf("expected sdwantest0 virtual device to be removed from kernel after group delete")
+	}
+}
+
+func TestStartupResolverHonorsFailover(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "groups.json")
+	content := `[{"id":"g1","name":"wan","mode":"failover","members":[{"interface":"primary","gateway":"192.0.2.1","priority":1,"status":"HEALTHY"},{"interface":"backup","gateway":"192.0.2.2","priority":2,"status":"HEALTHY"}]}]`
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	hops, ok := resolveGroupFromFile(path, "wan")
+	if !ok || len(hops) != 1 || hops[0].Interface != "primary" || hops[0].Gateway != "192.0.2.1" {
+		t.Fatalf("startup failover resolution: %+v %v", hops, ok)
 	}
 }

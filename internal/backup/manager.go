@@ -190,7 +190,7 @@ func (m *Manager) archiveNetworkFiles(zw *zip.Writer, manifest *Manifest) error 
 
 	entries, err := os.ReadDir(m.networkDir)
 	if err != nil {
-		return nil
+		return err
 	}
 
 	for _, entry := range entries {
@@ -205,13 +205,16 @@ func (m *Manager) archiveNetworkFiles(zw *zip.Writer, manifest *Manifest) error 
 
 		filePath := filepath.Join(m.networkDir, name)
 		info, err := entry.Info()
-		if err != nil || !info.Mode().IsRegular() {
-			continue
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("network backup path is not a regular file: %s", name)
 		}
 
 		data, err := os.ReadFile(filePath)
 		if err != nil {
-			continue
+			return fmt.Errorf("cannot read network config %s: %w", name, err)
 		}
 
 		hash := sha256.Sum256(data)
@@ -416,10 +419,9 @@ func (m *Manager) RestoreBackup(r io.ReaderAt, size int64) (*RestoreResult, erro
 	// 2. Create pre-restore safety backup of active config
 	safetyBackupPath, err := m.createPreRestoreBackupLocked()
 	if err != nil {
-		log.Printf("[Backup] Warning: failed creating pre-restore safety backup: %v", err)
-	} else {
-		log.Printf("[Backup] Created pre-restore fallback backup: %s", safetyBackupPath)
+		return nil, fmt.Errorf("failed creating pre-restore safety backup: %w", err)
 	}
+	log.Printf("[Backup] Created pre-restore fallback backup: %s", safetyBackupPath)
 
 	// 3. Extract to staging directory
 	stagingDir, err := os.MkdirTemp("", "debtik-restore-stage-*")
@@ -477,32 +479,9 @@ func (m *Manager) RestoreBackup(r io.ReaderAt, size int64) (*RestoreResult, erro
 		}
 	}
 
-	// 4. Apply DebTik directory (/etc/debtik)
-	stagedDebtik := filepath.Join(stagingDir, "debtik")
-	if info, err := os.Stat(stagedDebtik); err == nil && info.IsDir() {
-		// Clean and replace /etc/debtik contents
-		if err := m.syncDirectory(stagedDebtik, m.debtikDir); err != nil {
-			return nil, fmt.Errorf("failed restoring debtik configuration: %w", err)
-		}
-	}
-
-	// 5. Apply Network directory (/etc/network/interfaces.d)
-	stagedNetwork := filepath.Join(stagingDir, "network")
-	if info, err := os.Stat(stagedNetwork); err == nil && info.IsDir() {
-		if err := os.MkdirAll(m.networkDir, 0755); err != nil {
-			return nil, fmt.Errorf("failed ensuring network config dir: %w", err)
-		}
-		entries, _ := os.ReadDir(stagedNetwork)
-		for _, entry := range entries {
-			if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".cfg") {
-				src := filepath.Join(stagedNetwork, entry.Name())
-				dst := filepath.Join(m.networkDir, entry.Name())
-				data, err := os.ReadFile(src)
-				if err == nil {
-					_ = os.WriteFile(dst, data, 0644)
-				}
-			}
-		}
+	// Apply from sibling staging, rolling back disk changes on a failed step.
+	if err := m.applyStagedRestore(stagingDir, nil); err != nil {
+		return nil, fmt.Errorf("restore failed (safety backup %s): %w", safetyBackupPath, err)
 	}
 
 	result := &RestoreResult{
@@ -524,9 +503,12 @@ func (m *Manager) syncDirectory(srcDir, dstDir string) error {
 
 	// Wipe existing files in dstDir to avoid stale or orphaned configs
 	existing, err := os.ReadDir(dstDir)
-	if err == nil {
-		for _, e := range existing {
-			_ = os.RemoveAll(filepath.Join(dstDir, e.Name()))
+	if err != nil {
+		return err
+	}
+	for _, e := range existing {
+		if err := os.RemoveAll(filepath.Join(dstDir, e.Name())); err != nil {
+			return err
 		}
 	}
 

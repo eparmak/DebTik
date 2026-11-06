@@ -2,6 +2,7 @@ package dynamicrouting
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -226,7 +227,25 @@ func (m *Manager) save() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(m.configPath, data, 0644)
+	f, err := os.CreateTemp(dir, ".dynamic-*.tmp")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	defer os.Remove(name)
+	if err = f.Chmod(0644); err == nil {
+		_, err = f.Write(data)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(name, m.configPath)
 }
 
 // sanitizeIdentifier creates a valid BIRD protocol/function identifier: [a-zA-Z][a-zA-Z0-9_]*
@@ -1425,7 +1444,9 @@ func (m *Manager) applyBirdConfig() error {
 	m.syncKernelBlackholeRoutes()
 
 	// Synchronize FRR EIGRP configuration
-	_ = m.applyFRREigrpConfig()
+	if err := m.applyFRREigrpConfig(); err != nil {
+		return fmt.Errorf("BIRD applied, but FRR EIGRP synchronization failed: %w", err)
+	}
 
 	return nil
 }
@@ -3495,6 +3516,8 @@ func (m *Manager) SaveBFDNeighbor(nbr BFDNeighbor) (*BFDNeighbor, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	previous := append([]BFDNeighbor(nil), m.config.BFDNeighbors...)
+	previousInstance := m.config.BFDInstance
 	if nbr.ID == "" {
 		nbr.ID = fmt.Sprintf("bfd-nbr-%d", time.Now().UnixNano())
 	}
@@ -3515,10 +3538,7 @@ func (m *Manager) SaveBFDNeighbor(nbr BFDNeighbor) (*BFDNeighbor, error) {
 		m.config.BFDInstance.Enabled = true
 	}
 
-	if err := m.save(); err != nil {
-		return nil, err
-	}
-	if err := m.applyBirdConfig(); err != nil {
+	if err := m.commitBFDNeighbors(previous, previousInstance); err != nil {
 		return nil, err
 	}
 	return &nbr, nil
@@ -3528,6 +3548,8 @@ func (m *Manager) DeleteBFDNeighbor(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	previous := append([]BFDNeighbor(nil), m.config.BFDNeighbors...)
+	previousInstance := m.config.BFDInstance
 	newNbrs := make([]BFDNeighbor, 0, len(m.config.BFDNeighbors))
 	for _, nbr := range m.config.BFDNeighbors {
 		if nbr.ID != id && nbr.Address != id {
@@ -3536,10 +3558,29 @@ func (m *Manager) DeleteBFDNeighbor(id string) error {
 	}
 	m.config.BFDNeighbors = newNbrs
 
+	return m.commitBFDNeighbors(previous, previousInstance)
+}
+
+// commitBFDNeighbors is called with m.mu held. On failure, restore the old
+// in-memory and persisted configuration and attempt to reapply it to BIRD.
+func (m *Manager) commitBFDNeighbors(previous []BFDNeighbor, previousInstance BFDInstance) error {
 	if err := m.save(); err != nil {
-		return err
+		m.config.BFDNeighbors, m.config.BFDInstance = previous, previousInstance
+		return fmt.Errorf("save BFD configuration: %w", err)
 	}
-	return m.applyBirdConfig()
+	if err := m.applyBirdConfig(); err != nil {
+		m.config.BFDNeighbors, m.config.BFDInstance = previous, previousInstance
+		var failures []error
+		failures = append(failures, fmt.Errorf("apply BFD configuration: %w", err))
+		if rollbackErr := m.save(); rollbackErr != nil {
+			failures = append(failures, fmt.Errorf("restore BFD configuration: %w", rollbackErr))
+		}
+		if rollbackErr := m.applyBirdConfig(); rollbackErr != nil {
+			failures = append(failures, fmt.Errorf("reapply previous BFD configuration: %w", rollbackErr))
+		}
+		return errors.Join(failures...)
+	}
+	return nil
 }
 
 func (m *Manager) GetBFDSessions() []BFDSession {
@@ -4475,13 +4516,6 @@ func (m *Manager) generateFRREigrpConfig() string {
 }
 
 func (m *Manager) applyFRREigrpConfig() error {
-	if _, err := exec.LookPath("vtysh"); err != nil {
-		return nil
-	}
-
-	cfgText := m.generateFRREigrpConfig()
-	frrConfPath := "/etc/frr/frr.conf"
-
 	hasActiveEigrp := false
 	for _, inst := range m.config.EIGRPInstances {
 		if !inst.Disabled {
@@ -4490,14 +4524,29 @@ func (m *Manager) applyFRREigrpConfig() error {
 		}
 	}
 
-	// Ensure eigrpd=yes in /etc/frr/daemons if active
+	if _, err := exec.LookPath("vtysh"); err != nil {
+		if hasActiveEigrp {
+			return fmt.Errorf("EIGRP requires vtysh: %w", err)
+		}
+		return nil
+	}
+	cfgText := m.generateFRREigrpConfig()
+	frrConfPath := "/etc/frr/frr.conf"
+
+	// Ensure eigrpd=yes in /etc/frr/daemons if active.
 	if hasActiveEigrp {
-		if data, err := os.ReadFile("/etc/frr/daemons"); err == nil {
-			daemonsContent := string(data)
-			if strings.Contains(daemonsContent, "eigrpd=no") {
-				newContent := strings.Replace(daemonsContent, "eigrpd=no", "eigrpd=yes", 1)
-				_ = os.WriteFile("/etc/frr/daemons", []byte(newContent), 0644)
-				_ = exec.Command("systemctl", "restart", "frr").Run()
+		data, err := os.ReadFile("/etc/frr/daemons")
+		if err != nil {
+			return fmt.Errorf("reading FRR daemon configuration: %w", err)
+		}
+		daemonsContent := string(data)
+		if strings.Contains(daemonsContent, "eigrpd=no") {
+			newContent := strings.Replace(daemonsContent, "eigrpd=no", "eigrpd=yes", 1)
+			if err := os.WriteFile("/etc/frr/daemons", []byte(newContent), 0644); err != nil {
+				return fmt.Errorf("enabling eigrpd: %w", err)
+			}
+			if out, err := exec.Command("systemctl", "restart", "frr").CombinedOutput(); err != nil {
+				return fmt.Errorf("restarting FRR: %s: %w", strings.TrimSpace(string(out)), err)
 			}
 		}
 	}
@@ -4515,8 +4564,12 @@ func (m *Manager) applyFRREigrpConfig() error {
 		return fmt.Errorf("EIGRP FRR apply failed: %s: %w", string(out), err)
 	}
 
-	_ = os.Rename(tmpPath, frrConfPath)
-	_ = os.Chmod(frrConfPath, 0640)
+	if err := os.Rename(tmpPath, frrConfPath); err != nil {
+		return fmt.Errorf("FRR configuration applied but not saved: %w", err)
+	}
+	if err := os.Chmod(frrConfPath, 0640); err != nil {
+		return fmt.Errorf("setting FRR configuration permissions: %w", err)
+	}
 	_ = exec.Command("chown", "frr:frr", frrConfPath).Run()
 
 	return nil

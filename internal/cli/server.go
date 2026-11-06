@@ -183,6 +183,18 @@ func (s *Server) handleConn(rawConn net.Conn) {
 			continue
 		}
 
+		// One-shot clients use an explicit status marker instead of guessing from output.
+		if strings.HasPrefix(trimmed, ":exec-status ") {
+			command := strings.TrimSpace(strings.TrimPrefix(trimmed, ":exec-status "))
+			output, _ := s.executor.Execute(command, authenticatedUser)
+			_, _ = fmt.Fprint(term, "\nDEBTIK-EXEC-BEGIN\n")
+			if output != "" {
+				_, _ = term.Write([]byte(output))
+			}
+			_, _ = fmt.Fprintf(term, "\nDEBTIK-EXEC-STATUS:%d\n", commandExitStatus(output))
+			return
+		}
+
 		// Special self password change command
 		if trimmed == "password" {
 			s.handleInteractivePasswordChange(term, authenticatedUser)

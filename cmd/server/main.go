@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	release "debtik"
 	"flag"
 	"fmt"
 	"log"
@@ -10,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	release "debtik"
 	"sync"
 	"syscall"
 	"time"
@@ -39,7 +39,7 @@ import (
 )
 
 func main() {
-	addr := flag.String("addr", ":8080", "HTTP service address (e.g. :8080 or :80)")
+	addr := flag.String("addr", ":80", "HTTP service address (e.g. :8080 or :80)")
 	cliAddr := flag.String("cli-addr", ":8282", "CLI service address for Telnet and debtik-cli (e.g. :8282)")
 	metaPath := flag.String("meta", "/etc/debtik/metadata.json", "Path to interface metadata storage file")
 	flag.Parse()
@@ -51,6 +51,14 @@ func main() {
 
 	// Initialize Logging Ring Buffer
 	_ = logging.GetLogger()
+
+	// Recover interrupted restores before any subsystem reads persisted config.
+	backupMgr := backup.NewManager("", "", "", nil)
+	if recovered, err := backupMgr.RecoverInterruptedRestore(); err != nil {
+		log.Fatalf("Cannot recover interrupted configuration restore: %v", err)
+	} else if recovered {
+		log.Printf("Recovered interrupted configuration restore")
+	}
 
 	// Initialize components
 	metaMgr := network.NewMetadataManager(*metaPath)
@@ -83,7 +91,6 @@ func main() {
 	proxyMgr := reverseproxy.NewManager("", certMgr)
 	defer proxyMgr.Stop()
 
-	backupMgr := backup.NewManager("", "", "", nil)
 	sdwanMgr := sdwan.NewManager()
 	defer sdwanMgr.Stop()
 
@@ -411,9 +418,7 @@ func main() {
 	})
 	if svc, ok := servicesMgr.GetService("www"); ok {
 		httpDisabled = svc.Disabled
-		if !explicitAddr {
-			httpPort = svc.Port
-		}
+		httpPort = effectiveHTTPPort(httpPort, svc.Port, explicitAddr)
 	}
 	if err := startHTTP(httpPort, httpDisabled); err != nil {
 		log.Fatalf("HTTP startup failed: %v", err)
@@ -478,4 +483,13 @@ func waitListener(start func() error, running func() bool) error {
 			}
 		}
 	}
+}
+
+// A configured service port is used unless the operator explicitly overrides
+// the listening address on the command line.
+func effectiveHTTPPort(flagPort, servicePort int, explicitAddr bool) int {
+	if explicitAddr {
+		return flagPort
+	}
+	return servicePort
 }
