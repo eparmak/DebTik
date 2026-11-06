@@ -7982,6 +7982,8 @@ async function deletePolicyRule(id) {
     if (res.ok) {
       showToast('Rule Removed', 'Policy rule deleted', 'success');
       loadRoutes();
+    } else {
+      throw new Error(await responseError(res));
     }
   } catch (err) {
     showToast('Error', err.message, 'error');

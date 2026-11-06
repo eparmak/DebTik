@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -152,5 +153,38 @@ func TestBackupAPIHandlers(t *testing.T) {
 
 	if roRec.Code != http.StatusForbidden {
 		t.Errorf("Expected 403 Forbidden for read-only user, got %d", roRec.Code)
+	}
+}
+
+func TestBackupUploadSizeLimit(t *testing.T) {
+	for _, multipartMode := range []bool{false, true} {
+		t.Run(fmt.Sprintf("multipart=%v", multipartMode), func(t *testing.T) {
+			var body bytes.Buffer
+			contentType := "application/zip"
+			if multipartMode {
+				w := multipart.NewWriter(&body)
+				part, err := w.CreateFormFile("backup", "x.zip")
+				if err != nil {
+					t.Fatal(err)
+				}
+				part.Write(bytes.Repeat([]byte("x"), 512))
+				w.Close()
+				contentType = w.FormDataContentType()
+			} else {
+				body.Write(bytes.Repeat([]byte("x"), 512))
+			}
+			req := httptest.NewRequest(http.MethodPost, "/", &body)
+			req.Header.Set("Content-Type", contentType)
+			req.ContentLength = -1
+			rec := httptest.NewRecorder()
+			_, err := readUploadedBackupLimit(rec, req, 256)
+			if err == nil {
+				t.Fatal("oversized body accepted")
+			}
+			writeBackupUploadError(rec, err)
+			if rec.Code != http.StatusRequestEntityTooLarge {
+				t.Fatalf("HTTP %d", rec.Code)
+			}
+		})
 	}
 }

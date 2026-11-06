@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -63,9 +64,9 @@ func (s *Server) handleBackupInspect(w http.ResponseWriter, r *http.Request) {
 		s.backupMgr = backup.NewManager("", "", "", nil)
 	}
 
-	buf, err := readUploadedBackup(r)
+	buf, err := readUploadedBackup(w, r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeBackupUploadError(w, err)
 		return
 	}
 
@@ -90,9 +91,9 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 		s.backupMgr = backup.NewManager("", "", "", nil)
 	}
 
-	buf, err := readUploadedBackup(r)
+	buf, err := readUploadedBackup(w, r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeBackupUploadError(w, err)
 		return
 	}
 
@@ -186,35 +187,47 @@ func (s *Server) handleBackupRestoreLocal(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, res)
 }
 
-func readUploadedBackup(r *http.Request) ([]byte, error) {
-	contentType := r.Header.Get("Content-Type")
+const maxBackupUploadBytes int64 = backup.MaxArchiveBytes + (1 << 20)
 
-	// Multipart form upload
+func writeBackupUploadError(w http.ResponseWriter, err error) {
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) {
+		writeError(w, http.StatusRequestEntityTooLarge, "Backup upload exceeds the size limit")
+		return
+	}
+	writeError(w, http.StatusBadRequest, err.Error())
+}
+
+func readUploadedBackup(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	return readUploadedBackupLimit(w, r, maxBackupUploadBytes)
+}
+
+func readUploadedBackupLimit(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
+	if r.Body == nil {
+		return nil, fmt.Errorf("empty request body")
+	}
+	if r.ContentLength > limit {
+		return nil, &http.MaxBytesError{Limit: limit}
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	defer r.Body.Close()
+	contentType := r.Header.Get("Content-Type")
 	if strings.Contains(contentType, "multipart/form-data") {
 		if err := r.ParseMultipartForm(32 << 20); err != nil {
 			return nil, fmt.Errorf("failed parsing upload: %w", err)
 		}
-		var file io.Reader
-		f, _, err := r.FormFile("backup")
-		if err == nil {
-			defer f.Close()
-			file = f
-		} else {
-			f, _, err2 := r.FormFile("file")
-			if err2 == nil {
-				defer f.Close()
-				file = f
-			} else {
-				return nil, fmt.Errorf("no 'backup' or 'file' uploaded")
-			}
+		if r.MultipartForm != nil {
+			defer r.MultipartForm.RemoveAll()
 		}
-		return io.ReadAll(file)
+		f, _, err := r.FormFile("backup")
+		if err != nil {
+			f, _, err = r.FormFile("file")
+		}
+		if err != nil {
+			return nil, fmt.Errorf("no 'backup' or 'file' uploaded")
+		}
+		defer f.Close()
+		return io.ReadAll(f)
 	}
-
-	// Raw binary zip stream
-	if r.Body == nil {
-		return nil, fmt.Errorf("empty request body")
-	}
-	defer r.Body.Close()
 	return io.ReadAll(r.Body)
 }

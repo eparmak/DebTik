@@ -1,6 +1,7 @@
 package vpn
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -120,5 +121,111 @@ func TestSyncSecretsReportsWriteFailure(t *testing.T) {
 	m := &PPPServerManager{pppDir: filepath.Join(t.TempDir(), "missing"), profiles: map[string]*PPPProfile{}, secrets: map[string]*PPPSecret{}}
 	if err := m.syncSecretsToSystemLocked(); err == nil {
 		t.Fatal("expected write error")
+	}
+}
+
+func TestSecretPersistenceFailureDoesNotChangeState(t *testing.T) {
+	root := t.TempDir()
+	bad := filepath.Join(root, "not-dir")
+	if err := os.WriteFile(bad, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	original := &PPPSecret{ID: "s", Name: "alice", Password: "p", Disabled: false}
+	mgr := &PPPServerManager{baseDir: bad, pppDir: root, secrets: map[string]*PPPSecret{"s": original}, profiles: map[string]*PPPProfile{}}
+	if err := mgr.SetSecretState("s", true); err == nil {
+		t.Fatal("expected persistence error")
+	}
+	if mgr.secrets["s"].Disabled {
+		t.Fatal("disabled state changed despite save failure")
+	}
+	if err := mgr.DeleteSecret("s"); err == nil {
+		t.Fatal("expected deletion persistence error")
+	}
+	if _, ok := mgr.secrets["s"]; !ok {
+		t.Fatal("secret removed despite save failure")
+	}
+}
+func TestSecretApplyFailureRestoresStoredState(t *testing.T) {
+	root := t.TempDir()
+	ppp := filepath.Join(root, "ppp")
+	if err := os.Mkdir(ppp, 0700); err != nil {
+		t.Fatal(err)
+	}
+	mgr := &PPPServerManager{baseDir: filepath.Join(root, "config"), pppDir: ppp, secrets: map[string]*PPPSecret{}, profiles: map[string]*PPPProfile{}}
+	secret := &PPPSecret{ID: "s", Name: "alice", Password: "p"}
+	if err := mgr.SaveSecret(secret); err != nil {
+		t.Fatal(err)
+	}
+	mgr.pppDir = filepath.Join(root, "missing")
+	if err := mgr.SetSecretState("s", true); err == nil {
+		t.Fatal("expected apply failure")
+	}
+	if mgr.secrets["s"].Disabled {
+		t.Fatal("memory not restored")
+	}
+	data, err := os.ReadFile(filepath.Join(mgr.baseDir, "ppp_secrets.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved []PPPSecret
+	if err = json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if len(saved) != 1 || saved[0].Disabled {
+		t.Fatalf("saved state not restored: %+v", saved)
+	}
+	info, err := os.Stat(filepath.Join(mgr.baseDir, "ppp_secrets.json"))
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("permissions: %v %v", info, err)
+	}
+}
+func TestServerSaveFailureDoesNotStartOrChangeState(t *testing.T) {
+	root := t.TempDir()
+	bad := filepath.Join(root, "file")
+	if err := os.WriteFile(bad, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mgr := &PPPServerManager{baseDir: bad}
+	for _, test := range []struct {
+		name    string
+		run     func() error
+		enabled func() bool
+	}{
+		{"PPPoE", func() error { return mgr.SetPPPoEServer(PPPoEServerConfig{Enabled: true}) }, func() bool { return mgr.pppoeServer.Enabled }},
+		{"PPTP", func() error { return mgr.SetPPTPServer(PPTPServerConfig{Enabled: true}) }, func() bool { return mgr.pptpServer.Enabled }},
+		{"L2TP", func() error { return mgr.SetL2TPServer(L2TPServerConfig{Enabled: true}) }, func() bool { return mgr.l2tpServer.Enabled }},
+		{"IPSec", func() error { return mgr.SetIPSecServer(IPSecServerConfig{Enabled: true}) }, func() bool { return mgr.ipsecServer.Enabled }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if err := test.run(); err == nil {
+				t.Fatal("expected save error")
+			}
+			if test.enabled() {
+				t.Fatal("state not restored")
+			}
+		})
+	}
+}
+
+func TestIsolatedPPPDaemonFailuresAreReported(t *testing.T) {
+	if os.Getenv("DEBTIK_TEST_ISOLATED_PPP") != "1" {
+		t.Skip("requires isolated mounts and process command fakes")
+	}
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	systemctl := "#!/bin/sh\ncase \"$1\" in stop) exit 0 ;; is-active) echo inactive; exit 3 ;; *) echo daemon-start-failed >&2; exit 1 ;; esac\n"
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte(systemctl), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "pkill"), []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	m := &PPPServerManager{baseDir: t.TempDir(), profiles: map[string]*PPPProfile{}, secrets: map[string]*PPPSecret{}, pppoePIDFile: filepath.Join(t.TempDir(), "pppoe.pid")}
+	m.initDefaults()
+	if err := m.SetPPTPServer(PPTPServerConfig{Enabled: true}); err == nil || !strings.Contains(err.Error(), "restarting pptpd") {
+		t.Fatalf("PPTP failure ignored: %v", err)
+	}
+	if err := m.SetL2TPServer(L2TPServerConfig{Enabled: true}); err == nil || !strings.Contains(err.Error(), "starting xl2tpd") {
+		t.Fatalf("L2TP failure ignored: %v", err)
 	}
 }
