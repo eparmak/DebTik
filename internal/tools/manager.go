@@ -3,6 +3,7 @@ package tools
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os/exec"
@@ -76,7 +77,10 @@ func (m *Manager) RunPing(ctx context.Context, req PingRequest) (*PingResponse, 
 		"-W", strconv.Itoa(timeout),
 	}
 
-	if req.Interface != "" && validHostRegex.MatchString(req.Interface) {
+	if req.Interface != "" {
+		if !validHostRegex.MatchString(req.Interface) {
+			return nil, fmt.Errorf("invalid interface name")
+		}
 		args = append(args, "-I", req.Interface)
 	}
 
@@ -87,8 +91,17 @@ func (m *Manager) RunPing(ctx context.Context, req PingRequest) (*PingResponse, 
 	args = append(args, target)
 
 	cmd := exec.CommandContext(ctx, "ping", args...)
-	outBytes, _ := cmd.CombinedOutput()
+	outBytes, runErr := cmd.CombinedOutput()
 	outStr := string(outBytes)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if runErr != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(runErr, &exitErr) || exitErr.ExitCode() != 1 {
+			return nil, fmt.Errorf("ping failed: %s: %w", strings.TrimSpace(outStr), runErr)
+		}
+	}
 
 	resp := &PingResponse{
 		Target:      target,
@@ -177,7 +190,10 @@ func (m *Manager) StreamPing(ctx context.Context, req PingRequest, onEvent func(
 		args = append(args, "-c", strconv.Itoa(req.Count))
 	}
 
-	if req.Interface != "" && validHostRegex.MatchString(req.Interface) {
+	if req.Interface != "" {
+		if !validHostRegex.MatchString(req.Interface) {
+			return fmt.Errorf("invalid interface name")
+		}
 		args = append(args, "-I", req.Interface)
 	}
 
@@ -368,7 +384,20 @@ func (m *Manager) StreamPing(ctx context.Context, req PingRequest, onEvent func(
 		})
 	}
 
-	_ = cmd.Wait()
+	scanErr := scanner.Err()
+	waitErr := cmd.Wait()
+	if scanErr != nil {
+		return fmt.Errorf("reading ping output: %w", scanErr)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if waitErr != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(waitErr, &exitErr) || exitErr.ExitCode() != 1 {
+			return fmt.Errorf("ping failed: %w", waitErr)
+		}
+	}
 
 	lossPct := 0.0
 	if packetsSent > 0 {

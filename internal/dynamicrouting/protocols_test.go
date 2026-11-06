@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -634,6 +635,7 @@ func TestDynamicRoutingFiltersAllProtocols(t *testing.T) {
 
 func TestMoveRoutingFilter(t *testing.T) {
 	mgr := &Manager{
+		configPath: filepath.Join(t.TempDir(), "dynamic.json"),
 		config: DynamicConfig{
 			RoutingFilters: []RoutingFilterRule{
 				{ID: "r1", Chain: "chain-A", RuleOrder: 10, Rule: "dst in 10.1.0.0/16"},

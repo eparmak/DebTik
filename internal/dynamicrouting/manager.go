@@ -2588,8 +2588,38 @@ func (m *Manager) ListRoutingFilters() []RoutingFilterRule {
 	return filters
 }
 
+// snapshotRoutingPolicies copies policy slices before a mutation while m.mu is held.
+func (m *Manager) snapshotRoutingPolicies() DynamicConfig {
+	previous := m.config
+	previous.RoutingFilters = append([]RoutingFilterRule(nil), m.config.RoutingFilters...)
+	previous.RoutingCommunityLists = append([]RoutingFilterCommunityList(nil), m.config.RoutingCommunityLists...)
+	previous.RoutingASLists = append([]RoutingFilterASList(nil), m.config.RoutingASLists...)
+	return previous
+}
+func (m *Manager) commitRoutingPolicies(previous DynamicConfig) error {
+	if err := m.save(); err != nil {
+		m.config = previous
+		return fmt.Errorf("saving routing policies: %w", err)
+	}
+	if err := m.applyBirdConfig(); err != nil {
+		m.config = previous
+		var failures []error
+		failures = append(failures, fmt.Errorf("applying routing policies: %w", err))
+		if restoreErr := m.save(); restoreErr != nil {
+			failures = append(failures, fmt.Errorf("restoring routing policies: %w", restoreErr))
+		}
+		if applyErr := m.applyBirdConfig(); applyErr != nil {
+			failures = append(failures, fmt.Errorf("reapplying previous routing policies: %w", applyErr))
+		}
+		return errors.Join(failures...)
+	}
+	return nil
+}
+
 func (m *Manager) SaveRoutingFilter(rule *RoutingFilterRule) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	previous := m.snapshotRoutingPolicies()
 	if rule.ID == "" {
 		rule.ID = fmt.Sprintf("rf-%d", time.Now().UnixNano()/1e6)
 	}
@@ -2608,14 +2638,13 @@ func (m *Manager) SaveRoutingFilter(rule *RoutingFilterRule) error {
 	if !found {
 		m.config.RoutingFilters = append(m.config.RoutingFilters, *rule)
 	}
-	_ = m.save()
-	m.mu.Unlock()
-
-	return m.applyBirdConfig()
+	return m.commitRoutingPolicies(previous)
 }
 
 func (m *Manager) DeleteRoutingFilter(id string) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	previous := m.snapshotRoutingPolicies()
 	newRules := make([]RoutingFilterRule, 0, len(m.config.RoutingFilters))
 	for _, r := range m.config.RoutingFilters {
 		if r.ID != id {
@@ -2623,29 +2652,26 @@ func (m *Manager) DeleteRoutingFilter(id string) error {
 		}
 	}
 	m.config.RoutingFilters = newRules
-	_ = m.save()
-	m.mu.Unlock()
-
-	return m.applyBirdConfig()
+	return m.commitRoutingPolicies(previous)
 }
 
 func (m *Manager) SetRoutingFilterState(id string, disabled bool) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	previous := m.snapshotRoutingPolicies()
 	for i := range m.config.RoutingFilters {
 		if m.config.RoutingFilters[i].ID == id {
 			m.config.RoutingFilters[i].Disabled = disabled
 			break
 		}
 	}
-	_ = m.save()
-	m.mu.Unlock()
-
-	return m.applyBirdConfig()
+	return m.commitRoutingPolicies(previous)
 }
 
 func (m *Manager) MoveRoutingFilter(id string, direction string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	previous := m.snapshotRoutingPolicies()
 
 	var targetRule *RoutingFilterRule
 	for i := range m.config.RoutingFilters {
@@ -2702,7 +2728,10 @@ func (m *Manager) MoveRoutingFilter(id string, direction string) error {
 		for i, it := range items {
 			m.config.RoutingFilters[it.globalIndex].RuleOrder = (i + 1) * 10
 		}
-		_ = m.save()
+		if err := m.save(); err != nil {
+			m.config = previous
+			return fmt.Errorf("saving routing policies: %w", err)
+		}
 		return nil
 	}
 
@@ -2714,8 +2743,7 @@ func (m *Manager) MoveRoutingFilter(id string, direction string) error {
 		m.config.RoutingFilters[it.globalIndex].RuleOrder = (i + 1) * 10
 	}
 
-	_ = m.save()
-	return m.applyBirdConfig()
+	return m.commitRoutingPolicies(previous)
 }
 
 // translateRos7RuleToBird converts a RouterOS v7 rule script (or fallback fields) to valid BIRD 2 syntax
@@ -2943,6 +2971,8 @@ func (m *Manager) ListCommunityLists() []RoutingFilterCommunityList {
 
 func (m *Manager) SaveCommunityList(cl *RoutingFilterCommunityList) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	previous := m.snapshotRoutingPolicies()
 	if cl.ID == "" {
 		cl.ID = fmt.Sprintf("cl-%d", time.Now().UnixNano()/1e6)
 	}
@@ -2958,14 +2988,13 @@ func (m *Manager) SaveCommunityList(cl *RoutingFilterCommunityList) error {
 	if !found {
 		m.config.RoutingCommunityLists = append(m.config.RoutingCommunityLists, *cl)
 	}
-	_ = m.save()
-	m.mu.Unlock()
-
-	return m.applyBirdConfig()
+	return m.commitRoutingPolicies(previous)
 }
 
 func (m *Manager) DeleteCommunityList(id string) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	previous := m.snapshotRoutingPolicies()
 	newLists := make([]RoutingFilterCommunityList, 0, len(m.config.RoutingCommunityLists))
 	for _, r := range m.config.RoutingCommunityLists {
 		if r.ID != id {
@@ -2973,24 +3002,20 @@ func (m *Manager) DeleteCommunityList(id string) error {
 		}
 	}
 	m.config.RoutingCommunityLists = newLists
-	_ = m.save()
-	m.mu.Unlock()
-
-	return m.applyBirdConfig()
+	return m.commitRoutingPolicies(previous)
 }
 
 func (m *Manager) SetCommunityListState(id string, disabled bool) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	previous := m.snapshotRoutingPolicies()
 	for i := range m.config.RoutingCommunityLists {
 		if m.config.RoutingCommunityLists[i].ID == id {
 			m.config.RoutingCommunityLists[i].Disabled = disabled
 			break
 		}
 	}
-	_ = m.save()
-	m.mu.Unlock()
-
-	return m.applyBirdConfig()
+	return m.commitRoutingPolicies(previous)
 }
 
 // -------------------------------------------------------------
@@ -3008,6 +3033,8 @@ func (m *Manager) ListASLists() []RoutingFilterASList {
 
 func (m *Manager) SaveASList(al *RoutingFilterASList) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	previous := m.snapshotRoutingPolicies()
 	if al.ID == "" {
 		al.ID = fmt.Sprintf("al-%d", time.Now().UnixNano()/1e6)
 	}
@@ -3023,14 +3050,13 @@ func (m *Manager) SaveASList(al *RoutingFilterASList) error {
 	if !found {
 		m.config.RoutingASLists = append(m.config.RoutingASLists, *al)
 	}
-	_ = m.save()
-	m.mu.Unlock()
-
-	return m.applyBirdConfig()
+	return m.commitRoutingPolicies(previous)
 }
 
 func (m *Manager) DeleteASList(id string) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	previous := m.snapshotRoutingPolicies()
 	newLists := make([]RoutingFilterASList, 0, len(m.config.RoutingASLists))
 	for _, r := range m.config.RoutingASLists {
 		if r.ID != id {
@@ -3038,24 +3064,20 @@ func (m *Manager) DeleteASList(id string) error {
 		}
 	}
 	m.config.RoutingASLists = newLists
-	_ = m.save()
-	m.mu.Unlock()
-
-	return m.applyBirdConfig()
+	return m.commitRoutingPolicies(previous)
 }
 
 func (m *Manager) SetASListState(id string, disabled bool) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	previous := m.snapshotRoutingPolicies()
 	for i := range m.config.RoutingASLists {
 		if m.config.RoutingASLists[i].ID == id {
 			m.config.RoutingASLists[i].Disabled = disabled
 			break
 		}
 	}
-	_ = m.save()
-	m.mu.Unlock()
-
-	return m.applyBirdConfig()
+	return m.commitRoutingPolicies(previous)
 }
 
 // -------------------------------------------------------------

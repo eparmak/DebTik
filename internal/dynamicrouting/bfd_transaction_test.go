@@ -64,3 +64,53 @@ func TestActiveEIGRPRequiresVtysh(t *testing.T) {
 		t.Fatalf("inactive EIGRP: %v", err)
 	}
 }
+
+func TestRoutingFilterApplyFailureRestoresPreviousConfig(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "bird.conf.new"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "dynamic.json")
+	old := RoutingFilterRule{ID: "rule-1", Chain: "test", Action: "accept", RuleOrder: 10}
+	m := &Manager{configPath: path, birdConfigPath: filepath.Join(root, "bird.conf"), config: DynamicConfig{RoutingFilters: []RoutingFilterRule{old}}}
+	if err := m.save(); err != nil {
+		t.Fatal(err)
+	}
+	edited := old
+	edited.Action = "discard"
+	if err := m.SaveRoutingFilter(&edited); err == nil || !strings.Contains(err.Error(), "applying routing policies") {
+		t.Fatalf("apply failure: %v", err)
+	}
+	rules := m.ListRoutingFilters()
+	if len(rules) != 1 || rules[0].Action != "accept" {
+		t.Fatalf("memory not restored: %+v", rules)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored DynamicConfig
+	if err = json.Unmarshal(data, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if len(stored.RoutingFilters) != 1 || stored.RoutingFilters[0].Action != "accept" {
+		t.Fatalf("storage not restored: %+v", stored.RoutingFilters)
+	}
+}
+func TestRoutingFilterSaveFailureRestoresMemory(t *testing.T) {
+	root := t.TempDir()
+	bad := filepath.Join(root, "dir")
+	if err := os.Mkdir(bad, 0700); err != nil {
+		t.Fatal(err)
+	}
+	old := RoutingFilterRule{ID: "rule", Chain: "x", Action: "accept"}
+	m := &Manager{configPath: bad, config: DynamicConfig{RoutingFilters: []RoutingFilterRule{old}}}
+	next := old
+	next.Action = "discard"
+	if err := m.SaveRoutingFilter(&next); err == nil {
+		t.Fatal("save failure ignored")
+	}
+	if got := m.ListRoutingFilters(); len(got) != 1 || got[0].Action != "accept" {
+		t.Fatalf("memory changed: %+v", got)
+	}
+}

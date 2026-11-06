@@ -49,15 +49,19 @@ func (h *HealthMonitor) Start(getGroups func() []*SDWANGroup) {
 
 	go func() {
 		defer close(h.done)
-		ticker := time.NewTicker(3 * time.Second)
+		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
+		lastProbe := make(map[string]time.Time)
 
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				groups := getGroups()
+				groups := dueProbeGroups(getGroups(), lastProbe, time.Now())
+				if len(groups) == 0 {
+					continue
+				}
 				changed := h.runProbeIteration(groups)
 				if ctx.Err() != nil {
 					return
@@ -71,6 +75,33 @@ func (h *HealthMonitor) Start(getGroups func() []*SDWANGroup) {
 			}
 		}
 	}()
+}
+
+// dueProbeGroups respects the configured interval for each group. New groups
+// are probed on the next tick; removed or disabled groups lose their schedule.
+func dueProbeGroups(groups []*SDWANGroup, last map[string]time.Time, now time.Time) []*SDWANGroup {
+	active := make(map[string]bool)
+	var due []*SDWANGroup
+	for _, group := range groups {
+		if group == nil || group.Disabled {
+			continue
+		}
+		active[group.ID] = true
+		interval := group.ProbeInterval
+		if interval <= 0 {
+			interval = 3
+		}
+		if previous, ok := last[group.ID]; !ok || now.Sub(previous) >= time.Duration(interval)*time.Second {
+			due = append(due, group)
+			last[group.ID] = now
+		}
+	}
+	for id := range last {
+		if !active[id] {
+			delete(last, id)
+		}
+	}
+	return due
 }
 
 // Stop terminates the probing goroutine.

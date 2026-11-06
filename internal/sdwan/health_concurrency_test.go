@@ -94,3 +94,25 @@ func TestFailoverProbeHysteresisAndRecovery(t *testing.T) {
 		t.Fatalf("primary not restored: %+v", hops)
 	}
 }
+
+func TestProbeIntervalsPerGroup(t *testing.T) {
+	now := time.Unix(1000, 0)
+	last := map[string]time.Time{}
+	groups := []*SDWANGroup{{ID: "fast", ProbeInterval: 3}, {ID: "slow", ProbeInterval: 10}, {ID: "disabled", Disabled: true}}
+	if due := dueProbeGroups(groups, last, now); len(due) != 2 {
+		t.Fatalf("initial probes: %d", len(due))
+	}
+	if due := dueProbeGroups(groups, last, now.Add(2*time.Second)); len(due) != 0 {
+		t.Fatalf("probed too early: %d", len(due))
+	}
+	if due := dueProbeGroups(groups, last, now.Add(3*time.Second)); len(due) != 1 || due[0].ID != "fast" {
+		t.Fatalf("3-second interval: %+v", due)
+	}
+	if due := dueProbeGroups(groups, last, now.Add(10*time.Second)); len(due) != 2 {
+		t.Fatalf("10-second interval: %+v", due)
+	}
+	dueProbeGroups(groups[:1], last, now.Add(11*time.Second))
+	if _, ok := last["slow"]; ok {
+		t.Fatal("removed group retained schedule")
+	}
+}

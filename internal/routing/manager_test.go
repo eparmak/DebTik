@@ -432,8 +432,9 @@ func TestSDWANRouteGroupResolution(t *testing.T) {
 		t.Fatalf("expected Fibergrid via 100.68.0.1, got %s via %s", nhList[0].Interface, nhList[0].Gateway)
 	}
 
-	// 3. Mark primary as DOWN and verify automatic failover to wgx-Space
-	group.Members[0].Status = sdwan.StatusDown
+	// 3. Disable the primary and verify the backup is selected. Probe-driven
+	// DOWN transitions are covered by the SD-WAN health tests.
+	group.Members[0].Disabled = true
 	if err := sdwanMgr.Save(group); err != nil {
 		t.Fatalf("failed to update sdwan group: %v", err)
 	}

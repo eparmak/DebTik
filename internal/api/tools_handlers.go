@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -17,16 +18,22 @@ func (s *Server) handleToolsPing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Bound the overall diagnostic, including DNS and process startup.
 	timeoutSec := req.Timeout
 	if timeoutSec <= 0 {
-		timeoutSec = 10
+		timeoutSec = 5
 	}
-	ctx, cancel := r.Context(), func() {}
-	if timeoutSec > 0 {
-		ctx, cancel = r.Context(), func() {}
-		// Allow up to 35 seconds for ping
-		_ = time.Duration(timeoutSec) * time.Second
+	if timeoutSec > 30 {
+		timeoutSec = 30
 	}
+	count := req.Count
+	if count <= 0 {
+		count = 4
+	}
+	if count > 30 {
+		count = 30
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(timeoutSec+count+5)*time.Second)
 	defer cancel()
 
 	resp, err := s.toolsMgr.RunPing(ctx, req)
