@@ -281,6 +281,9 @@ func TestBabelFiltersAndValidation(t *testing.T) {
 	if !strings.Contains(cfg, "fn_filter_babel_out();") {
 		t.Fatalf("expected fn_filter_babel_out() in export filter:\n%s", cfg)
 	}
+	if !strings.Contains(cfg, "RTS_BABEL") {
+		t.Fatalf("expected RTS_BABEL in export filter for multi-hop transit:\n%s", cfg)
+	}
 
 	if _, err := exec.LookPath("bird"); err == nil {
 		tmpFile, err := os.CreateTemp("", "bird_babel_filter_*.conf")
