@@ -4037,7 +4037,7 @@ function renderFilterRules() {
     }
 
     tr.innerHTML = `
-      <td class="py-2.5 px-3 text-center text-slate-500 font-bold">${r.order || idx + 1}</td>
+      <td class="py-2.5 px-3 text-center text-slate-500 font-bold">${r.order || idx + 1}<span class="block text-[9px] text-slate-500 font-mono select-all" title="Rule ID">${r.id}</span></td>
       <td class="py-2.5 px-3 text-center">${renderRuleFlag(r.disabled, !!r.comment)}</td>
       <td class="py-2.5 px-3 font-bold text-white">${(r.chain || '').toUpperCase()}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.src_address, r.src_address_list, r.src_geoip)}</td>
@@ -5117,7 +5117,7 @@ function renderNATRules() {
     const ifaces = [r.out_interface ? 'out:' + r.out_interface : r.out_interface_list ? 'out-list:' + r.out_interface_list : '', r.in_interface ? 'in:' + r.in_interface : r.in_interface_list ? 'in-list:' + r.in_interface_list : ''].filter(Boolean).join(' ');
 
     tr.innerHTML = `
-      <td class="py-2.5 px-3 text-center text-slate-500 font-bold">${r.order || idx + 1}</td>
+      <td class="py-2.5 px-3 text-center text-slate-500 font-bold">${r.order || idx + 1}<span class="block text-[9px] text-slate-500 font-mono select-all" title="Rule ID">${r.id}</span></td>
       <td class="py-2.5 px-3 text-center">${renderRuleFlag(r.disabled, !!r.comment)}</td>
       <td class="py-2.5 px-3 font-bold text-amber-400">${escapeHtml(nativeNATChain(raw.chain).toUpperCase())}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.src_address, r.src_address_list, r.src_geoip)}</td>
@@ -5925,7 +5925,7 @@ function renderMangleRules() {
     else if (r.action === 'log') markVal = `<span class="text-slate-400 font-mono font-bold">${r.log_prefix || 'log'}</span>`;
 
     tr.innerHTML = `
-      <td class="py-2.5 px-3 text-center text-slate-500 font-bold">${r.order || idx + 1}</td>
+      <td class="py-2.5 px-3 text-center text-slate-500 font-bold">${r.order || idx + 1}<span class="block text-[9px] text-slate-500 font-mono select-all" title="Rule ID">${r.id}</span></td>
       <td class="py-2.5 px-3 text-center">${renderRuleFlag(r.disabled, !!r.comment)}</td>
       <td class="py-2.5 px-3 font-bold text-purple-400">${(r.chain || '').toUpperCase()}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.src_address, r.src_address_list, r.src_geoip)}</td>
@@ -6800,7 +6800,7 @@ function renderAddressLists() {
     tr.className = `hover:bg-slate-800/40 transition text-xs cursor-pointer ${e.disabled ? 'opacity-50' : ''}`;
     if (!e.dynamic) tr.setAttribute('ondblclick', `openEditAddrListModal('${e.id}')`);
     tr.innerHTML = `
-      <td class="py-2.5 px-3 text-center text-slate-500 font-bold">${idx + 1}</td>
+      <td class="py-2.5 px-3 text-center text-slate-500 font-bold">${idx + 1}<span class="block text-[9px] text-slate-500 font-mono select-all" title="Entry ID">${e.id}</span></td>
       <td class="py-2.5 px-3 text-center">${e.disabled ? '<span class="text-rose-400 font-bold" title="Disabled">X</span>' : '<span class="text-emerald-400 font-bold">✓</span>'}</td>
       <td class="py-2.5 px-3 font-bold text-white font-mono">${e.name}</td>
       <td class="py-2.5 px-3 font-mono font-bold text-emerald-400">${e.address}</td>

@@ -176,6 +176,12 @@ func (e *Executor) Execute(rawCmd string, user *auth.PublicUser) (output string,
 	case "sdwan", "sd-wan":
 		return e.handleIPSDWAN(parts[1:], user), false
 
+	case "export":
+		return e.handleExport(parts[1:], "", user), false
+
+	case "import":
+		return e.handleImport(parts[1:], user), false
+
 	default:
 		return fmt.Sprintf(ColorRed+"Unknown command or syntax error: %q. Type 'help' or '?' for command list.\n"+ColorReset, cmd), false
 	}
@@ -249,6 +255,9 @@ func (e *Executor) handleInterface(parts []string, user *auth.PublicUser) string
 
 	sub := strings.ToLower(parts[0])
 	switch sub {
+	case "export":
+		return e.handleExport(parts[1:], "interface", user)
+
 	case "print", "pr", "show", "list":
 		return e.printAllInterfaces()
 
@@ -1343,6 +1352,9 @@ func (e *Executor) handleIP(parts []string, user *auth.PublicUser) string {
 
 	sub := strings.ToLower(parts[0])
 	switch sub {
+	case "export":
+		return e.handleExport(parts[1:], "ip", user)
+
 	case "address", "addr":
 		return e.handleIPAddress(parts[1:], user)
 
@@ -1377,6 +1389,9 @@ func (e *Executor) handleIP(parts []string, user *auth.PublicUser) string {
 
 // --- IP Address ---
 func (e *Executor) handleIPAddress(parts []string, user *auth.PublicUser) string {
+	if len(parts) > 0 && strings.ToLower(parts[0]) == "export" {
+		return e.handleExport(parts[1:], "ip address", user)
+	}
 	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
 		ifaces, err := e.netMgr.ListInterfaces()
 		if err != nil {
@@ -1437,6 +1452,9 @@ func (e *Executor) handleIPAddress(parts []string, user *auth.PublicUser) string
 
 // --- IP Route ---
 func (e *Executor) handleIPRoute(parts []string, user *auth.PublicUser) string {
+	if len(parts) > 0 && strings.ToLower(parts[0]) == "export" {
+		return e.handleExport(parts[1:], "ip route", user)
+	}
 	if e.routingMgr == nil {
 		return ColorRed + "Routing manager not available\n" + ColorReset
 	}
@@ -2001,6 +2019,9 @@ func (e *Executor) handleIPFirewall(parts []string, user *auth.PublicUser) strin
 
 	tableType := strings.ToLower(parts[0])
 	switch tableType {
+	case "export":
+		return e.handleExport(parts[1:], "ip firewall", user)
+
 	case "filter":
 		return e.handleFirewallFilter(parts[1:], user)
 
@@ -2074,18 +2095,87 @@ func (e *Executor) handleFirewallConnection(parts []string, user *auth.PublicUse
 	return tbl.String()
 }
 
+func resolveFirewallTarget(pos []string, params map[string]string) string {
+	if len(pos) > 0 {
+		return pos[0]
+	}
+	if v, ok := params["numbers"]; ok && v != "" {
+		return v
+	}
+	if v, ok := params["id"]; ok && v != "" {
+		return v
+	}
+	return ""
+}
+
+func resolveFilterRuleID(rules []firewall.FilterRule, target string) (string, *firewall.FilterRule) {
+	if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(rules) {
+		return rules[idx].ID, &rules[idx]
+	}
+	for i := range rules {
+		if rules[i].ID == target {
+			return rules[i].ID, &rules[i]
+		}
+	}
+	return "", nil
+}
+
+func resolveNATRuleID(rules []firewall.NATRule, target string) (string, *firewall.NATRule) {
+	if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(rules) {
+		return rules[idx].ID, &rules[idx]
+	}
+	for i := range rules {
+		if rules[i].ID == target {
+			return rules[i].ID, &rules[i]
+		}
+	}
+	return "", nil
+}
+
+func resolveMangleRuleID(rules []firewall.MangleRule, target string) (string, *firewall.MangleRule) {
+	if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(rules) {
+		return rules[idx].ID, &rules[idx]
+	}
+	for i := range rules {
+		if rules[i].ID == target {
+			return rules[i].ID, &rules[i]
+		}
+	}
+	return "", nil
+}
+
+func resolveAddressListEntryID(entries []firewall.AddressListEntry, target string) (string, *firewall.AddressListEntry) {
+	if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(entries) {
+		return entries[idx].ID, &entries[idx]
+	}
+	for i := range entries {
+		if entries[i].ID == target {
+			return entries[i].ID, &entries[i]
+		}
+	}
+	return "", nil
+}
+
+func splitCommaOrSpace(s string) []string {
+	s = strings.ReplaceAll(s, ",", " ")
+	return strings.Fields(s)
+}
+
 func (e *Executor) handleFirewallFilter(parts []string, user *auth.PublicUser) string {
+	if len(parts) > 0 && strings.ToLower(parts[0]) == "export" {
+		return e.handleExport(parts[1:], "ip firewall", user)
+	}
 	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
 		rules := e.fwMgr.ListFilterRules()
-		tbl := NewTable("FLAGS", "CHAIN", "ACTION", "PROTO", "SRC-ADDR", "DST-ADDR", "DST-PORT", "COMMENT")
-		for _, r := range rules {
+		tbl := NewTable("#", "ID", "FLAGS", "CHAIN", "ACTION", "PROTO", "SRC-ADDR", "DST-ADDR", "DST-PORT", "COMMENT")
+		for idx, r := range rules {
 			flags := ""
 			if r.Disabled {
 				flags += "X"
 			} else {
 				flags += " "
 			}
-			tbl.AddRow(flags, r.Chain, r.Action, r.Protocol, r.SrcAddress, r.DstAddress, r.DstPort, r.Comment)
+			tbl.AddRow(fmt.Sprintf("%d", idx), r.ID, flags, r.Chain, r.Action, r.Protocol, r.SrcAddress, r.DstAddress, r.DstPort, r.Comment)
 		}
 		return tbl.String()
 	}
@@ -2101,70 +2191,174 @@ func (e *Executor) handleFirewallFilter(parts []string, user *auth.PublicUser) s
 		chain := params["chain"]
 		action := params["action"]
 		if chain == "" || action == "" {
-			return ColorRed + "Usage: /ip firewall filter add chain=<input|forward|output> action=<accept|drop|reject> [protocol=...] [dst-port=...]\n" + ColorReset
+			return ColorRed + "Usage: /ip firewall filter add chain=<input|forward|output> action=<accept|drop|reject|...> [protocol=...] [src-address=...] [dst-address=...] [src-port=...] [dst-port=...] [in-interface=...] [out-interface=...] [comment=...] [disabled=yes|no] [log=yes|no]\n" + ColorReset
 		}
 		r := firewall.FilterRule{
-			Chain:      chain,
-			Action:     action,
-			Protocol:   params["protocol"],
-			SrcAddress: params["src-address"],
-			DstAddress: params["dst-address"],
-			DstPort:    params["dst-port"],
-			Comment:    params["comment"],
-			Disabled:   false,
+			Chain:          chain,
+			Action:         action,
+			Protocol:       params["protocol"],
+			SrcAddress:     params["src-address"],
+			DstAddress:     params["dst-address"],
+			SrcPort:        params["src-port"],
+			DstPort:        params["dst-port"],
+			InInterface:    params["in-interface"],
+			OutInterface:   params["out-interface"],
+			Comment:        params["comment"],
+			Disabled:       parseCLIEnableDisable(params["disabled"], false),
+			Log:            parseCLIEnableDisable(params["log"], false),
+			LogPrefix:      params["log-prefix"],
+			RejectWith:     params["reject-with"],
+			JumpTarget:     params["jump-target"],
+			SrcAddressList: params["src-address-list"],
+			DstAddressList: params["dst-address-list"],
+		}
+		if v, ok := params["connection-state"]; ok {
+			r.ConnectionState = splitCommaOrSpace(v)
 		}
 		if err := e.fwMgr.SaveFilterRule(r); err != nil {
 			return ColorRed + "Error adding filter rule: " + err.Error() + ColorReset + "\n"
 		}
 		return ColorGreen + "Firewall filter rule added.\n" + ColorReset
 
-	case "remove", "rem", "delete":
-		pos, _ := parseArgs(parts[1:])
-		if len(pos) == 0 {
-			return ColorRed + "Usage: /ip firewall filter remove <id>\n" + ColorReset
+	case "set":
+		pos, params := parseArgs(parts[1:])
+		target := resolveFirewallTarget(pos, params)
+		if target == "" {
+			return ColorRed + "Usage: /ip firewall filter set <id|#> [chain=...] [action=...] [protocol=...] [src-address=...] [dst-address=...] [src-port=...] [dst-port=...] [in-interface=...] [out-interface=...] [comment=...] [disabled=yes|no] [log=yes|no] ...\n" + ColorReset
 		}
-		if err := e.fwMgr.DeleteFilterRule(pos[0]); err != nil {
+		rules := e.fwMgr.ListFilterRules()
+		ruleID, rulePtr := resolveFilterRuleID(rules, target)
+		if ruleID == "" || rulePtr == nil {
+			return ColorRed + fmt.Sprintf("Filter rule %q not found\n", target) + ColorReset
+		}
+		r := *rulePtr
+		if v, ok := params["chain"]; ok {
+			r.Chain = v
+		}
+		if v, ok := params["action"]; ok {
+			r.Action = v
+		}
+		if v, ok := params["protocol"]; ok {
+			r.Protocol = v
+		}
+		if v, ok := params["src-address"]; ok {
+			r.SrcAddress = v
+		}
+		if v, ok := params["dst-address"]; ok {
+			r.DstAddress = v
+		}
+		if v, ok := params["src-port"]; ok {
+			r.SrcPort = v
+		}
+		if v, ok := params["dst-port"]; ok {
+			r.DstPort = v
+		}
+		if v, ok := params["in-interface"]; ok {
+			r.InInterface = v
+		}
+		if v, ok := params["out-interface"]; ok {
+			r.OutInterface = v
+		}
+		if v, ok := params["comment"]; ok {
+			r.Comment = v
+		}
+		if v, ok := params["disabled"]; ok {
+			r.Disabled = parseCLIEnableDisable(v, r.Disabled)
+		}
+		if v, ok := params["log"]; ok {
+			r.Log = parseCLIEnableDisable(v, r.Log)
+		}
+		if v, ok := params["log-prefix"]; ok {
+			r.LogPrefix = v
+		}
+		if v, ok := params["reject-with"]; ok {
+			r.RejectWith = v
+		}
+		if v, ok := params["jump-target"]; ok {
+			r.JumpTarget = v
+		}
+		if v, ok := params["connection-state"]; ok {
+			r.ConnectionState = splitCommaOrSpace(v)
+		}
+		if v, ok := params["src-address-list"]; ok {
+			r.SrcAddressList = v
+		}
+		if v, ok := params["dst-address-list"]; ok {
+			r.DstAddressList = v
+		}
+		if err := e.fwMgr.SaveFilterRule(r); err != nil {
+			return ColorRed + "Error updating filter rule: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Filter rule %s updated.\n", ruleID) + ColorReset
+
+	case "remove", "rem", "delete":
+		pos, params := parseArgs(parts[1:])
+		target := resolveFirewallTarget(pos, params)
+		if target == "" {
+			return ColorRed + "Usage: /ip firewall filter remove <id|#>\n" + ColorReset
+		}
+		rules := e.fwMgr.ListFilterRules()
+		ruleID, _ := resolveFilterRuleID(rules, target)
+		if ruleID == "" {
+			return ColorRed + fmt.Sprintf("Filter rule %q not found\n", target) + ColorReset
+		}
+		if err := e.fwMgr.DeleteFilterRule(ruleID); err != nil {
 			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
 		}
-		return ColorGreen + fmt.Sprintf("Filter rule %s removed.\n", pos[0]) + ColorReset
+		return ColorGreen + fmt.Sprintf("Filter rule %s removed.\n", ruleID) + ColorReset
 
 	case "enable":
-		pos, _ := parseArgs(parts[1:])
-		if len(pos) == 0 {
-			return ColorRed + "Usage: /ip firewall filter enable <id>\n" + ColorReset
+		pos, params := parseArgs(parts[1:])
+		target := resolveFirewallTarget(pos, params)
+		if target == "" {
+			return ColorRed + "Usage: /ip firewall filter enable <id|#>\n" + ColorReset
 		}
-		if err := e.fwMgr.SetFilterRuleState(pos[0], false); err != nil {
+		rules := e.fwMgr.ListFilterRules()
+		ruleID, _ := resolveFilterRuleID(rules, target)
+		if ruleID == "" {
+			return ColorRed + fmt.Sprintf("Filter rule %q not found\n", target) + ColorReset
+		}
+		if err := e.fwMgr.SetFilterRuleState(ruleID, false); err != nil {
 			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
 		}
-		return ColorGreen + fmt.Sprintf("Filter rule %s enabled.\n", pos[0]) + ColorReset
+		return ColorGreen + fmt.Sprintf("Filter rule %s enabled.\n", ruleID) + ColorReset
 
 	case "disable":
-		pos, _ := parseArgs(parts[1:])
-		if len(pos) == 0 {
-			return ColorRed + "Usage: /ip firewall filter disable <id>\n" + ColorReset
+		pos, params := parseArgs(parts[1:])
+		target := resolveFirewallTarget(pos, params)
+		if target == "" {
+			return ColorRed + "Usage: /ip firewall filter disable <id|#>\n" + ColorReset
 		}
-		if err := e.fwMgr.SetFilterRuleState(pos[0], true); err != nil {
+		rules := e.fwMgr.ListFilterRules()
+		ruleID, _ := resolveFilterRuleID(rules, target)
+		if ruleID == "" {
+			return ColorRed + fmt.Sprintf("Filter rule %q not found\n", target) + ColorReset
+		}
+		if err := e.fwMgr.SetFilterRuleState(ruleID, true); err != nil {
 			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
 		}
-		return ColorGreen + fmt.Sprintf("Filter rule %s disabled.\n", pos[0]) + ColorReset
+		return ColorGreen + fmt.Sprintf("Filter rule %s disabled.\n", ruleID) + ColorReset
 
 	default:
-		return ColorRed + "Usage: /ip firewall filter [print|add|remove|enable|disable]\n" + ColorReset
+		return ColorRed + "Usage: /ip firewall filter [print|add|set|remove|enable|disable]\n" + ColorReset
 	}
 }
 
 func (e *Executor) handleFirewallNAT(parts []string, user *auth.PublicUser) string {
+	if len(parts) > 0 && strings.ToLower(parts[0]) == "export" {
+		return e.handleExport(parts[1:], "ip firewall", user)
+	}
 	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
 		rules := e.fwMgr.ListNATRules()
-		tbl := NewTable("FLAGS", "CHAIN", "ACTION", "OUT-IFACE", "TO-ADDRESSES", "TO-PORTS", "COMMENT")
-		for _, r := range rules {
+		tbl := NewTable("#", "ID", "FLAGS", "CHAIN", "ACTION", "PROTO", "SRC-ADDR", "DST-ADDR", "OUT-IFACE", "TO-ADDRESSES", "TO-PORTS", "COMMENT")
+		for idx, r := range rules {
 			flags := ""
 			if r.Disabled {
 				flags += "X"
 			} else {
 				flags += " "
 			}
-			tbl.AddRow(flags, r.Chain, r.Action, r.OutInterface, r.ToAddresses, r.ToPorts, r.Comment)
+			tbl.AddRow(fmt.Sprintf("%d", idx), r.ID, flags, r.Chain, r.Action, r.Protocol, r.SrcAddress, r.DstAddress, r.OutInterface, r.ToAddresses, r.ToPorts, r.Comment)
 		}
 		return tbl.String()
 	}
@@ -2180,69 +2374,156 @@ func (e *Executor) handleFirewallNAT(parts []string, user *auth.PublicUser) stri
 		chain := params["chain"]
 		action := params["action"]
 		if chain == "" || action == "" {
-			return ColorRed + "Usage: /ip firewall nat add chain=<srcnat|dstnat> action=<masquerade|dst-nat|src-nat> [out-interface=...] [to-addresses=...]\n" + ColorReset
+			return ColorRed + "Usage: /ip firewall nat add chain=<srcnat|dstnat> action=<masquerade|dst-nat|src-nat|redirect> [protocol=...] [src-address=...] [dst-address=...] [src-port=...] [dst-port=...] [in-interface=...] [out-interface=...] [to-addresses=...] [to-ports=...] [comment=...] [disabled=yes|no]\n" + ColorReset
 		}
 		r := firewall.NATRule{
 			Chain:        chain,
 			Action:       action,
+			Protocol:     params["protocol"],
+			SrcAddress:   params["src-address"],
+			DstAddress:   params["dst-address"],
+			SrcPort:      params["src-port"],
+			DstPort:      params["dst-port"],
+			InInterface:  params["in-interface"],
 			OutInterface: params["out-interface"],
 			ToAddresses:  params["to-addresses"],
 			ToPorts:      params["to-ports"],
 			Comment:      params["comment"],
-			Disabled:     false,
+			Disabled:     parseCLIEnableDisable(params["disabled"], false),
+			Log:          parseCLIEnableDisable(params["log"], false),
 		}
 		if err := e.fwMgr.SaveNATRule(r); err != nil {
 			return ColorRed + "Error adding NAT rule: " + err.Error() + ColorReset + "\n"
 		}
 		return ColorGreen + "Firewall NAT rule added.\n" + ColorReset
 
-	case "remove", "rem", "delete":
-		pos, _ := parseArgs(parts[1:])
-		if len(pos) == 0 {
-			return ColorRed + "Usage: /ip firewall nat remove <id>\n" + ColorReset
+	case "set":
+		pos, params := parseArgs(parts[1:])
+		target := resolveFirewallTarget(pos, params)
+		if target == "" {
+			return ColorRed + "Usage: /ip firewall nat set <id|#> [chain=...] [action=...] [protocol=...] [src-address=...] [dst-address=...] [src-port=...] [dst-port=...] [in-interface=...] [out-interface=...] [to-addresses=...] [to-ports=...] [comment=...] [disabled=yes|no] ...\n" + ColorReset
 		}
-		if err := e.fwMgr.DeleteNATRule(pos[0]); err != nil {
+		rules := e.fwMgr.ListNATRules()
+		ruleID, rulePtr := resolveNATRuleID(rules, target)
+		if ruleID == "" || rulePtr == nil {
+			return ColorRed + fmt.Sprintf("NAT rule %q not found\n", target) + ColorReset
+		}
+		r := *rulePtr
+		if v, ok := params["chain"]; ok {
+			r.Chain = v
+		}
+		if v, ok := params["action"]; ok {
+			r.Action = v
+		}
+		if v, ok := params["protocol"]; ok {
+			r.Protocol = v
+		}
+		if v, ok := params["src-address"]; ok {
+			r.SrcAddress = v
+		}
+		if v, ok := params["dst-address"]; ok {
+			r.DstAddress = v
+		}
+		if v, ok := params["src-port"]; ok {
+			r.SrcPort = v
+		}
+		if v, ok := params["dst-port"]; ok {
+			r.DstPort = v
+		}
+		if v, ok := params["in-interface"]; ok {
+			r.InInterface = v
+		}
+		if v, ok := params["out-interface"]; ok {
+			r.OutInterface = v
+		}
+		if v, ok := params["to-addresses"]; ok {
+			r.ToAddresses = v
+		}
+		if v, ok := params["to-ports"]; ok {
+			r.ToPorts = v
+		}
+		if v, ok := params["comment"]; ok {
+			r.Comment = v
+		}
+		if v, ok := params["disabled"]; ok {
+			r.Disabled = parseCLIEnableDisable(v, r.Disabled)
+		}
+		if v, ok := params["log"]; ok {
+			r.Log = parseCLIEnableDisable(v, r.Log)
+		}
+		if err := e.fwMgr.SaveNATRule(r); err != nil {
+			return ColorRed + "Error updating NAT rule: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("NAT rule %s updated.\n", ruleID) + ColorReset
+
+	case "remove", "rem", "delete":
+		pos, params := parseArgs(parts[1:])
+		target := resolveFirewallTarget(pos, params)
+		if target == "" {
+			return ColorRed + "Usage: /ip firewall nat remove <id|#>\n" + ColorReset
+		}
+		rules := e.fwMgr.ListNATRules()
+		ruleID, _ := resolveNATRuleID(rules, target)
+		if ruleID == "" {
+			return ColorRed + fmt.Sprintf("NAT rule %q not found\n", target) + ColorReset
+		}
+		if err := e.fwMgr.DeleteNATRule(ruleID); err != nil {
 			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
 		}
-		return ColorGreen + fmt.Sprintf("NAT rule %s removed.\n", pos[0]) + ColorReset
+		return ColorGreen + fmt.Sprintf("NAT rule %s removed.\n", ruleID) + ColorReset
 
 	case "enable":
-		pos, _ := parseArgs(parts[1:])
-		if len(pos) == 0 {
-			return ColorRed + "Usage: /ip firewall nat enable <id>\n" + ColorReset
+		pos, params := parseArgs(parts[1:])
+		target := resolveFirewallTarget(pos, params)
+		if target == "" {
+			return ColorRed + "Usage: /ip firewall nat enable <id|#>\n" + ColorReset
 		}
-		if err := e.fwMgr.SetNATRuleState(pos[0], false); err != nil {
+		rules := e.fwMgr.ListNATRules()
+		ruleID, _ := resolveNATRuleID(rules, target)
+		if ruleID == "" {
+			return ColorRed + fmt.Sprintf("NAT rule %q not found\n", target) + ColorReset
+		}
+		if err := e.fwMgr.SetNATRuleState(ruleID, false); err != nil {
 			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
 		}
-		return ColorGreen + fmt.Sprintf("NAT rule %s enabled.\n", pos[0]) + ColorReset
+		return ColorGreen + fmt.Sprintf("NAT rule %s enabled.\n", ruleID) + ColorReset
 
 	case "disable":
-		pos, _ := parseArgs(parts[1:])
-		if len(pos) == 0 {
-			return ColorRed + "Usage: /ip firewall nat disable <id>\n" + ColorReset
+		pos, params := parseArgs(parts[1:])
+		target := resolveFirewallTarget(pos, params)
+		if target == "" {
+			return ColorRed + "Usage: /ip firewall nat disable <id|#>\n" + ColorReset
 		}
-		if err := e.fwMgr.SetNATRuleState(pos[0], true); err != nil {
+		rules := e.fwMgr.ListNATRules()
+		ruleID, _ := resolveNATRuleID(rules, target)
+		if ruleID == "" {
+			return ColorRed + fmt.Sprintf("NAT rule %q not found\n", target) + ColorReset
+		}
+		if err := e.fwMgr.SetNATRuleState(ruleID, true); err != nil {
 			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
 		}
-		return ColorGreen + fmt.Sprintf("NAT rule %s disabled.\n", pos[0]) + ColorReset
+		return ColorGreen + fmt.Sprintf("NAT rule %s disabled.\n", ruleID) + ColorReset
 
 	default:
-		return ColorRed + "Usage: /ip firewall nat [print|add|remove|enable|disable]\n" + ColorReset
+		return ColorRed + "Usage: /ip firewall nat [print|add|set|remove|enable|disable]\n" + ColorReset
 	}
 }
 
 func (e *Executor) handleFirewallMangle(parts []string, user *auth.PublicUser) string {
+	if len(parts) > 0 && strings.ToLower(parts[0]) == "export" {
+		return e.handleExport(parts[1:], "ip firewall", user)
+	}
 	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
 		rules := e.fwMgr.ListMangleRules()
-		tbl := NewTable("FLAGS", "CHAIN", "ACTION", "PASSTHROUGH", "COMMENT")
-		for _, r := range rules {
+		tbl := NewTable("#", "ID", "FLAGS", "CHAIN", "ACTION", "PROTO", "SRC-ADDR", "DST-ADDR", "PASSTHROUGH", "COMMENT")
+		for idx, r := range rules {
 			flags := ""
 			if r.Disabled {
 				flags += "X"
 			} else {
 				flags += " "
 			}
-			tbl.AddRow(flags, r.Chain, r.Action, fmt.Sprintf("%t", r.Passthrough), r.Comment)
+			tbl.AddRow(fmt.Sprintf("%d", idx), r.ID, flags, r.Chain, r.Action, r.Protocol, r.SrcAddress, r.DstAddress, fmt.Sprintf("%t", r.Passthrough), r.Comment)
 		}
 		return tbl.String()
 	}
@@ -2258,47 +2539,185 @@ func (e *Executor) handleFirewallMangle(parts []string, user *auth.PublicUser) s
 		chain := params["chain"]
 		action := params["action"]
 		if chain == "" || action == "" {
-			return ColorRed + "Usage: /ip firewall mangle add chain=... action=...\n" + ColorReset
+			return ColorRed + "Usage: /ip firewall mangle add chain=<prerouting|postrouting|input|output|forward> action=<mark-routing|mark-packet|mark-connection|accept|...> [protocol=...] [src-address=...] [dst-address=...] [src-port=...] [dst-port=...] [in-interface=...] [out-interface=...] [new-routing-mark=...] [new-packet-mark=...] [new-connection-mark=...] [passthrough=yes|no] [comment=...] [disabled=yes|no]\n" + ColorReset
+		}
+		passthrough := true
+		if v, ok := params["passthrough"]; ok {
+			passthrough = parseCLIEnableDisable(v, true)
 		}
 		r := firewall.MangleRule{
-			Chain:       chain,
-			Action:      action,
-			Passthrough: true,
-			Comment:     params["comment"],
-			Disabled:    false,
+			Chain:             chain,
+			Action:            action,
+			Protocol:          params["protocol"],
+			SrcAddress:        params["src-address"],
+			DstAddress:        params["dst-address"],
+			SrcPort:           params["src-port"],
+			DstPort:           params["dst-port"],
+			InInterface:       params["in-interface"],
+			OutInterface:      params["out-interface"],
+			NewRoutingMark:    params["new-routing-mark"],
+			NewPacketMark:     params["new-packet-mark"],
+			NewConnectionMark: params["new-connection-mark"],
+			RoutingMark:       params["routing-mark"],
+			ConnectionMark:    params["connection-mark"],
+			PacketMark:        params["packet-mark"],
+			Passthrough:       passthrough,
+			Comment:           params["comment"],
+			Disabled:          parseCLIEnableDisable(params["disabled"], false),
+		}
+		if r.NewRoutingMark == "" && params["routing-mark"] != "" && action == "mark-routing" {
+			r.NewRoutingMark = params["routing-mark"]
+		}
+		if r.NewPacketMark == "" && params["packet-mark"] != "" && action == "mark-packet" {
+			r.NewPacketMark = params["packet-mark"]
+		}
+		if r.NewConnectionMark == "" && params["connection-mark"] != "" && action == "mark-connection" {
+			r.NewConnectionMark = params["connection-mark"]
 		}
 		if err := e.fwMgr.SaveMangleRule(r); err != nil {
-			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
+			return ColorRed + "Error adding mangle rule: " + err.Error() + ColorReset + "\n"
 		}
 		return ColorGreen + "Mangle rule added.\n" + ColorReset
 
-	case "remove", "rem", "delete":
-		pos, _ := parseArgs(parts[1:])
-		if len(pos) == 0 {
-			return ColorRed + "Usage: /ip firewall mangle remove <id>\n" + ColorReset
+	case "set":
+		pos, params := parseArgs(parts[1:])
+		target := resolveFirewallTarget(pos, params)
+		if target == "" {
+			return ColorRed + "Usage: /ip firewall mangle set <id|#> [chain=...] [action=...] [protocol=...] [src-address=...] [dst-address=...] [src-port=...] [dst-port=...] [in-interface=...] [out-interface=...] [new-routing-mark=...] [new-packet-mark=...] [new-connection-mark=...] [passthrough=yes|no] [comment=...] [disabled=yes|no]\n" + ColorReset
 		}
-		if err := e.fwMgr.DeleteMangleRule(pos[0]); err != nil {
+		rules := e.fwMgr.ListMangleRules()
+		ruleID, rulePtr := resolveMangleRuleID(rules, target)
+		if ruleID == "" || rulePtr == nil {
+			return ColorRed + fmt.Sprintf("Mangle rule %q not found\n", target) + ColorReset
+		}
+		r := *rulePtr
+		if v, ok := params["chain"]; ok {
+			r.Chain = v
+		}
+		if v, ok := params["action"]; ok {
+			r.Action = v
+		}
+		if v, ok := params["protocol"]; ok {
+			r.Protocol = v
+		}
+		if v, ok := params["src-address"]; ok {
+			r.SrcAddress = v
+		}
+		if v, ok := params["dst-address"]; ok {
+			r.DstAddress = v
+		}
+		if v, ok := params["src-port"]; ok {
+			r.SrcPort = v
+		}
+		if v, ok := params["dst-port"]; ok {
+			r.DstPort = v
+		}
+		if v, ok := params["in-interface"]; ok {
+			r.InInterface = v
+		}
+		if v, ok := params["out-interface"]; ok {
+			r.OutInterface = v
+		}
+		if v, ok := params["new-routing-mark"]; ok {
+			r.NewRoutingMark = v
+		} else if v, ok := params["routing-mark"]; ok && r.Action == "mark-routing" {
+			r.NewRoutingMark = v
+		}
+		if v, ok := params["new-packet-mark"]; ok {
+			r.NewPacketMark = v
+		} else if v, ok := params["packet-mark"]; ok && r.Action == "mark-packet" {
+			r.NewPacketMark = v
+		}
+		if v, ok := params["new-connection-mark"]; ok {
+			r.NewConnectionMark = v
+		} else if v, ok := params["connection-mark"]; ok && r.Action == "mark-connection" {
+			r.NewConnectionMark = v
+		}
+		if v, ok := params["passthrough"]; ok {
+			r.Passthrough = parseCLIEnableDisable(v, r.Passthrough)
+		}
+		if v, ok := params["comment"]; ok {
+			r.Comment = v
+		}
+		if v, ok := params["disabled"]; ok {
+			r.Disabled = parseCLIEnableDisable(v, r.Disabled)
+		}
+		if err := e.fwMgr.SaveMangleRule(r); err != nil {
+			return ColorRed + "Error updating mangle rule: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Mangle rule %s updated.\n", ruleID) + ColorReset
+
+	case "remove", "rem", "delete":
+		pos, params := parseArgs(parts[1:])
+		target := resolveFirewallTarget(pos, params)
+		if target == "" {
+			return ColorRed + "Usage: /ip firewall mangle remove <id|#>\n" + ColorReset
+		}
+		rules := e.fwMgr.ListMangleRules()
+		ruleID, _ := resolveMangleRuleID(rules, target)
+		if ruleID == "" {
+			return ColorRed + fmt.Sprintf("Mangle rule %q not found\n", target) + ColorReset
+		}
+		if err := e.fwMgr.DeleteMangleRule(ruleID); err != nil {
 			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
 		}
-		return ColorGreen + fmt.Sprintf("Mangle rule %s removed.\n", pos[0]) + ColorReset
+		return ColorGreen + fmt.Sprintf("Mangle rule %s removed.\n", ruleID) + ColorReset
+
+	case "enable":
+		pos, params := parseArgs(parts[1:])
+		target := resolveFirewallTarget(pos, params)
+		if target == "" {
+			return ColorRed + "Usage: /ip firewall mangle enable <id|#>\n" + ColorReset
+		}
+		rules := e.fwMgr.ListMangleRules()
+		ruleID, _ := resolveMangleRuleID(rules, target)
+		if ruleID == "" {
+			return ColorRed + fmt.Sprintf("Mangle rule %q not found\n", target) + ColorReset
+		}
+		if err := e.fwMgr.SetMangleRuleState(ruleID, false); err != nil {
+			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Mangle rule %s enabled.\n", ruleID) + ColorReset
+
+	case "disable":
+		pos, params := parseArgs(parts[1:])
+		target := resolveFirewallTarget(pos, params)
+		if target == "" {
+			return ColorRed + "Usage: /ip firewall mangle disable <id|#>\n" + ColorReset
+		}
+		rules := e.fwMgr.ListMangleRules()
+		ruleID, _ := resolveMangleRuleID(rules, target)
+		if ruleID == "" {
+			return ColorRed + fmt.Sprintf("Mangle rule %q not found\n", target) + ColorReset
+		}
+		if err := e.fwMgr.SetMangleRuleState(ruleID, true); err != nil {
+			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Mangle rule %s disabled.\n", ruleID) + ColorReset
 
 	default:
-		return ColorRed + "Usage: /ip firewall mangle [print|add|remove]\n" + ColorReset
+		return ColorRed + "Usage: /ip firewall mangle [print|add|set|remove|enable|disable]\n" + ColorReset
 	}
 }
 
 func (e *Executor) handleFirewallAddressList(parts []string, user *auth.PublicUser) string {
+	if len(parts) > 0 && strings.ToLower(parts[0]) == "export" {
+		return e.handleExport(parts[1:], "ip firewall", user)
+	}
 	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
 		entries := e.fwMgr.ListAddressLists()
-		tbl := NewTable("FLAGS", "LIST", "ADDRESS", "COMMENT")
-		for _, entry := range entries {
+		tbl := NewTable("#", "ID", "FLAGS", "LIST", "ADDRESS", "COMMENT")
+		for idx, entry := range entries {
 			flags := ""
 			if entry.Disabled {
 				flags += "X"
 			} else {
 				flags += " "
 			}
-			tbl.AddRow(flags, entry.Name, entry.Address, entry.Comment)
+			if entry.Dynamic {
+				flags += "D"
+			}
+			tbl.AddRow(fmt.Sprintf("%d", idx), entry.ID, flags, entry.Name, entry.Address, entry.Comment)
 		}
 		return tbl.String()
 	}
@@ -2314,31 +2733,98 @@ func (e *Executor) handleFirewallAddressList(parts []string, user *auth.PublicUs
 		list := params["list"]
 		addr := params["address"]
 		if list == "" || addr == "" {
-			return ColorRed + "Usage: /ip firewall address-list add list=<name> address=<cidr> [comment=...]\n" + ColorReset
+			return ColorRed + "Usage: /ip firewall address-list add list=<name> address=<cidr> [comment=...] [disabled=yes|no]\n" + ColorReset
 		}
 		entry := firewall.AddressListEntry{
 			Name:     list,
 			Address:  addr,
 			Comment:  params["comment"],
-			Disabled: false,
+			Disabled: parseCLIEnableDisable(params["disabled"], false),
 		}
 		if err := e.fwMgr.SaveAddressListEntry(entry); err != nil {
 			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
 		}
 		return ColorGreen + fmt.Sprintf("Added %s to address list %s.\n", addr, list) + ColorReset
 
-	case "remove", "rem", "delete":
-		pos, _ := parseArgs(parts[1:])
-		if len(pos) == 0 {
-			return ColorRed + "Usage: /ip firewall address-list remove <id>\n" + ColorReset
+	case "set":
+		pos, params := parseArgs(parts[1:])
+		target := resolveFirewallTarget(pos, params)
+		if target == "" {
+			return ColorRed + "Usage: /ip firewall address-list set <id|#> [list=...] [address=...] [comment=...] [disabled=yes|no]\n" + ColorReset
 		}
-		if err := e.fwMgr.DeleteAddressListEntry(pos[0]); err != nil {
+		entries := e.fwMgr.ListAddressLists()
+		entryID, entryPtr := resolveAddressListEntryID(entries, target)
+		if entryID == "" || entryPtr == nil {
+			return ColorRed + fmt.Sprintf("Address list entry %q not found\n", target) + ColorReset
+		}
+		entry := *entryPtr
+		if v, ok := params["list"]; ok {
+			entry.Name = v
+		}
+		if v, ok := params["address"]; ok {
+			entry.Address = v
+		}
+		if v, ok := params["comment"]; ok {
+			entry.Comment = v
+		}
+		if v, ok := params["disabled"]; ok {
+			entry.Disabled = parseCLIEnableDisable(v, entry.Disabled)
+		}
+		if err := e.fwMgr.SaveAddressListEntry(entry); err != nil {
+			return ColorRed + "Error updating address list entry: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Address list entry %s updated.\n", entryID) + ColorReset
+
+	case "remove", "rem", "delete":
+		pos, params := parseArgs(parts[1:])
+		target := resolveFirewallTarget(pos, params)
+		if target == "" {
+			return ColorRed + "Usage: /ip firewall address-list remove <id|#>\n" + ColorReset
+		}
+		entries := e.fwMgr.ListAddressLists()
+		entryID, _ := resolveAddressListEntryID(entries, target)
+		if entryID == "" {
+			return ColorRed + fmt.Sprintf("Address list entry %q not found\n", target) + ColorReset
+		}
+		if err := e.fwMgr.DeleteAddressListEntry(entryID); err != nil {
 			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
 		}
-		return ColorGreen + fmt.Sprintf("Address list entry %s removed.\n", pos[0]) + ColorReset
+		return ColorGreen + fmt.Sprintf("Address list entry %s removed.\n", entryID) + ColorReset
+
+	case "enable":
+		pos, params := parseArgs(parts[1:])
+		target := resolveFirewallTarget(pos, params)
+		if target == "" {
+			return ColorRed + "Usage: /ip firewall address-list enable <id|#>\n" + ColorReset
+		}
+		entries := e.fwMgr.ListAddressLists()
+		entryID, _ := resolveAddressListEntryID(entries, target)
+		if entryID == "" {
+			return ColorRed + fmt.Sprintf("Address list entry %q not found\n", target) + ColorReset
+		}
+		if err := e.fwMgr.SetAddressListEntryState(entryID, false); err != nil {
+			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Address list entry %s enabled.\n", entryID) + ColorReset
+
+	case "disable":
+		pos, params := parseArgs(parts[1:])
+		target := resolveFirewallTarget(pos, params)
+		if target == "" {
+			return ColorRed + "Usage: /ip firewall address-list disable <id|#>\n" + ColorReset
+		}
+		entries := e.fwMgr.ListAddressLists()
+		entryID, _ := resolveAddressListEntryID(entries, target)
+		if entryID == "" {
+			return ColorRed + fmt.Sprintf("Address list entry %q not found\n", target) + ColorReset
+		}
+		if err := e.fwMgr.SetAddressListEntryState(entryID, true); err != nil {
+			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Address list entry %s disabled.\n", entryID) + ColorReset
 
 	default:
-		return ColorRed + "Usage: /ip firewall address-list [print|add|remove]\n" + ColorReset
+		return ColorRed + "Usage: /ip firewall address-list [print|add|set|remove|enable|disable]\n" + ColorReset
 	}
 }
 
@@ -2449,6 +2935,9 @@ func (e *Executor) handleRouting(parts []string, user *auth.PublicUser) string {
 
 	sub := strings.ToLower(parts[0])
 	switch sub {
+	case "export":
+		return e.handleExport(parts[1:], "routing", user)
+
 	case "bgp":
 		return e.handleRoutingBGP(parts[1:], user)
 
@@ -6407,6 +6896,10 @@ func (e *Executor) handleUser(parts []string, actor *auth.PublicUser) string {
 		return ColorRed + "Auth manager not available.\n" + ColorReset
 	}
 
+	if len(parts) > 0 && strings.ToLower(parts[0]) == "export" {
+		return e.handleExport(parts[1:], "user", actor)
+	}
+
 	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
 		users := e.authMgr.ListUsers()
 		tbl := NewTable("FLAGS", "NAME", "ROLE", "LAST-LOGIN", "COMMENT")
@@ -6764,6 +7257,8 @@ func (e *Executor) showHelp() string {
 	b.WriteString("    /tool torch                  - Real-time traffic monitor\n")
 	b.WriteString("  /log                           - System activity logs (print [limit=N] [where=filter])\n")
 	b.WriteString("  /user                          - Local user accounts (print, add, remove, set)\n")
+	b.WriteString("  /export                        - Export active configuration commands (optional: file=<name>, sub-menus)\n")
+	b.WriteString("  /import                        - Import and execute configuration script from file (<name> or file=<name>)\n")
 	b.WriteString("  /system                        - Router hardware and core controls\n")
 	b.WriteString("    /system resource print       - CPU, RAM, disk, uptime metrics\n")
 	b.WriteString("    /system identity             - Hostname identity (print, set name=...)\n")

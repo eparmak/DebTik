@@ -467,6 +467,7 @@ func (c *Completer) buildCommandTree() *Node {
 
 	// 1. /interface
 	ifaceNode := root.AddChild(&Node{Name: "interface", Aliases: []string{"interfaces"}})
+	ifaceNode.AddChild(&Node{Name: "export", Children: []*Node{{Name: "file="}}})
 	addPrint(ifaceNode)
 	ifaceNode.AddChild(&Node{Name: "enable", Dynamic: dynInterfaces})
 	ifaceNode.AddChild(&Node{Name: "disable", Dynamic: dynInterfaces})
@@ -653,6 +654,7 @@ func (c *Completer) buildCommandTree() *Node {
 
 	// /ppp
 	pppNode := root.AddChild(&Node{Name: "ppp"})
+	pppNode.AddChild(&Node{Name: "export", Children: []*Node{{Name: "file="}}})
 
 	// /ppp profile
 	profNode := pppNode.AddChild(&Node{Name: "profile"})
@@ -705,9 +707,11 @@ func (c *Completer) buildCommandTree() *Node {
 
 	// 2. /ip
 	ipNode := root.AddChild(&Node{Name: "ip"})
+	ipNode.AddChild(&Node{Name: "export", Children: []*Node{{Name: "file="}}})
 
 	// /ip address
 	ipAddrNode := ipNode.AddChild(&Node{Name: "address", Aliases: []string{"addr"}})
+	ipAddrNode.AddChild(&Node{Name: "export", Children: []*Node{{Name: "file="}}})
 	addPrint(ipAddrNode)
 	addRemove(ipAddrNode)
 	ipAddrAdd := ipAddrNode.AddChild(&Node{Name: "add"})
@@ -717,6 +721,7 @@ func (c *Completer) buildCommandTree() *Node {
 
 	// /ip route
 	ipRouteNode := ipNode.AddChild(&Node{Name: "route", Aliases: []string{"routes"}})
+	ipRouteNode.AddChild(&Node{Name: "export", Children: []*Node{{Name: "file="}}})
 	addPrint(ipRouteNode)
 	addRemove(ipRouteNode)
 	addEnableDisable(ipRouteNode)
@@ -799,6 +804,7 @@ func (c *Completer) buildCommandTree() *Node {
 
 	// /ip firewall
 	fwNode := ipNode.AddChild(&Node{Name: "firewall"})
+	fwNode.AddChild(&Node{Name: "export", Children: []*Node{{Name: "file="}}})
 
 	// /ip firewall filter
 	fwFilter := fwNode.AddChild(&Node{Name: "filter"})
@@ -807,14 +813,30 @@ func (c *Completer) buildCommandTree() *Node {
 	addEnableDisable(fwFilter)
 	fwFilterAdd := fwFilter.AddChild(&Node{Name: "add"})
 	fwFilterAdd.AddChild(&Node{Name: "chain=", Dynamic: func() []string { return []string{"forward", "input", "output"} }})
-	fwFilterAdd.AddChild(&Node{Name: "action=", Dynamic: func() []string { return []string{"accept", "drop", "reject"} }})
+	fwFilterAdd.AddChild(&Node{Name: "action=", Dynamic: func() []string { return []string{"accept", "drop", "reject", "jump", "log", "passthrough"} }})
 	fwFilterAdd.AddChild(&Node{Name: "protocol=", Dynamic: func() []string { return []string{"icmp", "tcp", "udp"} }})
 	fwFilterAdd.AddChild(&Node{Name: "src-address="})
 	fwFilterAdd.AddChild(&Node{Name: "dst-address="})
+	fwFilterAdd.AddChild(&Node{Name: "src-port="})
 	fwFilterAdd.AddChild(&Node{Name: "dst-port="})
 	fwFilterAdd.AddChild(&Node{Name: "in-interface=", Dynamic: dynInterfaces})
 	fwFilterAdd.AddChild(&Node{Name: "out-interface=", Dynamic: dynInterfaces})
 	fwFilterAdd.AddChild(&Node{Name: "comment="})
+	fwFilterAdd.AddChild(&Node{Name: "disabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	fwFilterAdd.AddChild(&Node{Name: "log=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	fwFilterSet := fwFilter.AddChild(&Node{Name: "set"})
+	fwFilterSet.AddChild(&Node{Name: "chain=", Dynamic: func() []string { return []string{"forward", "input", "output"} }})
+	fwFilterSet.AddChild(&Node{Name: "action=", Dynamic: func() []string { return []string{"accept", "drop", "reject", "jump", "log", "passthrough"} }})
+	fwFilterSet.AddChild(&Node{Name: "protocol=", Dynamic: func() []string { return []string{"icmp", "tcp", "udp"} }})
+	fwFilterSet.AddChild(&Node{Name: "src-address="})
+	fwFilterSet.AddChild(&Node{Name: "dst-address="})
+	fwFilterSet.AddChild(&Node{Name: "src-port="})
+	fwFilterSet.AddChild(&Node{Name: "dst-port="})
+	fwFilterSet.AddChild(&Node{Name: "in-interface=", Dynamic: dynInterfaces})
+	fwFilterSet.AddChild(&Node{Name: "out-interface=", Dynamic: dynInterfaces})
+	fwFilterSet.AddChild(&Node{Name: "comment="})
+	fwFilterSet.AddChild(&Node{Name: "disabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	fwFilterSet.AddChild(&Node{Name: "log=", Dynamic: func() []string { return []string{"yes", "no"} }})
 
 	// /ip firewall nat
 	fwNat := fwNode.AddChild(&Node{Name: "nat"})
@@ -827,10 +849,28 @@ func (c *Completer) buildCommandTree() *Node {
 	fwNatAdd.AddChild(&Node{Name: "protocol=", Dynamic: func() []string { return []string{"icmp", "tcp", "udp"} }})
 	fwNatAdd.AddChild(&Node{Name: "src-address="})
 	fwNatAdd.AddChild(&Node{Name: "dst-address="})
+	fwNatAdd.AddChild(&Node{Name: "src-port="})
+	fwNatAdd.AddChild(&Node{Name: "dst-port="})
 	fwNatAdd.AddChild(&Node{Name: "to-addresses="})
 	fwNatAdd.AddChild(&Node{Name: "to-ports="})
+	fwNatAdd.AddChild(&Node{Name: "in-interface=", Dynamic: dynInterfaces})
 	fwNatAdd.AddChild(&Node{Name: "out-interface=", Dynamic: dynInterfaces})
 	fwNatAdd.AddChild(&Node{Name: "comment="})
+	fwNatAdd.AddChild(&Node{Name: "disabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	fwNatSet := fwNat.AddChild(&Node{Name: "set"})
+	fwNatSet.AddChild(&Node{Name: "chain=", Dynamic: func() []string { return []string{"dstnat", "srcnat"} }})
+	fwNatSet.AddChild(&Node{Name: "action=", Dynamic: func() []string { return []string{"accept", "dst-nat", "masquerade", "redirect", "src-nat"} }})
+	fwNatSet.AddChild(&Node{Name: "protocol=", Dynamic: func() []string { return []string{"icmp", "tcp", "udp"} }})
+	fwNatSet.AddChild(&Node{Name: "src-address="})
+	fwNatSet.AddChild(&Node{Name: "dst-address="})
+	fwNatSet.AddChild(&Node{Name: "src-port="})
+	fwNatSet.AddChild(&Node{Name: "dst-port="})
+	fwNatSet.AddChild(&Node{Name: "to-addresses="})
+	fwNatSet.AddChild(&Node{Name: "to-ports="})
+	fwNatSet.AddChild(&Node{Name: "in-interface=", Dynamic: dynInterfaces})
+	fwNatSet.AddChild(&Node{Name: "out-interface=", Dynamic: dynInterfaces})
+	fwNatSet.AddChild(&Node{Name: "comment="})
+	fwNatSet.AddChild(&Node{Name: "disabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
 
 	// /ip firewall mangle
 	fwMangle := fwNode.AddChild(&Node{Name: "mangle"})
@@ -839,10 +879,36 @@ func (c *Completer) buildCommandTree() *Node {
 	addEnableDisable(fwMangle)
 	fwMangleAdd := fwMangle.AddChild(&Node{Name: "add"})
 	fwMangleAdd.AddChild(&Node{Name: "chain=", Dynamic: func() []string { return []string{"forward", "input", "output", "postrouting", "prerouting"} }})
-	fwMangleAdd.AddChild(&Node{Name: "action=", Dynamic: func() []string { return []string{"accept", "mark-packet", "mark-routing"} }})
+	fwMangleAdd.AddChild(&Node{Name: "action=", Dynamic: func() []string { return []string{"accept", "mark-packet", "mark-routing", "mark-connection"} }})
 	fwMangleAdd.AddChild(&Node{Name: "protocol=", Dynamic: func() []string { return []string{"icmp", "tcp", "udp"} }})
 	fwMangleAdd.AddChild(&Node{Name: "src-address="})
 	fwMangleAdd.AddChild(&Node{Name: "dst-address="})
+	fwMangleAdd.AddChild(&Node{Name: "src-port="})
+	fwMangleAdd.AddChild(&Node{Name: "dst-port="})
+	fwMangleAdd.AddChild(&Node{Name: "in-interface=", Dynamic: dynInterfaces})
+	fwMangleAdd.AddChild(&Node{Name: "out-interface=", Dynamic: dynInterfaces})
+	fwMangleAdd.AddChild(&Node{Name: "new-routing-mark="})
+	fwMangleAdd.AddChild(&Node{Name: "new-packet-mark="})
+	fwMangleAdd.AddChild(&Node{Name: "new-connection-mark="})
+	fwMangleAdd.AddChild(&Node{Name: "passthrough=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	fwMangleAdd.AddChild(&Node{Name: "comment="})
+	fwMangleAdd.AddChild(&Node{Name: "disabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	fwMangleSet := fwMangle.AddChild(&Node{Name: "set"})
+	fwMangleSet.AddChild(&Node{Name: "chain=", Dynamic: func() []string { return []string{"forward", "input", "output", "postrouting", "prerouting"} }})
+	fwMangleSet.AddChild(&Node{Name: "action=", Dynamic: func() []string { return []string{"accept", "mark-packet", "mark-routing", "mark-connection"} }})
+	fwMangleSet.AddChild(&Node{Name: "protocol=", Dynamic: func() []string { return []string{"icmp", "tcp", "udp"} }})
+	fwMangleSet.AddChild(&Node{Name: "src-address="})
+	fwMangleSet.AddChild(&Node{Name: "dst-address="})
+	fwMangleSet.AddChild(&Node{Name: "src-port="})
+	fwMangleSet.AddChild(&Node{Name: "dst-port="})
+	fwMangleSet.AddChild(&Node{Name: "in-interface=", Dynamic: dynInterfaces})
+	fwMangleSet.AddChild(&Node{Name: "out-interface=", Dynamic: dynInterfaces})
+	fwMangleSet.AddChild(&Node{Name: "new-routing-mark="})
+	fwMangleSet.AddChild(&Node{Name: "new-packet-mark="})
+	fwMangleSet.AddChild(&Node{Name: "new-connection-mark="})
+	fwMangleSet.AddChild(&Node{Name: "passthrough=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	fwMangleSet.AddChild(&Node{Name: "comment="})
+	fwMangleSet.AddChild(&Node{Name: "disabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
 
 	// /ip firewall address-list
 	fwAddrList := fwNode.AddChild(&Node{Name: "address-list"})
@@ -853,6 +919,12 @@ func (c *Completer) buildCommandTree() *Node {
 	fwAddrListAdd.AddChild(&Node{Name: "list="})
 	fwAddrListAdd.AddChild(&Node{Name: "address="})
 	fwAddrListAdd.AddChild(&Node{Name: "comment="})
+	fwAddrListAdd.AddChild(&Node{Name: "disabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	fwAddrListSet := fwAddrList.AddChild(&Node{Name: "set"})
+	fwAddrListSet.AddChild(&Node{Name: "list="})
+	fwAddrListSet.AddChild(&Node{Name: "address="})
+	fwAddrListSet.AddChild(&Node{Name: "comment="})
+	fwAddrListSet.AddChild(&Node{Name: "disabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
 
 	// /ip firewall connection
 	fwConn := fwNode.AddChild(&Node{Name: "connection", Aliases: []string{"connections"}})
@@ -925,6 +997,7 @@ func (c *Completer) buildCommandTree() *Node {
 
 	// 3. /routing
 	routingNode := root.AddChild(&Node{Name: "routing"})
+	routingNode.AddChild(&Node{Name: "export", Children: []*Node{{Name: "file="}}})
 
 	// /routing bgp
 	bgpNode := routingNode.AddChild(&Node{Name: "bgp"})
@@ -1216,6 +1289,7 @@ func (c *Completer) buildCommandTree() *Node {
 
 	// 6. /user
 	userNode := root.AddChild(&Node{Name: "user", Aliases: []string{"users"}})
+	userNode.AddChild(&Node{Name: "export", Children: []*Node{{Name: "file="}}})
 	addPrint(userNode)
 	addRemove(userNode)
 	userAdd := userNode.AddChild(&Node{Name: "add"})
@@ -1283,6 +1357,15 @@ func (c *Completer) buildCommandTree() *Node {
 	root.AddChild(&Node{Name: "exit"})
 	root.AddChild(&Node{Name: "ping"})
 	root.AddChild(&Node{Name: "traceroute"})
+
+	// 10. Export & Import
+	exportNode := root.AddChild(&Node{Name: "export", Description: "Export active configuration commands"})
+	exportNode.AddChild(&Node{Name: "file="})
+	exportNode.AddChild(&Node{Name: "show-sensitive"})
+	exportNode.AddChild(&Node{Name: "verbose"})
+
+	importNode := root.AddChild(&Node{Name: "import", Description: "Import configuration script"})
+	importNode.AddChild(&Node{Name: "file="})
 
 	return root
 }

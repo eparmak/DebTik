@@ -80,7 +80,7 @@ if ! "$version_tool" greater "$version" "$installed_version"; then
   echo "Update refused: available version $version must be greater than installed version $installed_version"
   exit 1
 fi
-GIT_TERMINAL_PROMPT=0 git -c protocol.file.allow=never "${git_opts[@]}" clone --single-branch --branch "v$version" -- "$repo" "$work/source"
+GIT_TERMINAL_PROMPT=0 git -c protocol.file.allow=never "${git_opts[@]}" clone --depth 1 --single-branch --branch "v$version" -- "$repo" "$work/source"
 cd "$work/source"
 commit=$(git rev-parse HEAD)
 [[ $(cat VERSION) == "$version" ]] || { state failed; echo 'Release tag and VERSION do not match'; exit 1; }

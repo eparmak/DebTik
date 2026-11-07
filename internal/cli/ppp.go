@@ -18,6 +18,8 @@ func (e *Executor) handlePPP(parts []string, user *auth.PublicUser) string {
 
 	sub := strings.ToLower(parts[0])
 	switch sub {
+	case "export":
+		return e.handleExport(parts[1:], "ppp", user)
 	case "profile":
 		return e.handlePPPProfile(parts[1:], user)
 	case "secret":
