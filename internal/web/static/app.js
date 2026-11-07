@@ -18314,9 +18314,20 @@ let logsTimer = null;
 async function loadLogs(manual = false) {
   const limitEl = document.getElementById('logs-limit-select');
   const limit = limitEl ? limitEl.value : '100';
+  const params = new URLSearchParams({ limit });
+  const q = document.getElementById('logs-search-input')?.value?.trim();
+  const topic = document.getElementById('logs-topic-filter')?.value;
+  const source = document.getElementById('logs-source-filter')?.value;
+  const level = document.getElementById('logs-level-filter')?.value;
+  const since = document.getElementById('logs-since-filter')?.value || '24h';
+  if (q) params.set('q', q);
+  if (topic) params.set('topic', topic);
+  if (source) params.set('source', source);
+  if (level) params.set('level', level);
+  params.set('since', since);
 
   try {
-    const res = await fetch(`${API_BASE}/system/logs?limit=${limit}`);
+    const res = await fetch(`${API_BASE}/system/logs?${params}`);
     if (!res.ok) throw new Error('Failed to load logs');
     const data = await res.json();
     state.logs = data.logs || [];
@@ -18337,6 +18348,12 @@ async function loadLogs(manual = false) {
       }
     }, 3000);
   }
+}
+
+let logsSearchTimer = null;
+function scheduleLogsSearch() {
+  clearTimeout(logsSearchTimer);
+  logsSearchTimer = setTimeout(() => loadLogs(false), 250);
 }
 
 function renderLogsTable() {
