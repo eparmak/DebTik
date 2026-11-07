@@ -1,6 +1,12 @@
 /* Custom styling & animations for DebTik - Debian Linux Router */
 @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
+html, body {
+  height: 100%;
+  max-height: 100vh;
+  overflow: hidden;
+}
+
 :root {
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
 }

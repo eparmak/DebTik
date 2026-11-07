@@ -378,8 +378,20 @@ function updateLiveInterfaceTraffic(data) {
   });
 }
 
+function scrollMainToTop() {
+  const mainEl = document.getElementById('main-content') || document.querySelector('main');
+  if (mainEl) {
+    mainEl.scrollTop = 0;
+  }
+  window.scrollTo(0, 0);
+  if (document.body) document.body.scrollTop = 0;
+  if (document.documentElement) document.documentElement.scrollTop = 0;
+}
+
 // Navigation Handler
 function navigate(tabName) {
+  scrollMainToTop();
+
   if (tabName === 'dynamic-routing' || tabName === 'routing') {
     navigate('bgp');
     return;
@@ -400,6 +412,14 @@ function navigate(tabName) {
   renderViewDataHealth();
   window.location.hash = tabName;
 
+  // Auto-close sidebar on mobile/small viewports so right content is immediately visible
+  if (window.innerWidth < 1024) {
+    const sb = document.getElementById('sidebar');
+    if (sb && !sb.classList.contains('-translate-x-full')) {
+      sb.classList.add('-translate-x-full');
+    }
+  }
+
   // Update nav links styling
   document.querySelectorAll('.nav-link').forEach(link => {
     link.className = 'nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white';
@@ -408,6 +428,9 @@ function navigate(tabName) {
   const activeNav = document.getElementById(`nav-${tabName}`);
   if (activeNav) {
     activeNav.className = 'nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group bg-brand-500/10 text-brand-400 border border-brand-500/20';
+    try {
+      activeNav.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    } catch (_) {}
   }
 
   // Update page headers
@@ -464,6 +487,11 @@ function navigate(tabName) {
     } else {
       el.classList.add('hidden');
     }
+  });
+
+  scrollMainToTop();
+  requestAnimationFrame(() => {
+    scrollMainToTop();
   });
 
   if (tabName === 'interfaces') {
@@ -1093,6 +1121,7 @@ function getRoleBadge(roleName) {
 }
 
 function switchIfaceSubTab(subTab) {
+  scrollMainToTop();
   state.activeIfaceSubTab = subTab;
   const treeTab = document.getElementById('ifaces-subtab-tree');
   const rolesTab = document.getElementById('ifaces-subtab-roles');
@@ -2003,6 +2032,7 @@ async function deletePPPoEInstance(name) {
 state.wgSubTab = 'ifaces';
 
 function switchWGSubTab(tab) {
+  scrollMainToTop();
   state.wgSubTab = tab;
   const ifacesPanel = document.getElementById('wg-subtab-ifaces');
   const peersPanel = document.getElementById('wg-subtab-peers');
@@ -3854,6 +3884,7 @@ function renderActionBadge(action) {
 }
 
 function switchFWSubTab(tab) {
+  scrollMainToTop();
   state.fwSubTab = tab;
   const tabs = ['filter', 'nat', 'mangle', 'addrlist', 'geo', 'connections'];
   tabs.forEach(t => {
@@ -7352,6 +7383,7 @@ async function resetFirewallCounters() {
 
 // ======================== MIKROTIK ROUTING & POLICY (/ip route) ========================
 function switchRoutesSubTab(tab) {
+  scrollMainToTop();
   state.routesSubTab = tab;
   const tabs = ['routes', 'rules', 'tables'];
   tabs.forEach(t => {
@@ -9150,6 +9182,7 @@ async function deleteAeroTUN(id) {
 
 // ======================== PPP Central Hub & Servers ========================
 function switchPPPSubTab(tab) {
+  scrollMainToTop();
   state.pppSubTab = tab;
   const tabs = ['secrets', 'profiles', 'pppoe', 'pptp', 'l2tp', 'active'];
   tabs.forEach(t => {
@@ -9858,6 +9891,7 @@ state.ospfSort = {
 };
 
 function switchBgpSubTab(subTab) {
+  scrollMainToTop();
   state.activeBgpSubTab = subTab;
   const tabs = ['bgp-peers', 'bgp-nets', 'bgp-routes'];
   tabs.forEach(t => {
@@ -9875,6 +9909,7 @@ function switchBgpSubTab(subTab) {
 }
 
 function switchOspfTab(tabName) {
+  scrollMainToTop();
   state.activeOspfTab = tabName;
   const tabs = ['instances', 'areas', 'area-ranges', 'templates', 'interfaces', 'static-nbrs', 'neighbors', 'lsa'];
   tabs.forEach(t => {
@@ -11947,6 +11982,7 @@ function deleteOspfArea(id) {
 // ============================================================================
 
 function switchBridgeSubTab(tab) {
+  scrollMainToTop();
   state.bridgeSubTab = tab;
   const tabs = ['bridges', 'ports', 'vlans', 'hosts'];
   tabs.forEach(t => {
@@ -12812,6 +12848,7 @@ if (!state.selectedFilterRow) state.selectedFilterRow = {};
 if (!state.rfSort) state.rfSort = {};
 
 function switchRoutingFilterTab(tab) {
+  scrollMainToTop();
   state.activeRoutingFilterTab = tab;
   const tabs = ['rules', 'community-lists', 'as-lists'];
 
@@ -13724,6 +13761,7 @@ function populateToolsInterfaces() {
 }
 
 function switchToolsSubTab(subTab) {
+  scrollMainToTop();
   state.activeToolsSubTab = subTab;
   const tabs = ['ping', 'traceroute', 'mtr', 'dns', 'port'];
 
@@ -14823,6 +14861,7 @@ async function loadDHCPServer(populate = true) {
 }
 
 function switchDHCPServerTab(tab) {
+  scrollMainToTop();
   state.dhcpServerTab = tab;
   const tabs = ['servers', 'networks', 'leases', 'options'];
   tabs.forEach(t => {
@@ -16770,6 +16809,7 @@ state.dnsStaticRecords = [];
 state.dnsStatus = null;
 
 function switchSettingsSubTab(sub) {
+  scrollMainToTop();
   state.settingsSubTab = sub;
   const btnDns = document.getElementById('btn-settings-subtab-dns');
   const btnSys = document.getElementById('btn-settings-subtab-system');
@@ -19810,6 +19850,7 @@ state.selectedRipRow = {};
 state.activeRipTab = 'instances';
 
 function switchRipTab(tab) {
+  scrollMainToTop();
   state.activeRipTab = tab;
   ['instances', 'interfaces', 'neighbors', 'routes'].forEach(t => {
     const pane = document.getElementById(`rip-pane-${t}`);
@@ -20188,6 +20229,7 @@ state.selectedBfdRow = {};
 state.activeBfdTab = 'config';
 
 function switchBfdTab(tab) {
+  scrollMainToTop();
   state.activeBfdTab = tab;
   ['config', 'interfaces', 'peers', 'sessions'].forEach(t => {
     const pane = document.getElementById(`bfd-pane-${t}`);
@@ -20570,6 +20612,7 @@ state.selectedBabelRow = {};
 state.activeBabelTab = 'instances';
 
 function switchBabelTab(tab) {
+  scrollMainToTop();
   state.activeBabelTab = tab;
   ['instances', 'interfaces', 'interfaces-live', 'neighbors', 'routes'].forEach(t => {
     const pane = document.getElementById(`babel-pane-${t}`);
@@ -20992,6 +21035,7 @@ state.selectedRadvRow = {};
 state.activeRadvTab = 'instances';
 
 function switchRadvTab(tab) {
+  scrollMainToTop();
   state.activeRadvTab = tab;
   ['instances', 'interfaces'].forEach(t => {
     const pane = document.getElementById(`radv-pane-${t}`);
@@ -21293,6 +21337,7 @@ async function removeSelectedRadvInterface() {
 state.selectedEigrpRow = { instances: null, networks: null, interfaces: null };
 
 function switchEigrpTab(tab) {
+  scrollMainToTop();
   state.activeEigrpTab = tab;
   const tabs = ['instances', 'networks', 'interfaces', 'neighbors', 'topology'];
   tabs.forEach(t => {

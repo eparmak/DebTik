@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="el" class="dark">
+<html lang="el" class="dark h-full overflow-hidden">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -30,7 +30,7 @@
   </script>
   <link rel="stylesheet" href="style.css?v=2.1">
 </head>
-<body class="bg-[#0b101e] text-slate-100 min-h-screen flex flex-col font-sans antialiased selection:bg-brand-500 selection:text-white">
+<body class="bg-[#0b101e] text-slate-100 h-full overflow-hidden flex flex-col font-sans antialiased selection:bg-brand-500 selection:text-white">
 
   <!-- Toast Notification Container -->
   <div id="toast-container" class="fixed top-5 right-5 z-50 flex flex-col space-y-2 pointer-events-none"></div>
@@ -106,12 +106,12 @@
   </div>
 
   <!-- Main Layout -->
-  <div class="flex flex-1 overflow-hidden h-screen">
+  <div class="flex flex-1 overflow-hidden h-full max-h-screen">
 
     <!-- Sidebar -->
     <aside id="sidebar" class="w-64 bg-[#0f172a]/95 border-r border-slate-800 flex flex-col flex-shrink-0 transition-all duration-300 z-30">
       <!-- Brand Header -->
-      <div class="h-16 flex items-center px-4 border-b border-slate-800 justify-between bg-slate-950/60">
+      <div class="h-16 flex items-center px-4 border-b border-slate-800 justify-between bg-slate-950/60 flex-shrink-0">
         <div class="flex items-center space-x-3">
           <img src="debtik-emblem.svg" alt="DebTik" class="w-9 h-9 rounded-xl shadow-lg shadow-rose-900/40 object-contain p-0.5 bg-slate-900 border border-slate-800 flex-shrink-0" />
           <div class="leading-tight">
@@ -125,7 +125,7 @@
       </div>
 
       <!-- Live Health Pill -->
-      <div class="px-4 py-3 border-b border-slate-800/60 bg-slate-900/40">
+      <div class="px-4 py-3 border-b border-slate-800/60 bg-slate-900/40 flex-shrink-0">
         <div class="flex items-center justify-between text-xs mb-1.5">
           <span class="text-slate-400 font-medium">Gateway Status</span>
           <span class="flex items-center text-emerald-400 font-medium text-[11px]">
@@ -576,7 +576,7 @@
       </nav>
 
       <!-- Sidebar Footer: Host System Metrics -->
-      <div class="p-4 border-t border-slate-800/80 bg-slate-900/60">
+      <div class="p-4 border-t border-slate-800/80 bg-slate-900/60 flex-shrink-0">
         <div class="flex items-center justify-between text-xs text-slate-400 mb-2">
           <span class="truncate font-mono" id="side-hostname">debian-lxc</span>
           <span class="text-[11px] text-slate-500" id="side-uptime">0h 0m</span>
@@ -605,10 +605,10 @@
     </aside>
 
     <!-- Main Content Area -->
-    <div class="flex-1 flex flex-col min-w-0 overflow-hidden">
+    <div class="flex-1 flex flex-col min-w-0 overflow-hidden h-full">
 
       <!-- Top Navbar -->
-      <header class="h-16 bg-[#0f172a]/80 backdrop-blur border-b border-slate-800 flex items-center justify-between px-6 z-20">
+      <header class="h-16 bg-[#0f172a]/80 backdrop-blur border-b border-slate-800 flex items-center justify-between px-6 z-20 flex-shrink-0">
         <div class="flex items-center space-x-4">
           <button onclick="toggleSidebar()" class="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -666,7 +666,7 @@
       </header>
 
       <!-- Scrollable Main Viewport -->
-      <main class="flex-1 overflow-y-auto p-6 space-y-6">
+      <main id="main-content" class="flex-1 overflow-y-auto p-6 space-y-6">
 
         <!-- ================= SECTION: DASHBOARD ================= -->
         <section id="section-dashboard" class="space-y-6">
