@@ -115,3 +115,65 @@ test('OSPF rejected toggle does not alter cached range',async()=>{
   await context.enableSelectedOspfAreaRange();
   assert.equal(range.disabled,true);assert.equal(messages[0][1],'Rejected');
 });
+
+test('mobile sidebar off-canvas and backdrop overlay behavior', () => {
+  const html = fs.readFileSync(path.join(__dirname,'../internal/web/static/index.html'),'utf8');
+  assert.ok(html.includes('id="sidebar-overlay"'), 'sidebar-overlay must exist');
+  assert.ok(html.includes('id="sidebar"'), 'sidebar must exist');
+  assert.ok(html.includes('-translate-x-full'), 'sidebar must start hidden on mobile (-translate-x-full)');
+  assert.ok(html.includes('lg:static'), 'sidebar must be static on large screens (lg:static)');
+  assert.ok(html.includes('lg:translate-x-0'), 'sidebar must be visible on large screens (lg:translate-x-0)');
+
+  // Test toggleSidebar function
+  const classListFactory = (initial = []) => {
+    const set = new Set(initial);
+    return {
+      contains: c => set.has(c),
+      add: c => set.add(c),
+      remove: c => set.delete(c),
+      toggle: c => set.has(c) ? set.delete(c) : set.add(c),
+      has: c => set.has(c)
+    };
+  };
+
+  const sbClasses = classListFactory(['fixed', '-translate-x-full']);
+  const overlayClasses = classListFactory(['hidden']);
+  const mockElements = {
+    'sidebar': { classList: sbClasses },
+    'sidebar-overlay': { classList: overlayClasses }
+  };
+
+  const context = {
+    document: {
+      getElementById: id => mockElements[id] || null
+    }
+  };
+  vm.createContext(context);
+  const start = source.indexOf('function toggleSidebar(');
+  const end = source.indexOf('\n}', start) + 2;
+  vm.runInContext(source.slice(start, end), context);
+
+  // Initial state: closed
+  assert.equal(sbClasses.contains('-translate-x-full'), true);
+  assert.equal(overlayClasses.contains('hidden'), true);
+
+  // Toggle open
+  context.toggleSidebar();
+  assert.equal(sbClasses.contains('-translate-x-full'), false, 'sidebar should be open');
+  assert.equal(overlayClasses.contains('hidden'), false, 'overlay should be visible');
+
+  // Toggle close
+  context.toggleSidebar();
+  assert.equal(sbClasses.contains('-translate-x-full'), true, 'sidebar should be closed');
+  assert.equal(overlayClasses.contains('hidden'), true, 'overlay should be hidden');
+
+  // Explicit forceOpen = true
+  context.toggleSidebar(true);
+  assert.equal(sbClasses.contains('-translate-x-full'), false);
+  assert.equal(overlayClasses.contains('hidden'), false);
+
+  // Explicit forceOpen = false
+  context.toggleSidebar(false);
+  assert.equal(sbClasses.contains('-translate-x-full'), true);
+  assert.equal(overlayClasses.contains('hidden'), true);
+});

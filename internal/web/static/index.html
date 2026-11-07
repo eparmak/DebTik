@@ -106,10 +106,13 @@
   </div>
 
   <!-- Main Layout -->
-  <div class="flex flex-1 overflow-hidden h-full max-h-screen">
+  <div class="flex flex-1 overflow-hidden h-full max-h-screen relative">
+
+    <!-- Mobile Sidebar Backdrop Overlay -->
+    <div id="sidebar-overlay" onclick="toggleSidebar(false)" class="hidden fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-30 lg:hidden transition-opacity" aria-hidden="true"></div>
 
     <!-- Sidebar -->
-    <aside id="sidebar" class="w-64 bg-[#0f172a]/95 border-r border-slate-800 flex flex-col flex-shrink-0 transition-all duration-300 z-30">
+    <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 w-72 sm:w-64 bg-[#0f172a]/95 backdrop-blur-md border-r border-slate-800 flex flex-col flex-shrink-0 transition-transform duration-300 transform -translate-x-full lg:static lg:translate-x-0">
       <!-- Brand Header -->
       <div class="h-16 flex items-center px-4 border-b border-slate-800 justify-between bg-slate-950/60 flex-shrink-0">
         <div class="flex items-center space-x-3">
@@ -122,6 +125,9 @@
             <div class="text-[10px] text-slate-400 font-medium">Debian Linux Router</div>
           </div>
         </div>
+        <button type="button" onclick="toggleSidebar(false)" class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition" aria-label="Close menu">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
       </div>
 
       <!-- Live Health Pill -->
@@ -608,25 +614,25 @@
     <div class="flex-1 flex flex-col min-w-0 overflow-hidden h-full">
 
       <!-- Top Navbar -->
-      <header class="h-16 bg-[#0f172a]/80 backdrop-blur border-b border-slate-800 flex items-center justify-between px-6 z-20 flex-shrink-0">
-        <div class="flex items-center space-x-4">
-          <button onclick="toggleSidebar()" class="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">
+      <header class="h-16 bg-[#0f172a]/80 backdrop-blur border-b border-slate-800 flex items-center justify-between px-3 sm:px-6 z-20 flex-shrink-0">
+        <div class="flex items-center space-x-2 sm:space-x-4 min-w-0">
+          <button onclick="toggleSidebar()" class="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex-shrink-0" aria-label="Toggle navigation">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
             </svg>
           </button>
-          <div class="flex items-center gap-3">
-            <img src="debtik-emblem.svg" alt="DebTik" class="w-7 h-7 sm:hidden" />
-            <div>
-              <h1 id="page-title" class="text-lg font-bold text-white tracking-tight">Dashboard Overview</h1>
-              <div id="telemetry-health" role="status" aria-live="polite" class="text-[10px] text-amber-400">Waiting for fresh data</div>
-              <div id="view-data-health" role="status" class="text-[10px] text-amber-400">View data: waiting</div>
-              <p id="page-subtitle" class="text-xs text-slate-400">DebTik - Debian Linux Router appliance management</p>
+          <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+            <img src="debtik-emblem.svg" alt="DebTik" class="w-7 h-7 sm:hidden flex-shrink-0" />
+            <div class="min-w-0">
+              <h1 id="page-title" class="text-sm sm:text-lg font-bold text-white tracking-tight truncate max-w-[150px] xs:max-w-[220px] sm:max-w-none">Dashboard Overview</h1>
+              <div id="telemetry-health" role="status" aria-live="polite" class="text-[10px] text-amber-400 truncate hidden xs:block">Waiting for fresh data</div>
+              <div id="view-data-health" role="status" class="text-[10px] text-amber-400 hidden">View data: waiting</div>
+              <p id="page-subtitle" class="text-[11px] sm:text-xs text-slate-400 truncate max-w-[200px] sm:max-w-none hidden md:block">DebTik - Debian Linux Router appliance management</p>
             </div>
           </div>
         </div>
 
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-2 sm:gap-3 flex-shrink-0">
           <div class="hidden sm:flex items-center gap-2 px-3 py-1 bg-slate-900/90 border border-slate-800 rounded-xl shadow-sm">
             <img src="debtik-emblem.svg" alt="DebTik" class="w-5 h-5" />
             <span class="text-xs font-black text-white tracking-wide">Deb<span class="text-rose-500">T</span><span class="text-sky-400">ik</span></span>
@@ -635,10 +641,10 @@
 
           <!-- User Profile & Session Menu -->
           <div class="relative">
-            <button onclick="toggleUserMenu()" class="flex items-center gap-2 px-2.5 py-1.5 bg-slate-900/90 border border-slate-800 hover:border-slate-700 rounded-xl text-xs transition cursor-pointer">
+            <button onclick="toggleUserMenu()" class="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1.5 bg-slate-900/90 border border-slate-800 hover:border-slate-700 rounded-xl text-xs transition cursor-pointer">
               <div class="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center font-bold text-[10px]" id="nav-user-avatar">AD</div>
-              <span class="font-medium text-white font-mono" id="nav-user-name">admin</span>
-              <span class="text-[9px] px-1.5 py-0.2 rounded bg-brand-500/10 text-brand-400 border border-brand-500/20 font-mono uppercase font-bold" id="nav-user-role">full</span>
+              <span class="font-medium text-white font-mono hidden sm:inline" id="nav-user-name">admin</span>
+              <span class="text-[9px] px-1.5 py-0.2 rounded bg-brand-500/10 text-brand-400 border border-brand-500/20 font-mono uppercase font-bold hidden sm:inline" id="nav-user-role">full</span>
               <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
             </button>
 
@@ -666,7 +672,7 @@
       </header>
 
       <!-- Scrollable Main Viewport -->
-      <main id="main-content" class="flex-1 overflow-y-auto p-6 space-y-6">
+      <main id="main-content" class="flex-1 overflow-y-auto p-3 sm:p-5 md:p-6 space-y-4 sm:space-y-6">
 
         <!-- ================= SECTION: DASHBOARD ================= -->
         <section id="section-dashboard" class="space-y-6">

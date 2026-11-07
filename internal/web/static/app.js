@@ -414,10 +414,7 @@ function navigate(tabName) {
 
   // Auto-close sidebar on mobile/small viewports so right content is immediately visible
   if (window.innerWidth < 1024) {
-    const sb = document.getElementById('sidebar');
-    if (sb && !sb.classList.contains('-translate-x-full')) {
-      sb.classList.add('-translate-x-full');
-    }
+    toggleSidebar(false);
   }
 
   // Update nav links styling
@@ -8136,9 +8133,21 @@ function formatTraffic(bytesPerSec) {
   return `${mb.toFixed(2)} MB/s`;
 }
 
-function toggleSidebar() {
+function toggleSidebar(forceOpen) {
   const sb = document.getElementById('sidebar');
-  sb.classList.toggle('-translate-x-full');
+  const overlay = document.getElementById('sidebar-overlay');
+  if (!sb) return;
+
+  const isClosed = sb.classList.contains('-translate-x-full');
+  const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : isClosed;
+
+  if (shouldOpen) {
+    sb.classList.remove('-translate-x-full');
+    if (overlay) overlay.classList.remove('hidden');
+  } else {
+    sb.classList.add('-translate-x-full');
+    if (overlay) overlay.classList.add('hidden');
+  }
 }
 
 // ======================== EoIP (Ethernet over IP) ========================
@@ -17689,6 +17698,16 @@ document.addEventListener('click', (e) => {
   if (!menu || menu.classList.contains('hidden')) return;
   if (!e.target.closest('#user-menu-dropdown') && !e.target.closest('button[onclick*="toggleUserMenu"]')) {
     menu.classList.add('hidden');
+  }
+});
+
+// Close mobile sidebar and dropdowns on Escape key
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (window.innerWidth < 1024) {
+      toggleSidebar(false);
+    }
+    closeUserMenu();
   }
 });
 

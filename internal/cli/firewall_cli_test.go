@@ -10,6 +10,9 @@ import (
 
 func TestFirewallCLI_FilterCRUD(t *testing.T) {
 	fwMgr := firewall.NewFirewallManager()
+	for _, r := range fwMgr.ListFilterRules() {
+		_ = fwMgr.DeleteFilterRule(r.ID)
+	}
 	exec := &Executor{
 		fwMgr: fwMgr,
 	}
@@ -66,6 +69,12 @@ func TestFirewallCLI_FilterCRUD(t *testing.T) {
 
 func TestFirewallCLI_NATAndMangleCRUD(t *testing.T) {
 	fwMgr := firewall.NewFirewallManager()
+	for _, r := range fwMgr.ListNATRules() {
+		_ = fwMgr.DeleteNATRule(r.ID)
+	}
+	for _, r := range fwMgr.ListMangleRules() {
+		_ = fwMgr.DeleteMangleRule(r.ID)
+	}
 	exec := &Executor{
 		fwMgr: fwMgr,
 	}
@@ -122,6 +131,9 @@ func TestFirewallCLI_NATAndMangleCRUD(t *testing.T) {
 
 func TestFirewallCLI_AddressListCRUD(t *testing.T) {
 	fwMgr := firewall.NewFirewallManager()
+	for _, r := range fwMgr.ListAddressLists() {
+		_ = fwMgr.DeleteAddressListEntry(r.ID)
+	}
 	exec := &Executor{
 		fwMgr: fwMgr,
 	}
