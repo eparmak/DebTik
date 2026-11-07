@@ -1,9 +1,11 @@
 package reverseproxy
 
 import (
+	"bufio"
 	"crypto/tls"
 	"fmt"
 	"html"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -140,6 +142,39 @@ func (w *countingResponseWriter) WriteHeader(statusCode int) {
 
 func (w *countingResponseWriter) Write(b []byte) (int, error) {
 	n, err := w.ResponseWriter.Write(b)
+	w.bytesSent += uint64(n)
+	return n, err
+}
+
+// Unwrap returns the underlying ResponseWriter, allowing http.ResponseController
+// and reverse proxy protocol switches to access optional interfaces like http.Hijacker and http.Flusher.
+func (w *countingResponseWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+// Hijack implements http.Hijacker to allow WebSocket protocol upgrades.
+func (w *countingResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	if hj, ok := w.ResponseWriter.(http.Hijacker); ok {
+		return hj.Hijack()
+	}
+	return nil, nil, fmt.Errorf("underlying ResponseWriter does not implement http.Hijacker")
+}
+
+// Flush implements http.Flusher for streaming data and Server-Sent Events.
+func (w *countingResponseWriter) Flush() {
+	if fl, ok := w.ResponseWriter.(http.Flusher); ok {
+		fl.Flush()
+	}
+}
+
+// ReadFrom delegates io.ReaderFrom to the underlying ResponseWriter if implemented.
+func (w *countingResponseWriter) ReadFrom(src io.Reader) (int64, error) {
+	if rf, ok := w.ResponseWriter.(io.ReaderFrom); ok {
+		n, err := rf.ReadFrom(src)
+		w.bytesSent += uint64(n)
+		return n, err
+	}
+	n, err := io.Copy(w.ResponseWriter, src)
 	w.bytesSent += uint64(n)
 	return n, err
 }

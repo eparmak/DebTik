@@ -1,7 +1,12 @@
 package reverseproxy
 
 import (
+	"bufio"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -139,5 +144,83 @@ func TestBuildTargetURL(t *testing.T) {
 				t.Errorf("BuildTargetURL() = %q; want %q", dest.String(), tt.expected)
 			}
 		})
+	}
+}
+
+func TestReverseProxyWebSocketUpgrade(t *testing.T) {
+	// Upstream backend supporting WebSocket upgrade
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.ToLower(r.Header.Get("Upgrade")) == "websocket" {
+			hj, ok := w.(http.Hijacker)
+			if !ok {
+				http.Error(w, "not a hijacker", http.StatusInternalServerError)
+				return
+			}
+			conn, bufrw, err := hj.Hijack()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+
+			bufrw.WriteString("HTTP/1.1 101 Switching Protocols\r\n")
+			bufrw.WriteString("Upgrade: websocket\r\n")
+			bufrw.WriteString("Connection: Upgrade\r\n")
+			bufrw.WriteString("\r\n")
+			bufrw.Flush()
+
+			// Echo one line or message
+			msg, _ := bufrw.ReadString('\n')
+			bufrw.WriteString("echo:" + msg)
+			bufrw.Flush()
+			return
+		}
+		w.Write([]byte("HTTP OK"))
+	}))
+	defer backend.Close()
+
+	rule := &Rule{
+		ID:        "test-ws",
+		Name:      "WebSocket Test",
+		TargetURL: backend.URL,
+		Path:      "/",
+		Enabled:   true,
+	}
+
+	handler, err := NewProxyHandler(rule, nil)
+	if err != nil {
+		t.Fatalf("NewProxyHandler failed: %v", err)
+	}
+
+	// Front-end proxy server
+	frontend := httptest.NewServer(handler)
+	defer frontend.Close()
+
+	// Connect with raw TCP to frontend and send WebSocket upgrade handshake
+	u, _ := url.Parse(frontend.URL)
+	conn, err := net.Dial("tcp", u.Host)
+	if err != nil {
+		t.Fatalf("failed to dial frontend: %v", err)
+	}
+	defer conn.Close()
+
+	req := "GET /websockify HTTP/1.1\r\n" +
+		"Host: " + u.Host + "\r\n" +
+		"Upgrade: websocket\r\n" +
+		"Connection: Upgrade\r\n" +
+		"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+		"Sec-WebSocket-Version: 13\r\n\r\n"
+
+	if _, err := conn.Write([]byte(req)); err != nil {
+		t.Fatalf("write failed: %v", err)
+	}
+
+	bufrw := bufio.NewReader(conn)
+	respStatus, err := bufrw.ReadString('\n')
+	if err != nil {
+		t.Fatalf("failed to read response: %v", err)
+	}
+
+	if !strings.Contains(respStatus, "101") {
+		t.Fatalf("expected 101 Switching Protocols, got: %s", respStatus)
 	}
 }
