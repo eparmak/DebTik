@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os/exec"
 	"strings"
+	"syscall"
 
 	"golang.zx2c4.com/wireguard/tun"
 )
@@ -135,7 +136,12 @@ func (d *windowsTun) ResetDNS() error {
 }
 func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 func powershell(script string) ([]byte, error) {
-	return exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script).CombinedOutput()
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: 0x08000000,
+	}
+	return cmd.CombinedOutput()
 }
 func packetTruncated(_ int) bool                          { return false }
 func configureDevicePeer(_ VirtualDevice, _ net.IP) error { return nil }

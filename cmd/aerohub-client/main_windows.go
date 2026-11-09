@@ -24,7 +24,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
+	"unsafe"
 
 	"debtik/internal/aerohub"
 	"debtik/internal/aerotun"
@@ -176,11 +178,24 @@ func (a *app) refreshMenu() {
 }
 func (a *app) setStatus(s string) {
 	a.mu.Lock()
+	prev := a.status
 	a.status = s
 	a.connected = strings.HasPrefix(s, "Connected to ")
 	a.mu.Unlock()
 	a.refreshMenu()
 	log.Print(s)
+
+	if s != prev && s != "Not connected" {
+		isErr := strings.HasPrefix(s, "Error") ||
+			strings.HasPrefix(s, "Connection error") ||
+			strings.Contains(s, "revoked") ||
+			strings.Contains(s, "failed")
+		title := "AeroHUB"
+		if isErr {
+			title = "AeroHUB Error"
+		}
+		showBalloon(title, s, isErr)
+	}
 }
 
 func (a *app) profilePath(p aerohub.ClientProfile) string {
@@ -462,7 +477,9 @@ func (a *app) connectionLoop(p aerohub.ClientProfile, stop <-chan struct{}, done
 			if strings.Contains(strings.ToLower(err.Error()), "resolve remote endpoint") {
 				if !dnsCacheFlushed {
 					dnsCacheFlushed = true
-					if out, flushErr := exec.Command("ipconfig.exe", "/flushdns").CombinedOutput(); flushErr != nil {
+					flushCmd := exec.Command("ipconfig.exe", "/flushdns")
+					flushCmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+					if out, flushErr := flushCmd.CombinedOutput(); flushErr != nil {
 						log.Printf("flush Windows DNS cache failed: %s: %v", strings.TrimSpace(string(out)), flushErr)
 					} else {
 						log.Print("Windows DNS cache flushed after endpoint lookup failure")
@@ -667,13 +684,90 @@ func (a *app) disconnect() {
 	a.refreshMenu()
 }
 func (a *app) clearRunner() { a.mu.Lock(); a.runner = nil; a.mu.Unlock(); a.refreshMenu() }
+
+var (
+	u32                       = windows.NewLazySystemDLL("user32.dll")
+	pFindWindowEx             = u32.NewProc("FindWindowExW")
+	pGetWindowThreadProcessId = u32.NewProc("GetWindowThreadProcessId")
+	s32                       = windows.NewLazySystemDLL("shell32.dll")
+	pShellNotifyIcon          = s32.NewProc("Shell_NotifyIconW")
+)
+
+type notifyIconData struct {
+	Size                       uint32
+	Wnd                        windows.Handle
+	ID, Flags, CallbackMessage uint32
+	Icon                       windows.Handle
+	Tip                        [128]uint16
+	State, StateMask           uint32
+	Info                       [256]uint16
+	Timeout, Version           uint32
+	InfoTitle                  [64]uint16
+	InfoFlags                  uint32
+	GuidItem                   windows.GUID
+	BalloonIcon                windows.Handle
+}
+
+func findTrayWindow() windows.Handle {
+	classNamePtr, _ := windows.UTF16PtrFromString("SystrayClass")
+	myPID := uint32(os.Getpid())
+	var hwnd uintptr
+	for {
+		hwnd, _, _ = pFindWindowEx.Call(0, hwnd, uintptr(unsafe.Pointer(classNamePtr)), 0)
+		if hwnd == 0 {
+			break
+		}
+		var pid uint32
+		pGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+		if pid == myPID {
+			return windows.Handle(hwnd)
+		}
+	}
+	return 0
+}
+
+func showBalloon(title, text string, isError bool) {
+	hwnd := findTrayWindow()
+	if hwnd == 0 {
+		return
+	}
+	var nid notifyIconData
+	nid.Size = uint32(unsafe.Sizeof(nid))
+	nid.Wnd = hwnd
+	nid.ID = 100
+	nid.Flags = 0x00000010 // NIF_INFO
+
+	titleRunes := []rune(title)
+	if len(titleRunes) > 60 {
+		titleRunes = append(titleRunes[:57], '.', '.', '.')
+	}
+	textRunes := []rune(text)
+	if len(textRunes) > 250 {
+		textRunes = append(textRunes[:247], '.', '.', '.')
+	}
+
+	copyUTF16(nid.InfoTitle[:], string(titleRunes))
+	copyUTF16(nid.Info[:], string(textRunes))
+	if isError {
+		nid.InfoFlags = 0x00000003 // NIIF_ERROR
+	} else {
+		nid.InfoFlags = 0x00000001 // NIIF_INFO
+	}
+	nid.Timeout = 3000
+
+	const NIM_MODIFY = 0x00000001
+	pShellNotifyIcon.Call(uintptr(NIM_MODIFY), uintptr(unsafe.Pointer(&nid)))
+}
+
+func copyUTF16(dst []uint16, src string) {
+	u := windows.StringToUTF16(src)
+	copy(dst, u)
+}
+
 func (a *app) notifyError(err error) {
 	log.Printf("ERROR: %v", err)
-	a.setStatus("Error — see client.log")
-	script := "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show(" + psq(err.Error()) + ", 'AeroHUB', 'OK', 'Error') | Out-Null"
-	_ = exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", script).Start()
+	a.setStatus("Error: " + err.Error())
 }
-func psq(s string) string  { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 func (a *app) onExitNoop() {}
 
 func relaunchElevated(configDir string) error {
@@ -702,7 +796,12 @@ func relaunchElevated(configDir string) error {
 
 func chooseProfile() (string, error) {
 	script := "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='AeroHUB profile (*.json)|*.json|All files (*.*)|*.*'; if($d.ShowDialog() -eq 'OK'){Write-Output $d.FileName}"
-	out, err := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", script).Output()
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", script)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: 0x08000000,
+	}
+	out, err := cmd.Output()
 	return strings.TrimSpace(string(out)), err
 }
 func saveProfile(path string, p aerohub.ClientProfile) error {
