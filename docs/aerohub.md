@@ -48,6 +48,8 @@ CA before enabling central policy sync. DNS command failures include the
 PowerShell output in the client error and `client.log` to help identify Windows
 permissions or adapter issues. A temporary DNS resolution failure is retried
 automatically every 10 seconds.
+On the first endpoint lookup failure, the elevated client flushes the Windows
+DNS cache once before retrying, to recover from cached negative answers.
 
 Pushed DNS is assigned to the Wintun interface using `Set-DnsClientServerAddress`
 without an address-family option (the Windows cmdlet does not expose that

@@ -453,10 +453,19 @@ func (a *app) connectionLoop(p aerohub.ClientProfile, stop <-chan struct{}, done
 		a.mu.Unlock()
 		a.refreshMenu()
 	}()
+	dnsCacheFlushed := false
 	for {
 		runner, err := startTunnel(p)
 		if err != nil {
 			if strings.Contains(strings.ToLower(err.Error()), "resolve remote endpoint") {
+				if !dnsCacheFlushed {
+					dnsCacheFlushed = true
+					if out, flushErr := exec.Command("ipconfig.exe", "/flushdns").CombinedOutput(); flushErr != nil {
+						log.Printf("flush Windows DNS cache failed: %s: %v", strings.TrimSpace(string(out)), flushErr)
+					} else {
+						log.Print("Windows DNS cache flushed after endpoint lookup failure")
+					}
+				}
 				a.setStatus("DNS lookup failed; retrying in 10 seconds")
 				timer := time.NewTimer(10 * time.Second)
 				select {
