@@ -23,15 +23,17 @@ const StoragePath = "/etc/debtik/vpn/aerohub.json"
 // Config is the centralized AeroHUB policy. Each registered user receives a
 // dedicated AeroTUN v3 peer/listener and the current route/DNS policy.
 type Config struct {
-	Name          string   `json:"name"`
-	Endpoint      string   `json:"endpoint"`
-	ControlURL    string   `json:"control_url"`
-	ListenAddress string   `json:"listen_address"`
-	Network       string   `json:"network"`
-	PortStart     int      `json:"port_start"`
-	MTU           int      `json:"mtu"`
-	PushRoutes    []string `json:"push_routes"`
-	PushDNS       []string `json:"push_dns"`
+	Name            string   `json:"name"`
+	Endpoint        string   `json:"endpoint"`
+	ControlURL      string   `json:"control_url"`
+	TLSCAName       string   `json:"tls_ca_name,omitempty"`
+	IgnoreTLSVerify bool     `json:"ignore_tls_verify,omitempty"`
+	ListenAddress   string   `json:"listen_address"`
+	Network         string   `json:"network"`
+	PortStart       int      `json:"port_start"`
+	MTU             int      `json:"mtu"`
+	PushRoutes      []string `json:"push_routes"`
+	PushDNS         []string `json:"push_dns"`
 }
 
 type Client struct {
@@ -55,23 +57,26 @@ type Client struct {
 }
 
 type ClientProfile struct {
-	Name          string   `json:"name"`
-	Interface     string   `json:"interface"`
-	Protocol      int      `json:"protocol_version"`
-	Endpoint      string   `json:"endpoint"`
-	ControlURL    string   `json:"control_url"`
-	ListenPort    int      `json:"listen_port"`
-	LocalAddress  string   `json:"local_address"`
-	PeerAddress   string   `json:"peer_address"`
-	PrivateKey    string   `json:"private_key"`
-	ClientToken   string   `json:"client_token"`
-	PublicKey     string   `json:"public_key"`
-	PeerPublicKey string   `json:"peer_public_key"`
-	PSK           string   `json:"psk"`
-	MTU           int      `json:"mtu"`
-	PushRoutes    []string `json:"push_routes"`
-	PushDNS       []string `json:"push_dns"`
-	Revision      uint64   `json:"revision"`
+	Name            string   `json:"name"`
+	Interface       string   `json:"interface"`
+	Protocol        int      `json:"protocol_version"`
+	Endpoint        string   `json:"endpoint"`
+	ControlURL      string   `json:"control_url"`
+	TLSCAName       string   `json:"tls_ca_name,omitempty"`
+	TLSCAPEM        string   `json:"tls_ca_pem,omitempty"`
+	IgnoreTLSVerify bool     `json:"ignore_tls_verify,omitempty"`
+	ListenPort      int      `json:"listen_port"`
+	LocalAddress    string   `json:"local_address"`
+	PeerAddress     string   `json:"peer_address"`
+	PrivateKey      string   `json:"private_key"`
+	ClientToken     string   `json:"client_token"`
+	PublicKey       string   `json:"public_key"`
+	PeerPublicKey   string   `json:"peer_public_key"`
+	PSK             string   `json:"psk"`
+	MTU             int      `json:"mtu"`
+	PushRoutes      []string `json:"push_routes"`
+	PushDNS         []string `json:"push_dns"`
+	Revision        uint64   `json:"revision"`
 }
 
 type diskState struct {
@@ -386,7 +391,7 @@ func (m *Manager) profileLocked(c Client) ClientProfile {
 	if len(clientInterface) > 12 {
 		clientInterface = clientInterface[:12]
 	}
-	return ClientProfile{Name: c.Name, Interface: clientInterface, Protocol: 3, Endpoint: net.JoinHostPort(strings.Trim(m.config.Endpoint, "[]"), fmt.Sprint(c.ListenPort)), ControlURL: strings.TrimRight(m.config.ControlURL, "/"), ListenPort: c.ListenPort, LocalAddress: prefix.String(), PeerAddress: serverIP.Addr().String(), PrivateKey: c.PrivateKey, ClientToken: c.ClientToken, PublicKey: c.PeerPublicKey, PeerPublicKey: c.PublicKey, PSK: c.PSK, MTU: m.config.MTU, PushRoutes: append([]string(nil), m.config.PushRoutes...), PushDNS: append([]string(nil), m.config.PushDNS...), Revision: m.revision}
+	return ClientProfile{Name: c.Name, Interface: clientInterface, Protocol: 3, Endpoint: net.JoinHostPort(strings.Trim(m.config.Endpoint, "[]"), fmt.Sprint(c.ListenPort)), ControlURL: strings.TrimRight(m.config.ControlURL, "/"), TLSCAName: m.config.TLSCAName, IgnoreTLSVerify: m.config.IgnoreTLSVerify, ListenPort: c.ListenPort, LocalAddress: prefix.String(), PeerAddress: serverIP.Addr().String(), PrivateKey: c.PrivateKey, ClientToken: c.ClientToken, PublicKey: c.PeerPublicKey, PeerPublicKey: c.PublicKey, PSK: c.PSK, MTU: m.config.MTU, PushRoutes: append([]string(nil), m.config.PushRoutes...), PushDNS: append([]string(nil), m.config.PushDNS...), Revision: m.revision}
 }
 func (m *Manager) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(m.path), 0755); err != nil {

@@ -176,6 +176,13 @@ func (s *Server) handleDeleteCertificate(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}
+	if s.vpnMgr != nil && s.vpnMgr.AeroHUB != nil {
+		hubConfig := s.vpnMgr.AeroHUB.Config()
+		if strings.EqualFold(hubConfig.TLSCAName, name) {
+			writeError(w, http.StatusBadRequest, "cannot delete certificate: selected as AeroHUB Control URL trust CA")
+			return
+		}
+	}
 
 	if err := s.certMgr.DeleteCertificate(name); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())

@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -561,7 +563,14 @@ func fetchProfile(p aerohub.ClientProfile) (aerohub.ClientProfile, error) {
 		return updated, err
 	}
 	req.Header.Set("Authorization", "Bearer "+p.ClientToken)
-	client := &http.Client{Timeout: 10 * time.Second}
+	tlsConfig, err := controlTLSConfig(p)
+	if err != nil {
+		return updated, err
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = tlsConfig
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Timeout: 10 * time.Second, Transport: transport}
 	res, err := client.Do(req)
 	if err != nil {
 		return updated, err
@@ -583,6 +592,32 @@ func fetchProfile(p aerohub.ClientProfile) (aerohub.ClientProfile, error) {
 	updated.ClientToken = p.ClientToken
 	return updated, nil
 }
+
+func controlTLSConfig(p aerohub.ClientProfile) (*tls.Config, error) {
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if p.IgnoreTLSVerify {
+		// This deliberately disables server identity verification only when the
+		// administrator explicitly enabled the option in the AeroHUB profile.
+		cfg.InsecureSkipVerify = true
+		return cfg, nil
+	}
+	if p.TLSCAName == "" && p.TLSCAPEM == "" {
+		return cfg, nil
+	}
+	if p.TLSCAPEM == "" {
+		return nil, fmt.Errorf("profile selects CA %q but does not include its certificate; download the profile again", p.TLSCAName)
+	}
+	roots, err := x509.SystemCertPool()
+	if err != nil || roots == nil {
+		roots = x509.NewCertPool()
+	}
+	if !roots.AppendCertsFromPEM([]byte(p.TLSCAPEM)) {
+		return nil, fmt.Errorf("profile CA %q contains no valid PEM certificate", p.TLSCAName)
+	}
+	cfg.RootCAs = roots
+	return cfg, nil
+}
+
 func startTunnel(p aerohub.ClientProfile) (*aerotun.TunnelRunner, error) {
 	peer := p.PeerAddress
 	if !strings.Contains(peer, "/") {

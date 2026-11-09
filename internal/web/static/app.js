@@ -8655,9 +8655,19 @@ async function loadAeroHUB() {
     if (!configRes.ok || !clientsRes.ok) throw new Error('Unable to load AeroHUB configuration');
     state.aerohubConfig = await configRes.json();
     state.aerohubClients = await clientsRes.json() || [];
+    let certificates = [];
+    try { const certRes = await fetch(`${API_BASE}/certificates`); if (certRes.ok) certificates = await certRes.json() || []; } catch (_) {}
+    const caSelect = document.getElementById('aerohub-tls-ca');
+    if (caSelect) {
+      const caOptions = certificates.filter(cert => cert.is_ca).map(cert => `<option value="${escapeHtml(cert.name)}">${escapeHtml(cert.name)}${cert.common_name ? ` — ${escapeHtml(cert.common_name)}` : ''}</option>`).join('');
+      caSelect.innerHTML = '<option value="">Use Windows/system trust store</option>' + caOptions;
+    }
     const c = state.aerohubConfig;
     document.getElementById('aerohub-endpoint').value = c.endpoint || '';
     document.getElementById('aerohub-control-url').value = c.control_url || '';
+    if (caSelect) { caSelect.value = c.tls_ca_name || ''; caSelect.disabled = !!c.ignore_tls_verify; }
+    const ignoreVerify = document.getElementById('aerohub-ignore-tls-verify');
+    if (ignoreVerify) ignoreVerify.checked = !!c.ignore_tls_verify;
     document.getElementById('aerohub-network').value = c.network || '10.230.0.0/16';
     document.getElementById('aerohub-listen').value = c.listen_address || '0.0.0.0';
     document.getElementById('aerohub-port').value = c.port_start || 53000;
@@ -8683,7 +8693,7 @@ function renderAeroHUBClients() {
 function parseAeroHUBLines(id) { return document.getElementById(id).value.split(/[\n,]+/).map(x => x.trim()).filter(Boolean); }
 async function saveAeroHUBConfig() {
   const current = state.aerohubConfig || {};
-  const payload = { name: current.name || 'AeroHUB', endpoint: document.getElementById('aerohub-endpoint').value.trim(), control_url: document.getElementById('aerohub-control-url').value.trim(), network: document.getElementById('aerohub-network').value.trim(), listen_address: document.getElementById('aerohub-listen').value.trim(), port_start: Number(document.getElementById('aerohub-port').value), mtu: Number(document.getElementById('aerohub-mtu').value), push_routes: parseAeroHUBLines('aerohub-routes'), push_dns: parseAeroHUBLines('aerohub-dns') };
+  const payload = { name: current.name || 'AeroHUB', endpoint: document.getElementById('aerohub-endpoint').value.trim(), control_url: document.getElementById('aerohub-control-url').value.trim(), tls_ca_name: document.getElementById('aerohub-tls-ca').value, ignore_tls_verify: document.getElementById('aerohub-ignore-tls-verify').checked, network: document.getElementById('aerohub-network').value.trim(), listen_address: document.getElementById('aerohub-listen').value.trim(), port_start: Number(document.getElementById('aerohub-port').value), mtu: Number(document.getElementById('aerohub-mtu').value), push_routes: parseAeroHUBLines('aerohub-routes'), push_dns: parseAeroHUBLines('aerohub-dns') };
   try {
     const res = await fetch(`${API_BASE}/vpn/aerohub/config`, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
     if (!res.ok) throw new Error((await res.json()).message || 'Could not save AeroHUB policy');

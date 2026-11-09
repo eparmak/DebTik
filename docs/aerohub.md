@@ -11,6 +11,12 @@ In **VPN → AeroHUB**, set:
 
 - **Public UDP hostname/IP** clients can reach.
 - **HTTPS control URL** clients use to fetch policy updates, including its port.
+- Optionally select a trusted CA certificate for the Control URL. The selected
+  public CA certificate is embedded in client profiles; its private key is never
+  distributed. By default clients use the Windows/system trust store.
+- **Ignore certificate verification** is available for exceptional cases. It
+  disables HTTPS server identity validation and should only be enabled when the
+  risk is understood.
 - **Tunnel address pool**, an IPv4 prefix from `/16` through `/24`.
 - **First UDP port** for per-client listeners and the local bind address.
 - **Pushed IPv4 routes** (CIDRs) and **pushed DNS servers** (IPv4/IPv6 addresses).
@@ -42,9 +48,10 @@ install pushed routes, apply pushed DNS, and restore the saved network settings
 on disconnect. Imported profiles are saved separately under the AeroHUB user
 configuration directory and can be selected from the tray menu. The tray icon
 turns green after a recent peer handshake. It polls the HTTPS control endpoint every 20 seconds; route/DNS
-policy revisions are applied by restarting the tunnel. It uses the normal
-Windows certificate store for HTTPS validation, so install the router's internal
-CA before enabling central policy sync. DNS command failures include the
+policy revisions are applied by restarting the tunnel. By default it validates
+HTTPS against the Windows/system trust store; if a private CA is selected in the
+hub policy, that public CA is bundled in the profile and added to system roots.
+DNS command failures include the
 PowerShell output in the client error and `client.log` to help identify Windows
 permissions or adapter issues. A temporary DNS resolution failure is retried
 automatically every 10 seconds.

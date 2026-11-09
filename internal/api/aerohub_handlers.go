@@ -1,7 +1,9 @@
 package api
 
 import (
+	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -32,6 +34,10 @@ func (s *Server) handleAeroHUBSaveConfig(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	if err := s.validateAeroHUBTLSCA(c.TLSCAName); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err := s.vpnMgr.AeroHUB.UpdateConfig(c); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -60,6 +66,10 @@ func (s *Server) handleAeroHUBCreateClient(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err = s.attachAeroHUBTLSCA(&profile); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusCreated, map[string]any{"client": client, "profile": profile})
 }
@@ -70,6 +80,10 @@ func (s *Server) handleAeroHUBClientProfile(w http.ResponseWriter, r *http.Reque
 	profile, err := s.vpnMgr.AeroHUB.Profile(r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if err = s.attachAeroHUBTLSCA(&profile); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -113,6 +127,50 @@ func (s *Server) handleAeroHUBClientConfig(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusUnauthorized, "invalid or revoked client token")
 		return
 	}
+	if err = s.attachAeroHUBTLSCA(&profile); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, profile)
+}
+
+func (s *Server) validateAeroHUBTLSCA(name string) error {
+	if strings.TrimSpace(name) == "" {
+		return nil
+	}
+	if s.certMgr == nil {
+		return fmt.Errorf("certificate manager is unavailable")
+	}
+	info, err := s.certMgr.GetCertificate(name)
+	if err != nil {
+		return err
+	}
+	if !info.IsCA {
+		return fmt.Errorf("selected TLS trust certificate %q must be a CA certificate", name)
+	}
+	data, err := s.certMgr.CertificatePEM(name)
+	if err != nil {
+		return err
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(data) {
+		return fmt.Errorf("selected CA certificate %q contains no valid PEM certificate", name)
+	}
+	return nil
+}
+
+func (s *Server) attachAeroHUBTLSCA(profile *aerohub.ClientProfile) error {
+	if profile == nil || profile.TLSCAName == "" {
+		return nil
+	}
+	if err := s.validateAeroHUBTLSCA(profile.TLSCAName); err != nil {
+		return err
+	}
+	data, err := s.certMgr.CertificatePEM(profile.TLSCAName)
+	if err != nil {
+		return err
+	}
+	profile.TLSCAPEM = string(data)
+	return nil
 }
