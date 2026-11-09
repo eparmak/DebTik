@@ -235,12 +235,14 @@ func main() {
 			}
 		})
 		newSrv := &http.Server{
-			Addr:         listenAddr,
-			Handler:      proxyOnly,
-			TLSConfig:    tlsConfig,
-			ReadTimeout:  60 * time.Second,
-			WriteTimeout: 60 * time.Second,
-			IdleTimeout:  120 * time.Second,
+			Addr:        listenAddr,
+			Handler:     proxyOnly,
+			TLSConfig:   tlsConfig,
+			ReadTimeout: 60 * time.Second,
+			// WebSocket consoles are long-lived; a server write deadline would
+			// terminate an otherwise healthy upgraded connection.
+			WriteTimeout: 0,
+			IdleTimeout:  0,
 		}
 		listener, err := tls.Listen("tcp", listenAddr, tlsConfig)
 		if err != nil {
@@ -287,7 +289,7 @@ func main() {
 		if err != nil {
 			return err
 		}
-		proxyHTTPServer = &http.Server{Addr: addr, Handler: h, ReadTimeout: 60 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 120 * time.Second}
+		proxyHTTPServer = &http.Server{Addr: addr, Handler: h, ReadTimeout: 60 * time.Second, WriteTimeout: 0, IdleTimeout: 0}
 		go func(server *http.Server, l net.Listener) {
 			log.Printf("[Proxy-HTTP] Reverse proxy listener on %s", addr)
 			if e := server.Serve(l); e != nil && e != http.ErrServerClosed {
