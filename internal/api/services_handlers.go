@@ -136,11 +136,17 @@ func (s *Server) handleListLogs(w http.ResponseWriter, r *http.Request) {
 				module = "system"
 			}
 			transport, _ := row["_TRANSPORT"].(string)
-			if strings.EqualFold(transport, "kernel") || strings.EqualFold(ident, "kernel") {
-				module = "kernel"
-				low := strings.ToLower(msg)
-				if strings.Contains(low, "fw_") || strings.Contains(low, "firewall") || strings.Contains(low, "iptables") || strings.Contains(low, "nftables") || strings.Contains(low, "drop:") || strings.Contains(low, "reject:") {
+			isUlogd := strings.EqualFold(ident, "ulogd") || strings.EqualFold(module, "ulogd2") || strings.EqualFold(module, "ulogd")
+			isPktLog := strings.Contains(msg, "IN=") && strings.Contains(msg, "OUT=")
+			if strings.EqualFold(transport, "kernel") || strings.EqualFold(ident, "kernel") || isUlogd || isPktLog {
+				if isUlogd || isPktLog {
 					module = "firewall"
+				} else {
+					module = "kernel"
+					low := strings.ToLower(msg)
+					if strings.Contains(low, "fw_") || strings.Contains(low, "firewall") || strings.Contains(low, "iptables") || strings.Contains(low, "nftables") || strings.Contains(low, "drop:") || strings.Contains(low, "reject:") {
+						module = "firewall"
+					}
 				}
 			}
 			priority, _ := row["PRIORITY"].(string)

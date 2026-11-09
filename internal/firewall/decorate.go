@@ -23,6 +23,12 @@ func decorateRuleLines(kind string, rule any, lines []string) []string {
 			prefix := text(v, "log_prefix")
 			logMatch := strings.Replace(match, marker, "-m comment --comment "+quote("id:"+id+":log"), 1)
 			out = append(out, logMatch+" -j LOG --log-prefix "+quote(prefix))
+			out = append(out, logMatch+" -j NFLOG --nflog-prefix "+quote(prefix))
+		}
+		if text(v, "action") == "log" {
+			prefix := text(v, "log_prefix")
+			logMatch := strings.Replace(match, marker, "-m comment --comment "+quote("id:"+id+":log"), 1)
+			out = append(out, logMatch+" -j NFLOG --nflog-prefix "+quote(prefix))
 		}
 		pass, _ := v["passthrough"].(bool)
 		action := text(v, "action")
