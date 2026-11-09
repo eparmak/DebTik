@@ -324,6 +324,37 @@ public class Crypto {
         }
     }
 
+    public static byte[] mixHash(byte[] h, byte[] data) {
+        return sha256(h, data);
+    }
+
+    public static byte[][] mixKey(byte[] ck, byte[] data) {
+        byte[] tempKey = hmacSha256(ck, data);
+        byte[] out1 = hmacSha256(tempKey, new byte[]{ 0x01 });
+        byte[] b2 = ByteBuffer.allocate(out1.length + 1).put(out1).put((byte) 0x02).array();
+        byte[] out2 = hmacSha256(tempKey, b2);
+        return new byte[][]{ out1, out2 };
+    }
+
+    public static byte[][] mixKeyAndHash(byte[] ck, byte[] h, byte[] data) {
+        byte[] tempKey = hmacSha256(ck, data);
+        byte[] out1 = hmacSha256(tempKey, new byte[]{ 0x01 });
+        byte[] b2 = ByteBuffer.allocate(out1.length + 1).put(out1).put((byte) 0x02).array();
+        byte[] out2 = hmacSha256(tempKey, b2);
+        byte[] b3 = ByteBuffer.allocate(out2.length + 1).put(out2).put((byte) 0x03).array();
+        byte[] out3 = hmacSha256(tempKey, b3);
+        byte[] newH = mixHash(h, out2);
+        return new byte[][]{ out1, newH, out3 };
+    }
+
+    public static byte[][] split(byte[] ck) {
+        byte[] tempKey = hmacSha256(ck, new byte[0]);
+        byte[] c1 = hmacSha256(tempKey, new byte[]{ 0x01 });
+        byte[] b2 = ByteBuffer.allocate(c1.length + 1).put(c1).put((byte) 0x02).array();
+        byte[] c2 = hmacSha256(tempKey, b2);
+        return new byte[][]{ c1, c2 };
+    }
+
     public static byte[] hkdf(byte[] ikm, byte[] salt, byte[] info, int len) {
         if (salt == null || salt.length == 0) salt = new byte[32];
         byte[] prk = hmacSha256(salt, ikm);

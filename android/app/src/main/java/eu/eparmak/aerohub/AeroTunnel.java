@@ -6,9 +6,11 @@ import android.util.Log;
 
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetSocketAddress;
+import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.security.SecureRandom;
@@ -180,35 +182,33 @@ public class AeroTunnel implements Runnable {
         byte[] prologueStr = "AeroTUN-v3/Noise-IKpsk2/XChaCha-data-v1\0".getBytes();
         ByteBuffer pb = ByteBuffer.allocate(prologueStr.length + header.length);
         pb.put(prologueStr).put(header);
-        h = Crypto.sha256(h, pb.array());
+        h = Crypto.mixHash(h, pb.array());
 
-        // Mix remote static public key
-        h = Crypto.sha256(h, sPub);
+        // ResponderPreMessages: mix remote static public key
+        h = Crypto.mixHash(h, sPub);
 
+        // Msg 1 (Initiator write): e, es, s, ss
         // -> e
-        h = Crypto.sha256(h, ePub);
+        h = Crypto.mixHash(h, ePub);
+        byte[][] mk_e = Crypto.mixKey(ck, ePub);
+        ck = mk_e[0];
 
         // -> es: DH(e, s_remote)
         byte[] dh_es = Crypto.x25519(ePriv, sPub);
-        byte[] k1 = Crypto.hkdf(dh_es, ck, null, 64);
-        ck = Arrays.copyOfRange(k1, 0, 32);
-        byte[] cipherKey1 = Arrays.copyOfRange(k1, 32, 64);
+        byte[][] mk_es = Crypto.mixKey(ck, dh_es);
+        ck = mk_es[0];
+        byte[] cipherKey1 = mk_es[1];
 
         // -> s: encrypt static public key
         byte[] myStaticPub = Crypto.x25519(sPriv, base);
         byte[] sEnc = Crypto.chacha20Poly1305Encrypt(cipherKey1, new byte[12], myStaticPub, h);
-        h = Crypto.sha256(h, sEnc);
+        h = Crypto.mixHash(h, sEnc);
 
         // -> ss: DH(s, s_remote)
         byte[] dh_ss = Crypto.x25519(sPriv, sPub);
-        byte[] k2 = Crypto.hkdf(dh_ss, ck, null, 64);
-        ck = Arrays.copyOfRange(k2, 0, 32);
-        byte[] cipherKey2 = Arrays.copyOfRange(k2, 32, 64);
-
-        // -> psk: mixKeyAndHash
-        byte[] k3 = Crypto.hkdf(psk, ck, null, 64);
-        ck = Arrays.copyOfRange(k3, 0, 32);
-        byte[] cipherKey3 = Arrays.copyOfRange(k3, 32, 64);
+        byte[][] mk_ss = Crypto.mixKey(ck, dh_ss);
+        ck = mk_ss[0];
+        byte[] cipherKey2 = mk_ss[1];
 
         // Metadata payload: index(4) + mtu(2) + compression(1) + pad(1)
         byte[] meta = new byte[8];
@@ -216,10 +216,10 @@ public class AeroTunnel implements Runnable {
         ByteBuffer.wrap(meta, 4, 2).order(ByteOrder.BIG_ENDIAN).putShort((short) profile.mtu);
         if (profile.compression) meta[6] = 1;
 
-        byte[] metaEnc = Crypto.chacha20Poly1305Encrypt(cipherKey3, new byte[12], meta, h);
-        h = Crypto.sha256(h, metaEnc);
+        byte[] metaEnc = Crypto.chacha20Poly1305Encrypt(cipherKey2, new byte[12], meta, h);
+        h = Crypto.mixHash(h, metaEnc);
 
-        // Build handshake packet: Header(16) + ePub(32) + sEnc(48) + metaEnc(24) + cookie(16) + MAC(16)
+        // Build handshake initiation packet: Header(16) + ePub(32) + sEnc(48) + metaEnc(24) + cookie(16) + MAC(16)
         byte[] cookie = new byte[16];
         ByteBuffer pktBuf = ByteBuffer.allocate(header.length + ePub.length + sEnc.length + metaEnc.length + cookie.length);
         pktBuf.put(header).put(ePub).put(sEnc).put(metaEnc).put(cookie);
@@ -232,66 +232,117 @@ public class AeroTunnel implements Runnable {
 
         byte[] initPacket = ByteBuffer.allocate(pktWithoutMac.length + 16).put(pktWithoutMac).put(mac).array();
 
-        // Send Handshake Initiation & wait for response
+        // Send Handshake Initiation & handle cookie challenge / response
         DatagramPacket sendPkt = new DatagramPacket(initPacket, initPacket.length, serverAddr);
         byte[] respBuf = new byte[512];
         DatagramPacket respPkt = new DatagramPacket(respBuf, respBuf.length);
 
-        int attempts = 0;
-        while (attempts++ < 3) {
-            log("Sending handshake attempt " + attempts + "/3 to " + serverAddr + "…");
+        byte[] resp = null;
+        for (int attempt = 1; attempt <= 5; attempt++) {
+            log("Sending handshake attempt " + attempt + "/5 to " + serverAddr + "…");
             socket.send(sendPkt);
+
             try {
-                socket.receive(respPkt);
-                if (respPkt.getLength() >= 64) break;
+                while (true) {
+                    socket.receive(respPkt);
+                    if (respPkt.getLength() < 32) continue;
+
+                    byte[] candidate = Arrays.copyOf(respPkt.getData(), respPkt.getLength());
+
+                    // Validate HMAC-SHA256 MAC
+                    byte[] candBody = Arrays.copyOf(candidate, candidate.length - 16);
+                    byte[] candMac = Arrays.copyOfRange(candidate, candidate.length - 16, candidate.length);
+                    byte[] candMacData = ByteBuffer.allocate(24 + candBody.length)
+                            .put("AeroTUN-v3-handshake-MAC".getBytes())
+                            .put(candBody).array();
+                    byte[] expMac = Arrays.copyOf(Crypto.hmacSha256(psk, candMacData), 16);
+                    if (!Arrays.equals(candMac, expMac)) {
+                        log("Received packet with invalid MAC, ignoring…");
+                        continue;
+                    }
+
+                    int magic = ByteBuffer.wrap(candidate, 0, 2).order(ByteOrder.BIG_ENDIAN).getShort() & 0xFFFF;
+                    if (magic != 0xAE70 || candidate[2] != 3) {
+                        log("Received non-AeroTUN packet, ignoring…");
+                        continue;
+                    }
+
+                    byte kind = candidate[3];
+                    if (kind == 3) { // secureCookie challenge (48 bytes)
+                        log("Received address cookie challenge (48 bytes) from server. Applying cookie…");
+                        if (candidate.length == 48) {
+                            byte[] cookieVal = Arrays.copyOfRange(candidate, 16, 32);
+                            System.arraycopy(cookieVal, 0, initPacket, initPacket.length - 32, 16);
+                            byte[] newMacData = ByteBuffer.allocate(24 + initPacket.length - 16)
+                                    .put("AeroTUN-v3-handshake-MAC".getBytes())
+                                    .put(initPacket, 0, initPacket.length - 16).array();
+                            byte[] newMac = Arrays.copyOf(Crypto.hmacSha256(psk, newMacData), 16);
+                            System.arraycopy(newMac, 0, initPacket, initPacket.length - 16, 16);
+                            sendPkt.setData(initPacket);
+                            sendPkt.setLength(initPacket.length);
+
+                            log("Re-sending handshake initiation with verified cookie…");
+                            socket.send(sendPkt);
+                            continue; // Wait for the actual secureResponse in this receive loop
+                        }
+                    } else if (kind == 2) { // secureResponse (88 bytes)
+                        log("Received server handshake response (" + candidate.length + " bytes). Verifying…");
+                        resp = candidate;
+                        break;
+                    }
+                }
+            } catch (SocketTimeoutException e) {
+                log("Handshake attempt " + attempt + " timed out, retrying…");
             } catch (Exception e) {
-                log("Attempt " + attempts + " timed out, retrying…");
-                if (attempts >= 3) throw e;
+                log("Handshake receive error: " + e.getMessage());
             }
+
+            if (resp != null) break;
         }
 
-        byte[] resp = Arrays.copyOf(respPkt.getData(), respPkt.getLength());
-        log("Received server handshake response (" + resp.length + " bytes). Verifying HMAC-SHA256 MAC…");
-
-        // Validate response MAC
-        byte[] respBody = Arrays.copyOf(resp, resp.length - 16);
-        byte[] respMac = Arrays.copyOfRange(resp, resp.length - 16, resp.length);
-        byte[] expMac = Arrays.copyOf(Crypto.hmacSha256(psk, ByteBuffer.allocate(24 + respBody.length).put("AeroTUN-v3-handshake-MAC".getBytes()).put(respBody).array()), 16);
-        if (!Arrays.equals(respMac, expMac)) {
-            throw new SecurityException("Handshake response MAC mismatch");
+        if (resp == null) {
+            throw new IOException("Failed to establish handshake after 5 attempts (server unreachable or unresponsive)");
         }
 
-        // Parse Response: Header(16) + e_remote(32) + encrypted_meta(24)
+        // Parse Response: Header(16) + e_remote(32) + encrypted_meta(24) + MAC(16)
         byte[] eRemote = Arrays.copyOfRange(resp, 16, 48);
         byte[] metaEncRemote = Arrays.copyOfRange(resp, 48, resp.length - 16);
 
+        // Msg 2 (Responder write / Initiator read): e, ee, se, psk
         // <- e
-        h = Crypto.sha256(h, eRemote);
+        h = Crypto.mixHash(h, eRemote);
+        byte[][] mk_eRemote = Crypto.mixKey(ck, eRemote);
+        ck = mk_eRemote[0];
 
-        // <- ee: DH(e_remote, e)
+        // <- ee: DH(e, e_remote)
         byte[] dh_ee = Crypto.x25519(ePriv, eRemote);
-        byte[] k4 = Crypto.hkdf(dh_ee, ck, null, 64);
-        ck = Arrays.copyOfRange(k4, 0, 32);
+        byte[][] mk_ee = Crypto.mixKey(ck, dh_ee);
+        ck = mk_ee[0];
 
         // <- se: DH(s, e_remote)
         byte[] dh_se = Crypto.x25519(sPriv, eRemote);
-        byte[] k5 = Crypto.hkdf(dh_se, ck, null, 64);
-        ck = Arrays.copyOfRange(k5, 0, 32);
+        byte[][] mk_se = Crypto.mixKey(ck, dh_se);
+        ck = mk_se[0];
 
-        // <- psk
-        byte[] k6 = Crypto.hkdf(psk, ck, null, 64);
-        ck = Arrays.copyOfRange(k6, 0, 32);
-        byte[] respKey = Arrays.copyOfRange(k6, 32, 64);
+        // <- psk: MixKeyAndHash(psk)
+        byte[][] mkh_psk = Crypto.mixKeyAndHash(ck, h, psk);
+        ck = mkh_psk[0];
+        h = mkh_psk[1];
+        byte[] respKey = mkh_psk[2];
 
         // Decrypt server metadata
         byte[] serverMeta = Crypto.chacha20Poly1305Decrypt(respKey, new byte[12], metaEncRemote, h);
         remoteIndex = ByteBuffer.wrap(serverMeta, 0, 4).order(ByteOrder.BIG_ENDIAN).getInt();
         serverCompression = (serverMeta[6] == 1);
+        log("Server metadata decrypted: remoteIndex=" + remoteIndex + ", serverCompression=" + serverCompression);
+
+        // Channel binding: mix server metadata ciphertext into h
+        h = Crypto.mixHash(h, metaEncRemote);
 
         // Split keys: c1 (client TX), c2 (client RX)
-        byte[] splitKeys = Crypto.hkdf(new byte[0], ck, null, 64);
-        byte[] c1 = Arrays.copyOfRange(splitKeys, 0, 32);
-        byte[] c2 = Arrays.copyOfRange(splitKeys, 32, 64);
+        byte[][] splitKeys = Crypto.split(ck);
+        byte[] c1 = splitKeys[0];
+        byte[] c2 = splitKeys[1];
 
         // Derive XChaCha20 data state:
         // HKDF(key, channelBinding = h, "AeroTUN-v3-XChaCha20-Poly1305-data") -> 48 bytes
