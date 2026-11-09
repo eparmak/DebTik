@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -273,7 +274,7 @@ func NewProxyHandler(rule *Rule, onStats func(reqDelta, rxDelta, txDelta uint64)
 		Transport: transport,
 		ModifyResponse: func(resp *http.Response) error {
 			if req := resp.Request; req != nil && strings.EqualFold(req.Header.Get("Upgrade"), "websocket") {
-				logging.Log("proxy,info", "WebSocket handshake path=%s status=%d backend=%s", req.URL.Path, resp.StatusCode, req.URL.Host)
+				log.Printf("[ProxyWS] WebSocket handshake path=%s status=%d backend=%s", req.URL.Path, resp.StatusCode, req.URL.Host)
 			}
 			return nil
 		},
