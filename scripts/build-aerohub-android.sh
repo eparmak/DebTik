@@ -17,7 +17,11 @@ aapt package -f -m \
     -J "$build_dir/gen" \
     -M "$app_dir/src/main/AndroidManifest.xml" \
     -S "$app_dir/src/main/res" \
-    -I "$sdk_jar"
+    -I "$sdk_jar" \
+    --min-sdk-version 24 \
+    --target-sdk-version 34 \
+    --version-code 2 \
+    --version-name "1.1.0"
 
 printf "==> 2. Compiling Java sources with javac...\n"
 javac -source 8 -target 8 \
@@ -28,7 +32,7 @@ javac -source 8 -target 8 \
 printf "==> 3. Converting bytecode to Dalvik DEX with D8...\n"
 java -cp "$r8_jar" com.android.tools.r8.D8 \
     --lib "$sdk_jar" \
-    --min-api 26 \
+    --min-api 24 \
     --output "$build_dir/dex" \
     $(find "$build_dir/classes" -name "*.class")
 
@@ -37,7 +41,11 @@ aapt package -f \
     -M "$app_dir/src/main/AndroidManifest.xml" \
     -S "$app_dir/src/main/res" \
     -I "$sdk_jar" \
-    -F "$build_dir/unaligned.apk"
+    -F "$build_dir/unaligned.apk" \
+    --min-sdk-version 24 \
+    --target-sdk-version 34 \
+    --version-code 2 \
+    --version-name "1.1.0"
 
 printf "==> 5. Adding classes.dex to APK...\n"
 python3 - "$build_dir/unaligned.apk" "$build_dir/dex/classes.dex" <<'PY'
@@ -58,6 +66,9 @@ apksigner sign \
     --ks-pass pass:aerohub123 \
     --ks-key-alias aerohub \
     --key-pass pass:aerohub123 \
+    --v1-signing-enabled true \
+    --v2-signing-enabled true \
+    --v3-signing-enabled true \
     --out "$output_apk" \
     "$build_dir/aligned.apk"
 

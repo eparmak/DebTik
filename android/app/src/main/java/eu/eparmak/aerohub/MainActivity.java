@@ -95,6 +95,12 @@ public class MainActivity extends Activity {
         } else {
             setUiConnected(false, "DISCONNECTED");
         }
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 101);
+            }
+        }
     }
 
     @Override

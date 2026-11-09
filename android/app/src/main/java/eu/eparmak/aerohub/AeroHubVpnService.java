@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
 import android.net.VpnService;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
@@ -52,7 +53,14 @@ public class AeroHubVpnService extends VpnService implements AeroTunnel.Listener
     private void startVpn() {
         try {
             createNotificationChannel();
-            startForeground(NOTIF_ID, buildNotification("Connecting to " + activeProfile.endpoint + "…"));
+            Notification initialNotification = buildNotification("Connecting to " + activeProfile.endpoint + "…");
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIF_ID, initialNotification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID, initialNotification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST);
+            } else {
+                startForeground(NOTIF_ID, initialNotification);
+            }
 
             Builder builder = new Builder();
             builder.setSession("AeroHUB: " + activeProfile.name);
@@ -160,6 +168,7 @@ public class AeroHubVpnService extends VpnService implements AeroTunnel.Listener
     @Override
     public void onStats(long txBytes, long rxBytes, long txPackets, long rxPackets) {
         Intent intent = new Intent(BROADCAST_STATUS);
+        intent.setPackage(getPackageName());
         intent.putExtra("state", "STATS");
         intent.putExtra("tx_bytes", txBytes);
         intent.putExtra("rx_bytes", rxBytes);
@@ -170,6 +179,7 @@ public class AeroHubVpnService extends VpnService implements AeroTunnel.Listener
 
     private void broadcastStatus(String state, String message, long tx, long rx) {
         Intent intent = new Intent(BROADCAST_STATUS);
+        intent.setPackage(getPackageName());
         intent.putExtra("state", state);
         intent.putExtra("message", message);
         intent.putExtra("tx_bytes", tx);
