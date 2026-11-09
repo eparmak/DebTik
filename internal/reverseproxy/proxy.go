@@ -271,6 +271,12 @@ func NewProxyHandler(rule *Rule, onStats func(reqDelta, rxDelta, txDelta uint64)
 
 	proxy := &httputil.ReverseProxy{
 		Transport: transport,
+		ModifyResponse: func(resp *http.Response) error {
+			if req := resp.Request; req != nil && strings.EqualFold(req.Header.Get("Upgrade"), "websocket") {
+				logging.Log("proxy,info", "WebSocket handshake path=%s status=%d backend=%s", req.URL.Path, resp.StatusCode, req.URL.Host)
+			}
+			return nil
+		},
 		Director: func(req *http.Request) {
 			backend, ok := req.Context().Value(backendContextKey{}).(*url.URL)
 			if !ok {
