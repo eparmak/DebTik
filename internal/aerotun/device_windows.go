@@ -17,8 +17,8 @@ type windowsTun struct {
 	device      tun.Device
 	name        string
 	address     string
-	previousDNS map[string][]string
-	dnsCaptured map[string]bool
+	previousDNS []string
+	dnsCaptured bool
 }
 
 func CreateDevice(name string, mtu int, localCIDR string) (VirtualDevice, error) {
@@ -75,79 +75,63 @@ func (d *windowsTun) SetDNS(servers []string) error {
 	if len(servers) == 0 {
 		return nil
 	}
-	byFamily := map[string][]string{"IPv4": {}, "IPv6": {}}
 	for _, ip := range servers {
-		parsed := net.ParseIP(ip)
-		if parsed == nil {
+		if net.ParseIP(ip) == nil {
 			return fmt.Errorf("invalid DNS server %q", ip)
 		}
-		family := "IPv6"
-		if parsed.To4() != nil {
-			family = "IPv4"
-		}
-		byFamily[family] = append(byFamily[family], ip)
 	}
-	if d.previousDNS == nil {
-		d.previousDNS = make(map[string][]string)
-		d.dnsCaptured = make(map[string]bool)
-	}
-	for family, values := range byFamily {
-		if len(values) == 0 {
-			continue
+	if !d.dnsCaptured {
+		out, err := powershell("$ErrorActionPreference='Stop'; $x=@(Get-DnsClientServerAddress -InterfaceAlias " + psQuote(d.name) + " -ErrorAction Stop | ForEach-Object { $_.ServerAddresses }); ConvertTo-Json -InputObject $x -Compress")
+		if err != nil {
+			return fmt.Errorf("read existing DNS on adapter %q: %s: %w", d.name, strings.TrimSpace(string(out)), err)
 		}
-		if !d.dnsCaptured[family] {
-			out, err := powershell("$ErrorActionPreference='Stop'; @(Get-DnsClientServerAddress -InterfaceAlias " + psQuote(d.name) + " -AddressFamily " + family + " -ErrorAction Stop).ServerAddresses | ConvertTo-Json -Compress")
-			if err != nil {
-				return fmt.Errorf("read existing %s DNS on adapter %q: %s: %w", family, d.name, strings.TrimSpace(string(out)), err)
-			}
-			trimmed := strings.TrimSpace(string(out))
-			var previous []string
-			if trimmed != "" && trimmed != "null" {
-				if strings.HasPrefix(trimmed, "[") {
-					_ = json.Unmarshal([]byte(trimmed), &previous)
-				} else {
-					var one string
-					if json.Unmarshal([]byte(trimmed), &one) == nil && one != "" {
-						previous = []string{one}
-					}
+		trimmed := strings.TrimSpace(string(out))
+		if trimmed != "" && trimmed != "null" {
+			if strings.HasPrefix(trimmed, "[") {
+				if err := json.Unmarshal([]byte(trimmed), &d.previousDNS); err != nil {
+					return fmt.Errorf("decode existing DNS on adapter %q: %w", d.name, err)
+				}
+			} else {
+				var one string
+				if err := json.Unmarshal([]byte(trimmed), &one); err != nil {
+					return fmt.Errorf("decode existing DNS on adapter %q: %w", d.name, err)
+				}
+				if one != "" {
+					d.previousDNS = []string{one}
 				}
 			}
-			d.previousDNS[family] = previous
-			d.dnsCaptured[family] = true
 		}
-		quoted := make([]string, len(values))
-		for i, s := range values {
-			quoted[i] = psQuote(s)
-		}
-		out, err := powershell("$ErrorActionPreference='Stop'; $a=Get-NetAdapter -Name " + psQuote(d.name) + " -ErrorAction Stop; Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -AddressFamily " + family + " -ServerAddresses @( " + strings.Join(quoted, ",") + " ) -ErrorAction Stop")
-		if err != nil {
-			return fmt.Errorf("set %s DNS %v on adapter %q: %s: %w", family, values, d.name, strings.TrimSpace(string(out)), err)
-		}
+		d.dnsCaptured = true
+	}
+	quoted := make([]string, len(servers))
+	for i, server := range servers {
+		quoted[i] = psQuote(server)
+	}
+	out, err := powershell("$ErrorActionPreference='Stop'; $a=Get-NetAdapter -Name " + psQuote(d.name) + " -ErrorAction Stop; Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses @( " + strings.Join(quoted, ",") + " ) -ErrorAction Stop")
+	if err != nil {
+		return fmt.Errorf("set DNS %v on adapter %q: %s: %w", servers, d.name, strings.TrimSpace(string(out)), err)
 	}
 	return nil
 }
 func (d *windowsTun) ResetDNS() error {
-	var first error
-	for family, captured := range d.dnsCaptured {
-		if !captured {
-			continue
-		}
-		previous := d.previousDNS[family]
-		var script string
-		if len(previous) == 0 {
-			script = "Set-DnsClientServerAddress -InterfaceAlias " + psQuote(d.name) + " -AddressFamily " + family + " -ResetServerAddresses -ErrorAction Stop"
-		} else {
-			quoted := make([]string, len(previous))
-			for i, s := range previous {
-				quoted[i] = psQuote(s)
-			}
-			script = "Set-DnsClientServerAddress -InterfaceAlias " + psQuote(d.name) + " -AddressFamily " + family + " -ServerAddresses @( " + strings.Join(quoted, ",") + " ) -ErrorAction Stop"
-		}
-		if out, err := powershell(script); err != nil && first == nil {
-			first = fmt.Errorf("restore %s DNS on adapter %q: %s: %w", family, d.name, strings.TrimSpace(string(out)), err)
-		}
+	if !d.dnsCaptured {
+		return nil
 	}
-	return first
+	var script string
+	if len(d.previousDNS) == 0 {
+		script = "$ErrorActionPreference='Stop'; $a=Get-NetAdapter -Name " + psQuote(d.name) + " -ErrorAction Stop; Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ResetServerAddresses -ErrorAction Stop"
+	} else {
+		quoted := make([]string, len(d.previousDNS))
+		for i, server := range d.previousDNS {
+			quoted[i] = psQuote(server)
+		}
+		script = "$ErrorActionPreference='Stop'; $a=Get-NetAdapter -Name " + psQuote(d.name) + " -ErrorAction Stop; Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses @( " + strings.Join(quoted, ",") + " ) -ErrorAction Stop"
+	}
+	out, err := powershell(script)
+	if err != nil {
+		return fmt.Errorf("restore DNS on adapter %q: %s: %w", d.name, strings.TrimSpace(string(out)), err)
+	}
+	return nil
 }
 func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 func powershell(script string) ([]byte, error) {

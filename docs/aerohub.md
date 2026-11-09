@@ -49,6 +49,10 @@ PowerShell output in the client error and `client.log` to help identify Windows
 permissions or adapter issues. A temporary DNS resolution failure is retried
 automatically every 10 seconds.
 
+Pushed DNS is assigned to the Wintun interface using `Set-DnsClientServerAddress`
+without an address-family option (the Windows cmdlet does not expose that
+parameter). The existing DNS servers are captured and restored on disconnect.
+
 Profile import accepts both a standalone client profile and the `profile` object
 inside the AeroHUB client-creation API response. If a profile is incomplete, the
 client names the missing field instead of showing a generic validation error.
