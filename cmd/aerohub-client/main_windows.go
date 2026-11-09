@@ -594,7 +594,14 @@ func fetchProfile(p aerohub.ClientProfile) (aerohub.ClientProfile, error) {
 }
 
 func controlTLSConfig(p aerohub.ClientProfile) (*tls.Config, error) {
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	cfg := &tls.Config{
+		MinVersion:     tls.VersionTLS12,
+		// Some HTTPS frontends in the field request one TLS renegotiation
+		// after receiving the request. Go disables renegotiation by default,
+		// which leaves the control sync waiting for response headers until its
+		// timeout. Limit compatibility to one server-initiated renegotiation.
+		Renegotiation: tls.RenegotiateOnceAsClient,
+	}
 	if p.IgnoreTLSVerify {
 		// This deliberately disables server identity verification only when the
 		// administrator explicitly enabled the option in the AeroHUB profile.
