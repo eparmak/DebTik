@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"runtime"
 	"sync/atomic"
 	"time"
 
@@ -21,11 +22,57 @@ type batchSocket interface {
 	WriteBatch([]ipv4.Message, int) (int, error)
 }
 
-func newBatchSocket(c *net.UDPConn) batchSocket {
-	if c.LocalAddr().(*net.UDPAddr).IP.To4() != nil {
-		return ipv4.NewPacketConn(c)
+type stdBatchSocket struct {
+	conn *net.UDPConn
+}
+
+func (s *stdBatchSocket) ReadBatch(ms []ipv4.Message, flags int) (int, error) {
+	if len(ms) == 0 {
+		return 0, nil
 	}
-	return ipv6.NewPacketConn(c)
+	buf := ms[0].Buffers[0]
+	n, addr, err := s.conn.ReadFromUDP(buf)
+	if err != nil {
+		return 0, err
+	}
+	ms[0].N = n
+	ms[0].Addr = addr
+	ms[0].Flags = 0
+	return 1, nil
+}
+
+func (s *stdBatchSocket) WriteBatch(ms []ipv4.Message, flags int) (int, error) {
+	if len(ms) == 0 {
+		return 0, nil
+	}
+	nSent := 0
+	for i := range ms {
+		addr, ok := ms[i].Addr.(*net.UDPAddr)
+		if !ok || addr == nil {
+			break
+		}
+		buf := ms[i].Buffers[0]
+		n, err := s.conn.WriteToUDP(buf, addr)
+		if err != nil {
+			if nSent == 0 {
+				return 0, err
+			}
+			return nSent, nil
+		}
+		ms[i].N = n
+		nSent++
+	}
+	return nSent, nil
+}
+
+func newBatchSocket(c *net.UDPConn) batchSocket {
+	if runtime.GOOS == "linux" {
+		if c.LocalAddr().(*net.UDPAddr).IP.To4() != nil {
+			return ipv4.NewPacketConn(c)
+		}
+		return ipv6.NewPacketConn(c)
+	}
+	return &stdBatchSocket{conn: c}
 }
 
 type securePacket struct {

@@ -26,7 +26,7 @@ func TestDefaultRoutePreservesUnderlayAndRollsBack(t *testing.T) {
 				}
 				return nil, nil
 			}}
-			err := r.install("aerotun0", net.ParseIP("203.0.113.10"))
+			err := r.install("aerotun0", net.ParseIP("203.0.113.10"), "")
 			if (err != nil) != fail {
 				t.Fatalf("unexpected result: %v", err)
 			}
@@ -71,7 +71,7 @@ func TestDefaultRouteLeavesExistingEndpointRoute(t *testing.T) {
 		changes = append(changes, cmd)
 		return nil, nil
 	}}
-	if err := r.install("aerotun0", net.ParseIP("203.0.113.10")); err != nil {
+	if err := r.install("aerotun0", net.ParseIP("203.0.113.10"), ""); err != nil {
 		t.Fatal(err)
 	}
 	r.cleanup()

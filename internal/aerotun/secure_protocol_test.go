@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"net"
 	"net/netip"
 	"sync"
 	"testing"
 	"time"
+
+	"golang.org/x/net/ipv4"
 )
 
 func secureConfigs(t testing.TB) (TunnelInstance, TunnelInstance) {
@@ -372,5 +375,46 @@ func TestSecureAllowedSourcePolicy(t *testing.T) {
 		if runner.allowedSource(v6) != tc.want {
 			t.Fatalf("incorrect IPv6 source policy for %s", tc.source)
 		}
+	}
+}
+
+func TestStdBatchSocket(t *testing.T) {
+	c1, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c1.Close()
+	c2, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c2.Close()
+
+	s1 := &stdBatchSocket{conn: c1}
+	s2 := &stdBatchSocket{conn: c2}
+
+	target := c2.LocalAddr().(*net.UDPAddr)
+	msg := []byte("hello batch socket")
+	txMsgs := []ipv4.Message{{
+		Buffers: [][]byte{msg},
+		Addr:    target,
+	}}
+
+	n, err := s1.WriteBatch(txMsgs, 0)
+	if err != nil || n != 1 {
+		t.Fatalf("WriteBatch: n=%d, err=%v", n, err)
+	}
+
+	rxBuf := make([]byte, 128)
+	rxMsgs := []ipv4.Message{{
+		Buffers: [][]byte{rxBuf},
+	}}
+
+	n, err = s2.ReadBatch(rxMsgs, 0)
+	if err != nil || n != 1 {
+		t.Fatalf("ReadBatch: n=%d, err=%v", n, err)
+	}
+	if rxMsgs[0].N != len(msg) || string(rxBuf[:rxMsgs[0].N]) != string(msg) {
+		t.Fatalf("ReadBatch payload mismatch: got %q, want %q", rxBuf[:rxMsgs[0].N], msg)
 	}
 }

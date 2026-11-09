@@ -300,7 +300,7 @@ func testNamespaceDefaultRoute(t *testing.T) {
 	defer runIP("link", "del", "testoverlay")
 	run("link", "set", "testoverlay", "up")
 	r := routeManager{run: runIP}
-	if err := r.install("testoverlay", net.ParseIP("203.0.113.9")); err != nil {
+	if err := r.install("testoverlay", net.ParseIP("203.0.113.9"), ""); err != nil {
 		t.Fatal(err)
 	}
 	defer r.cleanup()
