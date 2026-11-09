@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 const healthHistoryLimit = 500
@@ -103,9 +101,7 @@ func (h *healthMonitor) saveLocked() error {
 func (h *healthMonitor) observe(rows []TunnelInstance, now time.Time) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	var usage unix.Rusage
-	if unix.Getrusage(unix.RUSAGE_SELF, &usage) == nil {
-		seconds := float64(usage.Utime.Sec) + float64(usage.Utime.Usec)/1e6 + float64(usage.Stime.Sec) + float64(usage.Stime.Usec)/1e6
+	if seconds, ok := processCPUSeconds(); ok {
 		elapsed := now.Sub(h.lastCPUAt).Seconds()
 		if !h.lastCPUAt.IsZero() && elapsed > 0 && seconds >= h.lastCPUSeconds {
 			v := (seconds - h.lastCPUSeconds) / elapsed * 100

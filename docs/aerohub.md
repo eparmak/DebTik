@@ -1,0 +1,53 @@
+# AeroHUB
+
+AeroHUB is the centralized provisioning and policy manager for multiple AeroTUN
+v3 remote users. It creates a unique AeroTUN v3 identity, PSK, overlay address,
+UDP listener and Linux tunnel interface for each client. The cryptographic data
+plane is the existing pinned-identity AeroTUN v3 protocol.
+
+## Configure the hub
+
+In **VPN → AeroHUB**, set:
+
+- **Public UDP hostname/IP** clients can reach.
+- **HTTPS control URL** clients use to fetch policy updates, including its port.
+- **Tunnel address pool**, an IPv4 prefix from `/16` through `/24`.
+- **First UDP port** for per-client listeners and the local bind address.
+- **Pushed IPv4 routes** (CIDRs) and **pushed DNS servers** (IPv4/IPv6 addresses).
+
+Allow the allocated UDP port range through the host and upstream firewall/NAT.
+The active router must have IP forwarding and firewall policy that permits the
+intended client-to-LAN traffic. Each user receives a `/30` overlay subnet and a
+separate point-to-point AeroTUN interface on the hub.
+
+Add a client in the same page and save the downloaded JSON profile securely.
+Profiles hold the client's private key and policy token. Deleting a client
+removes its AeroTUN listener; disabling it stops the listener and rejects policy
+sync.
+
+## Windows client
+
+Build a package on Linux/macOS with Go, `curl`, Python 3 and SHA-256 tools:
+
+```sh
+./scripts/build-aerohub-windows.sh
+```
+
+The output is `dist/aerohub-client-windows-amd64.zip`. Extract the entire package
+and keep `aerohub-client.exe` beside `wintun.dll`. Start the application as
+Administrator, import the client's JSON from the tray menu, and connect. The app
+uses Windows Wintun and PowerShell networking cmdlets to assign the address,
+install pushed routes, apply pushed DNS, and restore the saved network settings
+on disconnect. It polls the HTTPS control endpoint every 20 seconds; route/DNS
+policy revisions are applied by restarting the tunnel. It uses the normal
+Windows certificate store for HTTPS validation, so install the router's internal
+CA before enabling central policy sync.
+
+## Important design detail
+
+The current AeroHUB address pool and pushed-route policy are IPv4-only. The current AeroTUN v3 transport pins one peer per tunnel listener. AeroHUB
+therefore centrally manages multiple isolated UDP listeners and tunnel
+interfaces, rather than multiplexing every user through one UDP socket. Route
+and DNS policy are shared centrally and pushed through the authenticated HTTPS
+control endpoint. A later protocol revision can consolidate those data-plane
+listeners if a single shared UDP port is a hard requirement.

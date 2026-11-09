@@ -3,7 +3,10 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"mime"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -17,6 +20,32 @@ func (s *Server) handleListCertificates(w http.ResponseWriter, r *http.Request) 
 	}
 	list := s.certMgr.ListCertificates()
 	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) handleDownloadCertificate(w http.ResponseWriter, r *http.Request) {
+	if s.certMgr == nil {
+		writeError(w, http.StatusServiceUnavailable, "certificates manager not configured")
+		return
+	}
+	name := r.PathValue("name")
+	certPEM, err := s.certMgr.CertificatePEM(name)
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	// Keep filenames portable and prevent header injection. The PEM contains no key.
+	filename := regexp.MustCompile(`[^A-Za-z0-9._-]+`).ReplaceAllString(name, "_")
+	if filename == "" || filename == "." || filename == ".." {
+		filename = "certificate"
+	}
+	filename += ".crt"
+	w.Header().Set("Content-Type", "application/x-pem-file")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Length", fmt.Sprint(len(certPEM)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(certPEM)
 }
 
 func (s *Server) handleGetCertificate(w http.ResponseWriter, r *http.Request) {

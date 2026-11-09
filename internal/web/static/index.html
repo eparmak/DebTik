@@ -478,6 +478,11 @@
           <span id="badge-aerotun-count" class="text-[10px] bg-slate-800 text-slate-300 px-1.5 py-0.2 rounded-full font-mono">0</span>
         </a>
 
+        <a href="#aerohub" onclick="navigate('aerohub')" id="nav-aerohub" class="nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
+          <span class="flex items-center gap-2.5"><span class="text-violet-400">◉</span><span>AeroHUB</span></span>
+          <span id="badge-aerohub-count" class="text-[10px] bg-slate-800 text-slate-300 px-1.5 py-0.2 rounded-full font-mono">0</span>
+        </a>
+
         <!-- CATEGORY: DIAGNOSTICS & TOOLS -->
         <div class="px-3 pt-3 pb-1 text-[10px] font-bold text-slate-500 uppercase tracking-wider">Diagnostics</div>
 
@@ -2269,6 +2274,37 @@
               <div id="aerotun-compare-result" role="status" class="text-xs text-slate-300 whitespace-pre-line"></div>
             </div>
             <div><h4 class="text-xs font-semibold text-slate-300 mb-2">Health history</h4><div id="aerotun-health-history" class="text-xs text-slate-400 space-y-1 max-h-60 overflow-y-auto"></div></div>
+          </div>
+        </section>
+
+        <!-- ================= SECTION: AeroHUB ================= -->
+        <section id="section-aerohub" class="hidden space-y-6">
+          <div class="bg-gradient-to-r from-violet-950/50 via-slate-900 to-slate-900 border border-violet-800/40 rounded-xl p-5">
+            <h2 class="text-base font-bold text-white">AeroHUB centralized access</h2>
+            <p class="text-xs text-slate-400 mt-1">Provision multiple AeroTUN v3 users from one place. Routes and DNS are included in client profiles and revisioned for client synchronization. Each peer uses an isolated UDP port and tunnel interface.</p>
+          </div>
+          <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-5">
+            <h3 class="text-sm font-bold text-white mb-4">Hub policy</h3>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <label class="text-slate-300">Public UDP hostname/IP<input id="aerohub-endpoint" class="mt-1 w-full bg-slate-800 rounded p-2" placeholder="vpn.example.com"></label>
+              <label class="text-slate-300">HTTPS control URL<input id="aerohub-control-url" class="mt-1 w-full bg-slate-800 rounded p-2" placeholder="https://router.example.com:4443"></label>
+              <label class="text-slate-300">Tunnel address pool<input id="aerohub-network" class="mt-1 w-full bg-slate-800 rounded p-2" placeholder="10.230.0.0/16"></label>
+              <label class="text-slate-300">First UDP port<input id="aerohub-port" type="number" min="1024" max="64535" class="mt-1 w-full bg-slate-800 rounded p-2"></label>
+              <label class="text-slate-300">Tunnel MTU<input id="aerohub-mtu" type="number" min="576" max="9000" class="mt-1 w-full bg-slate-800 rounded p-2"></label>
+              <label class="text-slate-300">Listen address<input id="aerohub-listen" class="mt-1 w-full bg-slate-800 rounded p-2" placeholder="0.0.0.0"></label>
+              <label class="text-slate-300 md:col-span-2">Pushed IPv4 routes (one CIDR per line)<textarea id="aerohub-routes" rows="3" class="mt-1 w-full bg-slate-800 rounded p-2 font-mono" placeholder="192.168.10.0/24"></textarea></label>
+              <label class="text-slate-300">Pushed DNS servers (one IP per line)<textarea id="aerohub-dns" rows="3" class="mt-1 w-full bg-slate-800 rounded p-2 font-mono" placeholder="192.168.10.1"></textarea></label>
+            </div>
+            <div class="flex justify-end mt-3"><button onclick="saveAeroHUBConfig()" class="px-4 py-2 rounded bg-violet-700 hover:bg-violet-600 text-white text-xs font-semibold">Save hub policy</button></div>
+            <p class="text-[11px] text-amber-300 mt-3">Changing address pool, listen address or first port requires removing existing clients. Ensure the UDP port range is permitted by firewall/NAT.</p>
+          </div>
+          <div class="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+            <div class="p-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div><h3 class="text-sm font-bold text-white">Hub clients</h3><p class="text-[11px] text-slate-400">Client profiles contain private keys and enrollment tokens. Download once and store securely.</p></div>
+              <a href="/aerohub-client-windows-amd64.zip" download class="px-3 py-2 rounded bg-cyan-700 hover:bg-cyan-600 text-white text-xs font-semibold">Download Windows Client (x64)</a>
+              <div class="flex gap-2"><input id="aerohub-new-client" class="bg-slate-800 rounded px-3 py-2 text-xs" placeholder="Client/user name"><button onclick="createAeroHUBClient()" class="px-3 py-2 rounded bg-violet-700 hover:bg-violet-600 text-white text-xs">+ Add client</button></div>
+            </div>
+            <div class="overflow-x-auto"><table class="w-full text-left text-xs"><thead class="bg-slate-950/60 text-slate-400 uppercase text-[10px]"><tr><th class="p-3">Client</th><th class="p-3">Tunnel IP</th><th class="p-3">UDP port</th><th class="p-3">State</th><th class="p-3">Local / Remote public keys</th><th class="p-3 text-right">Actions</th></tr></thead><tbody id="aerohub-clients" class="divide-y divide-slate-800"></tbody></table></div>
           </div>
         </section>
 
@@ -6226,7 +6262,7 @@
                 <svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" /></svg>
                 <span>Certificates & SSL/TLS</span>
               </h3>
-              <p class="text-xs text-slate-400 mt-1">Manage Root Certificate Authorities (CA), issue Server/Client certificates, and request automated Let's Encrypt certificates.</p>
+              <p class="text-xs text-slate-400 mt-1">Manage Root Certificate Authorities (CA), issue Server/Client certificates, and request automated Let's Encrypt certificates. Download the CA to trust this router, or a server certificate to import it elsewhere.</p>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
               <button onclick="openCreateCAModal()" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white flex items-center gap-1.5 transition shadow">
@@ -14272,6 +14308,6 @@
   </div>
 
   <datalist id="fw-addrlist-datalist"></datalist>
-  <script src="app.js?v=28.0"></script>
+  <script src="app.js?v=33.0"></script>
 </body>
 </html>

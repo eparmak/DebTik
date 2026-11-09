@@ -24,20 +24,23 @@ type TunnelInstance struct {
 	PublicKey      string         `json:"public_key,omitempty"`
 	PeerPublicKey  string         `json:"peer_public_key,omitempty"`
 	AllowedIPs     []string       `json:"allowed_ips,omitempty"`
+	PushedRoutes   []string       `json:"pushed_routes,omitempty"`
+	PushedDNS      []string       `json:"pushed_dns,omitempty"`
 	HasPSK         bool           `json:"has_psk,omitempty"`
 	HasPrivateKey  bool           `json:"has_private_key,omitempty"`
 	ID             string         `json:"id"`
-	Name           string         `json:"name"`            // e.g. "aerotun0"
-	Mode           string         `json:"mode"`            // "server" (listen) or "client" (dial)
-	ListenPort     int            `json:"listen_port"`     // UDP port to bind
-	RemoteEndpoint string         `json:"remote_endpoint"` // "host:port" (used if client or static peer)
-	LocalAddress   string         `json:"local_address"`   // CIDR e.g. "10.99.0.1/24"
-	PeerAddress    string         `json:"peer_address"`    // Peer CIDR e.g. "10.99.0.2/24"
-	PSK            string         `json:"psk,omitempty"`   // 32-byte hex/base64 pre-shared key
-	Compression    bool           `json:"compression"`     // Enable adaptive LZ4
-	MTU            int            `json:"mtu"`             // e.g. 1420
-	DefaultRoute   bool           `json:"default_route"`   // Route 0.0.0.0/0 via this tunnel
-	Disabled       bool           `json:"disabled"`        // MikroTik 'X' flag
+	Name           string         `json:"name"`                     // e.g. "aerotun0"
+	Mode           string         `json:"mode"`                     // "server" (listen) or "client" (dial)
+	ListenPort     int            `json:"listen_port"`              // UDP port to bind
+	ListenAddress  string         `json:"listen_address,omitempty"` // Optional local UDP bind address
+	RemoteEndpoint string         `json:"remote_endpoint"`          // "host:port" (used if client or static peer)
+	LocalAddress   string         `json:"local_address"`            // CIDR e.g. "10.99.0.1/24"
+	PeerAddress    string         `json:"peer_address"`             // Peer CIDR e.g. "10.99.0.2/24"
+	PSK            string         `json:"psk,omitempty"`            // 32-byte hex/base64 pre-shared key
+	Compression    bool           `json:"compression"`              // Enable adaptive LZ4
+	MTU            int            `json:"mtu"`                      // e.g. 1420
+	DefaultRoute   bool           `json:"default_route"`            // Route 0.0.0.0/0 via this tunnel
+	Disabled       bool           `json:"disabled"`                 // MikroTik 'X' flag
 	Comment        string         `json:"comment,omitempty"`
 	CreatedAt      time.Time      `json:"created_at"`
 

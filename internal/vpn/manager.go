@@ -1,6 +1,9 @@
 package vpn
 
-import "debtik/internal/aerotun"
+import (
+	"debtik/internal/aerohub"
+	"debtik/internal/aerotun"
+)
 
 type Manager struct {
 	PPPoE     *PPPoEManager
@@ -12,6 +15,7 @@ type Manager struct {
 	VXLAN     *VXLANManager
 	PPPServer *PPPServerManager
 	AeroTUN   *aerotun.Manager
+	AeroHUB   *aerohub.Manager
 }
 
 func NewManager() *Manager {
@@ -21,6 +25,7 @@ func NewManager() *Manager {
 	pptpMgr := NewPPTPManager()
 	pptpMgr.SetPPPServer(pppServer)
 
+	aeroTUN := aerotun.NewManager()
 	return &Manager{
 		PPPoE:     NewPPPoEManager(),
 		WireGuard: NewWireGuardManager(),
@@ -30,7 +35,8 @@ func NewManager() *Manager {
 		EoIP:      NewEoIPManager(),
 		VXLAN:     NewVXLANManager(),
 		PPPServer: pppServer,
-		AeroTUN:   aerotun.NewManager(),
+		AeroTUN:   aeroTUN,
+		AeroHUB:   aerohub.NewManager(aeroTUN),
 	}
 }
 

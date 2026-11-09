@@ -69,6 +69,9 @@ func validateConfig(c *TunnelInstance) error {
 	if c.ListenPort < 0 || c.ListenPort > 65535 {
 		return fmt.Errorf("invalid UDP listen port")
 	}
+	if c.ListenAddress != "" && net.ParseIP(strings.Trim(c.ListenAddress, "[]")) == nil {
+		return fmt.Errorf("listen address must be an IP address")
+	}
 	if len(c.PSK) < 32 {
 		return fmt.Errorf("PSK must contain at least 32 characters; use Generate Key")
 	}
@@ -131,10 +134,5 @@ func configurePeer(dev VirtualDevice, c TunnelInstance) error {
 	if _, err := runIP(family, "route", "add", peer.String()+prefix, "dev", dev.Name()); err != nil {
 		return fmt.Errorf("peer route: %w", err)
 	}
-	// ARP is disabled on the veth fallback: explicitly map the peer to its local
-	// endpoint MAC rather than relying on unresolved Ethernet neighbour discovery.
-	if v, ok := dev.(*vethTun); ok {
-		_, err = runIP(family, "neigh", "replace", peer.String(), "lladdr", net.HardwareAddr(v.epHwAddr[:]).String(), "nud", "permanent", "dev", dev.Name())
-	}
-	return err
+	return configureDevicePeer(dev, peer)
 }

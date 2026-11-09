@@ -305,6 +305,16 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/sdwan/telemetry", s.handleGetSDWANTelemetry)
 
 	// AeroTUN (High-speed ChaCha20-Poly1305 + LZ4 Encrypted UDP Tunnel)
+	s.mux.HandleFunc("GET /api/vpn/aerohub/config", s.handleAeroHUBGetConfig)
+	s.mux.HandleFunc("PUT /api/vpn/aerohub/config", s.handleAeroHUBSaveConfig)
+	s.mux.HandleFunc("GET /api/vpn/aerohub/clients", s.handleAeroHUBListClients)
+	s.mux.HandleFunc("POST /api/vpn/aerohub/clients", s.handleAeroHUBCreateClient)
+	s.mux.HandleFunc("GET /api/vpn/aerohub/clients/{id}/profile", s.handleAeroHUBClientProfile)
+	s.mux.HandleFunc("DELETE /api/vpn/aerohub/clients/{id}", s.handleAeroHUBDeleteClient)
+	s.mux.HandleFunc("POST /api/vpn/aerohub/clients/{id}/state", s.handleAeroHUBSetClientState)
+	s.mux.HandleFunc("GET /api/vpn/aerohub/client/config", s.handleAeroHUBClientConfig)
+
+	// AeroTUN (High-speed ChaCha20-Poly1305 + LZ4 Encrypted UDP Tunnel)
 	s.mux.HandleFunc("GET /api/vpn/aerotun/tunnels", s.handleListAeroTUNTunnels)
 	s.mux.HandleFunc("POST /api/vpn/aerotun/tunnels", s.handleSaveAeroTUNTunnel)
 	s.mux.HandleFunc("DELETE /api/vpn/aerotun/tunnels/{id}", s.handleDeleteAeroTUNTunnel)
@@ -578,6 +588,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/certificates/import", s.handleImportCertificate)
 	s.mux.HandleFunc("POST /api/certificates/letsencrypt", s.handleIssueLetsEncrypt)
 	s.mux.HandleFunc("GET /api/certificates/{name}", s.handleGetCertificate)
+	s.mux.HandleFunc("GET /api/certificates/{name}/download", s.handleDownloadCertificate)
 	s.mux.HandleFunc("GET /api/certificates/{name}/export", s.handleExportCertificate)
 	s.mux.HandleFunc("DELETE /api/certificates/{name}", s.handleDeleteCertificate)
 
@@ -663,7 +674,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Authentication protection for API routes
 	if strings.HasPrefix(path, "/api/") {
 		// Public endpoint: Login
-		if path != "/api/auth/login" {
+		// AeroHUB clients authenticate this read-only route using their individual
+		// high-entropy enrollment token rather than a DebTik administrator session.
+		if path != "/api/auth/login" && path != "/api/vpn/aerohub/client/config" {
 			token := extractToken(r)
 			sess, err := s.authMgr.ValidateSession(token)
 			if err != nil {

@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/netip"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/pierrec/lz4/v4"
@@ -240,7 +239,7 @@ func (t *TunnelRunner) rxLoopSecure() {
 		for i := 0; i < n; i++ {
 			m := &messages[i]
 			src, ok := m.Addr.(*net.UDPAddr)
-			if !ok || m.Flags&syscall.MSG_TRUNC != 0 || m.N < secureHeaderSize+16 {
+			if !ok || packetTruncated(m.Flags) || m.N < secureHeaderSize+16 {
 				t.recordDrop(&t.dropInvalidIncoming, 1)
 				continue
 			}

@@ -26,7 +26,7 @@ function viewUsesEndpoint(tab, path) {
     'dhcp-client': ['/dhcp/clients'], 'dhcp-server': ['/dhcp-server/servers', '/dhcp-server/networks', '/dhcp-server/leases'],
     bridge: ['/bridge/summary'], sdwan: ['/sdwan/groups', '/sdwan/telemetry'],
     ppp: ['/vpn/ppp/secrets', '/vpn/ppp/profiles', '/vpn/ppp/active'],
-    aerotun: ['/vpn/aerotun/tunnels', '/vpn/aerotun/stats'], wireguard: ['/vpn/wireguard/interfaces', '/vpn/wireguard/peers'],
+    aerotun: ['/vpn/aerotun/tunnels', '/vpn/aerotun/stats'], aerohub: ['/vpn/aerohub/config', '/vpn/aerohub/clients'], wireguard: ['/vpn/wireguard/interfaces', '/vpn/wireguard/peers'],
     eoip: ['/vpn/eoip'], vxlan: ['/vpn/vxlan', '/vpn/vxlan/vteps'], pppoe: ['/vpn/pppoe/clients'],
     ipsec: ['/vpn/ipsec/tunnels'], l2tp: ['/vpn/l2tp/clients'], pptp: ['/vpn/pptp/clients'],
     vrrp: ['/vrrp/summary'], logs: ['/system/logs'], users: ['/users'],
@@ -40,7 +40,7 @@ function renderViewDataHealth() {
   const el = document.getElementById('view-data-health');
   if (!el) return;
   const tab = state.activeTab;
-  el.hidden = !['dashboard','interfaces','firewall','routes','routing-filters','bgp','ospf','rip','bfd','babel','radv','eigrp','dhcp-client','dhcp-server','bridge','sdwan','ppp','aerotun','wireguard','eoip','vxlan','pppoe','ipsec','l2tp','pptp','vrrp','logs','users','services','certificates','settings','reverse_proxy','updates'].includes(tab);
+  el.hidden = !['dashboard','interfaces','firewall','routes','routing-filters','bgp','ospf','rip','bfd','babel','radv','eigrp','dhcp-client','dhcp-server','bridge','sdwan','ppp','aerotun','aerohub','wireguard','eoip','vxlan','pppoe','ipsec','l2tp','pptp','vrrp','logs','users','services','certificates','settings','reverse_proxy','updates'].includes(tab);
   if (el.hidden) return;
   const failures = [...telemetryHealth.failures].filter(([path]) => viewUsesEndpoint(tab, path));
   const successes = [...telemetryHealth.successes].filter(([path]) => viewUsesEndpoint(tab, path));
@@ -454,6 +454,7 @@ function navigate(tabName) {
     eoip: { title: 'EoIP Tunnels', sub: 'Ethernet over IP (EoIP / GRETAP) Layer 2 encapsulation & transparent network bridging' },
     vxlan: { title: 'VXLAN Tunnels', sub: 'Virtual Extensible LAN (RFC 7348) Layer 2 overlay networks and static VTEPs' },
     aerotun: { title: 'AeroTUN High-Speed VPN', sub: 'Layer 3 encrypted tunnel with XChaCha20-Poly1305 and adaptive LZ4 compression' },
+    aerohub: { title: 'AeroHUB Central Access', sub: 'Multi-user AeroTUN v3 provisioning, centrally managed routes and DNS' },
     pppoe: { title: 'PPPoE Client WAN', sub: 'Point-to-Point Protocol over Ethernet WAN access' },
     wireguard: { title: 'WireGuard VPN', sub: 'High-performance cryptographic Layer 3 tunnels with ChaCha20-Poly1305 key exchange' },
     ipsec: { title: 'IPSec (IKEv2) strongSwan', sub: 'Enterprise Site-to-Site & Roadwarrior IPSec controller' },
@@ -534,6 +535,7 @@ function navigate(tabName) {
   if (tabName === 'eoip') loadEoIP();
   if (tabName === 'vxlan') loadVXLAN();
   if (tabName === 'aerotun') loadAeroTUN();
+  if (tabName === 'aerohub') loadAeroHUB();
   if (tabName === 'pppoe') loadPPPoE();
   if (tabName === 'wireguard') loadWireGuard();
   if (tabName === 'ipsec') loadIPSec();
@@ -8640,6 +8642,78 @@ async function deleteVXLANVtep(iface, vtepIdOrIp) {
   } catch (err) {
     showToast('Error', err.message, 'error');
   }
+}
+
+// ======================== AeroHUB (Centralized AeroTUN Access) ========================
+state.aerohubConfig = null;
+state.aerohubClients = [];
+async function loadAeroHUB() {
+  try {
+    const [configRes, clientsRes] = await Promise.all([
+      fetch(`${API_BASE}/vpn/aerohub/config`), fetch(`${API_BASE}/vpn/aerohub/clients`)
+    ]);
+    if (!configRes.ok || !clientsRes.ok) throw new Error('Unable to load AeroHUB configuration');
+    state.aerohubConfig = await configRes.json();
+    state.aerohubClients = await clientsRes.json() || [];
+    const c = state.aerohubConfig;
+    document.getElementById('aerohub-endpoint').value = c.endpoint || '';
+    document.getElementById('aerohub-control-url').value = c.control_url || '';
+    document.getElementById('aerohub-network').value = c.network || '10.230.0.0/16';
+    document.getElementById('aerohub-listen').value = c.listen_address || '0.0.0.0';
+    document.getElementById('aerohub-port').value = c.port_start || 53000;
+    document.getElementById('aerohub-mtu').value = c.mtu || 1420;
+    document.getElementById('aerohub-routes').value = (c.push_routes || []).join('\n');
+    document.getElementById('aerohub-dns').value = (c.push_dns || []).join('\n');
+    const badge = document.getElementById('badge-aerohub-count');
+    if (badge) badge.textContent = state.aerohubClients.length;
+    renderAeroHUBClients();
+  } catch (err) { showToast('AeroHUB error', err.message, 'error'); }
+}
+function renderAeroHUBClients() {
+  const tbody = document.getElementById('aerohub-clients'); if (!tbody) return;
+  if (!state.aerohubClients.length) {
+    tbody.innerHTML = '<tr><td colspan="6" class="p-6 text-center text-slate-500">No hub clients yet.</td></tr>'; return;
+  }
+  tbody.innerHTML = state.aerohubClients.map(c => {
+    const status = c.disabled ? '<span class="text-rose-400">Disabled</span>' : c.connected ? '<span class="text-emerald-400">Connected</span>' : c.running ? '<span class="text-amber-300">Listening</span>' : '<span class="text-slate-400">Stopped</span>';
+    const safeID = encodeURIComponent(c.id);
+    return `<tr><td class="p-3"><div class="font-semibold text-white">${escapeHtml(c.name)}</div><div class="text-[10px] text-slate-500">${escapeHtml(c.interface)}</div></td><td class="p-3 font-mono">${escapeHtml(c.client_address)}</td><td class="p-3 font-mono">${c.listen_port}</td><td class="p-3">${status}</td><td class="p-3 font-mono text-[10px] max-w-xs"><div class="text-slate-400">Local (router): <span class="text-slate-300 break-all">${escapeHtml(c.public_key || '—')}</span></div><div class="text-slate-400 mt-1">Remote (client): <span class="text-slate-300 break-all">${escapeHtml(c.peer_public_key || '—')}</span></div></td><td class="p-3 text-right whitespace-nowrap"><button onclick="downloadAeroHUBProfile('${safeID}')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300">Profile</button> <button onclick="setAeroHUBClientState('${safeID}',${!c.disabled})" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-300">${c.disabled ? 'Enable' : 'Disable'}</button> <button onclick="deleteAeroHUBClient('${safeID}')" class="px-2 py-1 rounded bg-rose-950 text-rose-300">Delete</button></td></tr>`;
+  }).join('');
+}
+function parseAeroHUBLines(id) { return document.getElementById(id).value.split(/[\n,]+/).map(x => x.trim()).filter(Boolean); }
+async function saveAeroHUBConfig() {
+  const current = state.aerohubConfig || {};
+  const payload = { name: current.name || 'AeroHUB', endpoint: document.getElementById('aerohub-endpoint').value.trim(), control_url: document.getElementById('aerohub-control-url').value.trim(), network: document.getElementById('aerohub-network').value.trim(), listen_address: document.getElementById('aerohub-listen').value.trim(), port_start: Number(document.getElementById('aerohub-port').value), mtu: Number(document.getElementById('aerohub-mtu').value), push_routes: parseAeroHUBLines('aerohub-routes'), push_dns: parseAeroHUBLines('aerohub-dns') };
+  try {
+    const res = await fetch(`${API_BASE}/vpn/aerohub/config`, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
+    if (!res.ok) throw new Error((await res.json()).message || 'Could not save AeroHUB policy');
+    state.aerohubConfig = await res.json(); showToast('AeroHUB', 'Hub policy saved. Connected clients can fetch the new policy.', 'success'); loadAeroHUB();
+  } catch (err) { showToast('AeroHUB error', err.message, 'error'); }
+}
+function downloadAeroHUBJSON(profile) {
+  const blob = new Blob([JSON.stringify(profile, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `aerohub-${(profile.name || 'client').replace(/[^A-Za-z0-9._-]+/g,'_')}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url),1000);
+}
+async function createAeroHUBClient() {
+  const input = document.getElementById('aerohub-new-client'), name = input.value.trim(); if (!name) { input.focus(); return; }
+  try {
+    const res = await fetch(`${API_BASE}/vpn/aerohub/clients`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+    const data = await res.json(); if (!res.ok) throw new Error(data.message || 'Failed to create client');
+    downloadAeroHUBJSON(data.profile); input.value = ''; showToast('AeroHUB client created', 'Save this profile securely; it includes private credentials.', 'success'); await loadAeroHUB();
+  } catch (err) { showToast('AeroHUB error', err.message, 'error'); }
+}
+async function downloadAeroHUBProfile(id) {
+  try { const res = await fetch(`${API_BASE}/vpn/aerohub/clients/${id}/profile`); const data = await res.json(); if (!res.ok) throw new Error(data.message || 'Profile unavailable'); downloadAeroHUBJSON(data); }
+  catch (err) { showToast('AeroHUB error', err.message, 'error'); }
+}
+async function setAeroHUBClientState(id, disabled) {
+  try { const res = await fetch(`${API_BASE}/vpn/aerohub/clients/${id}/state`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({disabled})}); if (!res.ok) throw new Error((await res.json()).message || 'Failed to update client'); await loadAeroHUB(); }
+  catch (err) { showToast('AeroHUB error',err.message,'error'); }
+}
+async function deleteAeroHUBClient(id) {
+  if (!confirm('Delete this AeroHUB client and stop its tunnel listener?')) return;
+  try { const res = await fetch(`${API_BASE}/vpn/aerohub/clients/${id}`,{method:'DELETE'}); if (!res.ok) throw new Error((await res.json()).message || 'Failed to delete client'); await loadAeroHUB(); }
+  catch (err) { showToast('AeroHUB error',err.message,'error'); }
 }
 
 // ======================== AeroTUN (Custom Encrypted VPN with Adaptive LZ4) ========================
@@ -18510,6 +18584,10 @@ function renderCertificatesTable() {
         </td>
         <td class="py-3 px-4 text-right whitespace-nowrap">
           <div class="flex items-center justify-end gap-1.5">
+            <button onclick="downloadCertificate(decodeURIComponent('${encodeURIComponent(c.name).replace(/'/g, '%27')}'))" title="Download public certificate PEM (no private key)" class="px-2.5 py-1 rounded-lg bg-cyan-950/60 hover:bg-cyan-900 text-cyan-300 border border-cyan-800 text-[11px] font-medium transition inline-flex items-center gap-1">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v12m0 0l-4-4m4 4l4-4M5 17v3h14v-3"/></svg>
+              <span>Download ${c.is_ca ? 'CA' : 'Cert'}</span>
+            </button>
             <button onclick="openViewCertModal('${c.name}')" title="View & Export PEM" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-[11px] font-medium transition inline-flex items-center gap-1">
               <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
               <span>View</span>
@@ -18522,6 +18600,28 @@ function renderCertificatesTable() {
       </tr>
     `;
   }).join('');
+}
+
+async function downloadCertificate(name) {
+  try {
+    const res = await fetch(`${API_BASE}/certificates/${encodeURIComponent(name)}/download`);
+    if (!res.ok) {
+      let message = 'Failed to download certificate';
+      try { message = (await res.json()).message || message; } catch (_) {}
+      throw new Error(message);
+    }
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = `${name.replace(/[^A-Za-z0-9._-]+/g, '_') || 'certificate'}.crt`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  } catch (err) {
+    showToast('Download failed', err.message, 'error');
+  }
 }
 
 // Create CA

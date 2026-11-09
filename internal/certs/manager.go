@@ -24,8 +24,8 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/crypto/acme"
 	"debtik/internal/logging"
+	"golang.org/x/crypto/acme"
 )
 
 const (
@@ -267,6 +267,25 @@ func (cm *CertManager) ExportPEM(name string) (certPEM string, keyPEM string, er
 	}
 
 	return string(certBytes), string(keyBytes), nil
+}
+
+// CertificatePEM returns only the public certificate chain for download/import.
+// Private keys are deliberately excluded from this method.
+func (cm *CertManager) CertificatePEM(name string) ([]byte, error) {
+	cm.mu.RLock()
+	c, ok := cm.certs[strings.ToLower(name)]
+	if !ok {
+		cm.mu.RUnlock()
+		return nil, fmt.Errorf("certificate %q not found", name)
+	}
+	certPath := c.CertPath
+	cm.mu.RUnlock()
+
+	certPEM, err := os.ReadFile(certPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read certificate file: %w", err)
+	}
+	return certPEM, nil
 }
 
 // DeleteCertificate removes a certificate, its files, and metadata.

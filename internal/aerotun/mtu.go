@@ -1,3 +1,5 @@
+//go:build linux
+
 package aerotun
 
 import (
@@ -68,11 +70,7 @@ func (t *TunnelRunner) adjustMTU(remote net.IP, peerMTU int) error {
 	if ip.To4() == nil && mtu < 1280 {
 		return fmt.Errorf("underlay cannot carry IPv6 tunnel MTU 1280")
 	}
-	names := []string{t.dev.Name()}
-	if v, ok := t.dev.(*vethTun); ok {
-		names = append(names, v.epName)
-	}
-	for _, name := range names {
+	for _, name := range deviceMTUNames(t.dev) {
 		if _, err := runIP("link", "set", name, "mtu", fmt.Sprint(mtu)); err != nil {
 			return err
 		}

@@ -1,3 +1,5 @@
+//go:build linux
+
 package aerotun
 
 import (
@@ -15,11 +17,31 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-type VirtualDevice interface {
-	Read(buf []byte) (int, error)
-	Write(buf []byte) (int, error)
-	Close() error
-	Name() string
+func packetTruncated(flags int) bool { return flags&syscall.MSG_TRUNC != 0 }
+
+func configureDevicePeer(dev VirtualDevice, peer net.IP) error {
+	if v, ok := dev.(*vethTun); ok {
+		family := "-4"
+		if peer.To4() == nil {
+			family = "-6"
+		}
+		_, err := runIP(family, "neigh", "replace", peer.String(), "lladdr", net.HardwareAddr(v.epHwAddr[:]).String(), "nud", "permanent", "dev", dev.Name())
+		return err
+	}
+	return nil
+}
+func deviceBackend(dev VirtualDevice) string {
+	if _, ok := dev.(*nativeTun); ok {
+		return "tun"
+	}
+	return "veth"
+}
+func deviceMTUNames(dev VirtualDevice) []string {
+	names := []string{dev.Name()}
+	if v, ok := dev.(*vethTun); ok {
+		names = append(names, v.epName)
+	}
+	return names
 }
 
 // CreateDevice creates either a native Linux TUN device, or falls back to a high-speed

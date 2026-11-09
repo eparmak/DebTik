@@ -1,9 +1,12 @@
+//go:build linux
+
 package aerotun
 
 import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/netip"
 	"os/exec"
 )
 
@@ -20,18 +23,45 @@ type routeManager struct {
 	owned [][]string
 }
 
+func newRouteManager() routeManager { return routeManager{run: runIP} }
+
 func (r *routeManager) add(args ...string) error {
-	if _, err := r.run(append([]string{"-4", "route", "add"}, args...)...); err != nil {
+	return r.addFamily("-4", args...)
+}
+func (r *routeManager) addFamily(family string, args ...string) error {
+	if _, err := r.run(append([]string{family, "route", "add"}, args...)...); err != nil {
 		return err
 	}
-	r.owned = append(r.owned, append([]string(nil), args...))
+	r.owned = append(r.owned, append([]string{family}, args...))
 	return nil
 }
 func (r *routeManager) cleanup() {
 	for i := len(r.owned) - 1; i >= 0; i-- {
-		_, _ = r.run(append([]string{"-4", "route", "del"}, r.owned[i]...)...)
+		family, args := "-4", r.owned[i]
+		if len(args) > 0 && (args[0] == "-4" || args[0] == "-6") {
+			family, args = args[0], args[1:]
+		}
+		_, _ = r.run(append([]string{family, "route", "del"}, args...)...)
 	}
 	r.owned = nil
+}
+func (r *routeManager) installPrefixes(name string, prefixes []string) error {
+	for _, raw := range prefixes {
+		prefix, err := netip.ParsePrefix(raw)
+		if err != nil {
+			r.cleanup()
+			return fmt.Errorf("invalid pushed route %q", raw)
+		}
+		family := "-4"
+		if prefix.Addr().Is6() {
+			family = "-6"
+		}
+		if err := r.addFamily(family, prefix.Masked().String(), "dev", name); err != nil {
+			r.cleanup()
+			return err
+		}
+	}
+	return nil
 }
 func (r *routeManager) install(name string, endpoint net.IP) (err error) {
 	if endpoint.To4() == nil {

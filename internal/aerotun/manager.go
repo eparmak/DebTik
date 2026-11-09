@@ -12,10 +12,10 @@ import (
 )
 
 type Manager struct {
-	mu        sync.RWMutex
-	instances map[string]TunnelInstance
-	runners   map[string]*TunnelRunner
-	errors    map[string]string
+	mu             sync.RWMutex
+	instances      map[string]TunnelInstance
+	runners        map[string]*TunnelRunner
+	errors         map[string]string
 	filePath       string
 	health         *healthMonitor
 	supervisorStop chan struct{}

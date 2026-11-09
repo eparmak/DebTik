@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -90,7 +91,15 @@ func NewTunnelRunner(cfg TunnelInstance) (*TunnelRunner, error) {
 		_ = dev.Close()
 		return nil, err
 	}
-	conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: cfg.ListenPort})
+	var bindIP net.IP
+	if cfg.ListenAddress != "" {
+		bindIP = net.ParseIP(strings.Trim(cfg.ListenAddress, "[]"))
+		if bindIP == nil {
+			_ = dev.Close()
+			return nil, fmt.Errorf("invalid UDP listen address")
+		}
+	}
+	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: bindIP, Port: cfg.ListenPort})
 	if err != nil {
 		_ = dev.Close()
 		return nil, fmt.Errorf("bind UDP: %w", err)
@@ -101,7 +110,7 @@ func NewTunnelRunner(cfg TunnelInstance) (*TunnelRunner, error) {
 	}
 	_ = conn.SetReadBuffer(bufferSize)
 	_ = conn.SetWriteBuffer(bufferSize)
-	runner := &TunnelRunner{secure: secure, cfg: cfg, configuredMTU: configuredMTU, dev: dev, udpConn: conn, protocol: p, remoteAddr: remote, stopChan: make(chan struct{}), routes: routeManager{run: runIP}}
+	runner := &TunnelRunner{secure: secure, cfg: cfg, configuredMTU: configuredMTU, dev: dev, udpConn: conn, protocol: p, remoteAddr: remote, stopChan: make(chan struct{}), routes: newRouteManager()}
 	for _, p := range cfg.AllowedIPs {
 		prefix, _ := netip.ParsePrefix(p)
 		runner.allowed = append(runner.allowed, prefix.Masked())
@@ -113,7 +122,18 @@ func NewTunnelRunner(cfg TunnelInstance) (*TunnelRunner, error) {
 func (t *TunnelRunner) Start() error {
 	if t.cfg.DefaultRoute {
 		if err := t.routes.install(t.cfg.Name, t.remoteAddr.IP); err != nil {
+			t.routes.cleanup()
 			return err
+		}
+	}
+	if err := t.routes.installPrefixes(t.cfg.Name, t.cfg.PushedRoutes); err != nil {
+		t.routes.cleanup()
+		return err
+	}
+	if dns, ok := t.dev.(interface{ SetDNS([]string) error }); ok && len(t.cfg.PushedDNS) > 0 {
+		if err := dns.SetDNS(t.cfg.PushedDNS); err != nil {
+			t.routes.cleanup()
+			return fmt.Errorf("configure pushed DNS: %w", err)
 		}
 	}
 	t.wg.Add(3)
@@ -142,9 +162,14 @@ func (t *TunnelRunner) Stop() {
 	close(t.stopChan)
 	t.mu.Unlock()
 	_ = t.udpConn.Close()
+	if dns, ok := t.dev.(interface{ ResetDNS() error }); ok {
+		if err := dns.ResetDNS(); err != nil {
+			log.Printf("[AeroTUN] restore DNS on %s: %v", t.cfg.Name, err)
+		}
+	}
+	t.routes.cleanup()
 	_ = t.dev.Close()
 	t.wg.Wait()
-	t.routes.cleanup()
 }
 func (t *TunnelRunner) setError(err error) {
 	t.mu.Lock()
@@ -389,11 +414,7 @@ func validIPPacket(b []byte) bool {
 func (t *TunnelRunner) GetTelemetry() TunnelInstance {
 	t.mu.RLock()
 	inst := t.cfg
-	if _, ok := t.dev.(*nativeTun); ok {
-		inst.Backend = "tun"
-	} else {
-		inst.Backend = "veth"
-	}
+	inst.Backend = deviceBackend(t.dev)
 	if t.secure != nil {
 		inst.Handshakes = t.secure.handshakes.Load()
 	}
