@@ -65,6 +65,9 @@ parameter). The existing DNS servers are captured and restored on disconnect.
 Profile import accepts both a standalone client profile and the `profile` object
 inside the AeroHUB client-creation API response. If a profile is incomplete, the
 client names the missing field instead of showing a generic validation error.
+Client secrets are saved in a disk-only format and remain hidden from the client
+list API. Legacy clients missing persisted credentials are repaired when their
+profile is downloaded; import that newly downloaded profile to reconnect.
 
 ## Important design detail
 

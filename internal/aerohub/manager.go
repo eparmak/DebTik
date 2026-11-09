@@ -52,6 +52,7 @@ type Client struct {
 	Disabled      bool      `json:"disabled"`
 	Running       bool      `json:"running"`
 	Connected     bool      `json:"connected"`
+	ProfileReady  bool      `json:"profile_ready,omitempty"`
 	LastHandshake string    `json:"last_handshake,omitempty"`
 	CreatedAt     time.Time `json:"created_at"`
 }
@@ -80,9 +81,18 @@ type ClientProfile struct {
 }
 
 type diskState struct {
-	Config   Config   `json:"config"`
-	Clients  []Client `json:"clients"`
-	Revision uint64   `json:"revision"`
+	Config   Config         `json:"config"`
+	Clients  []storedClient `json:"clients"`
+	Revision uint64         `json:"revision"`
+}
+
+// Client hides credentials from API JSON. Persist them through this private
+// disk-only representation so they survive service restarts.
+type storedClient struct {
+	Client
+	PSK         string `json:"psk,omitempty"`
+	PrivateKey  string `json:"private_key,omitempty"`
+	ClientToken string `json:"client_token,omitempty"`
 }
 
 type Manager struct {
@@ -104,7 +114,9 @@ func NewManagerWithPath(path string, tunnels *aerotun.Manager) *Manager {
 				m.config = state.Config
 			}
 			m.revision = state.Revision
-			for _, c := range state.Clients {
+			for _, stored := range state.Clients {
+				c := stored.Client
+				c.PSK, c.PrivateKey, c.ClientToken = stored.PSK, stored.PrivateKey, stored.ClientToken
 				m.clients[c.ID] = c
 			}
 		}
@@ -196,8 +208,10 @@ func (m *Manager) ListClients() []Client {
 	defer m.mu.RUnlock()
 	out := make([]Client, 0, len(m.clients))
 	for _, c := range m.clients {
+		c.ProfileReady = c.PSK != "" && c.PrivateKey != "" && c.ClientToken != ""
 		c.PSK = ""
 		c.PrivateKey = ""
+		c.ClientToken = ""
 		if m.tunnels != nil {
 			if live, ok := m.tunnels.Get("aerohub-" + c.ID); ok {
 				c.Running, c.Connected, c.LastHandshake = live.Running, live.Connected, live.LastHandshake
@@ -352,19 +366,82 @@ func (m *Manager) SetClientDisabled(id string, disabled bool) error {
 	return nil
 }
 func (m *Manager) Profile(id string) (ClientProfile, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+	profile, _, err := m.ProfileWithCredentialRepair(id)
+	return profile, err
+}
+
+// ProfileWithCredentialRepair reissues credentials for legacy records whose
+// secrets were lost by the old disk format, then returns a usable profile.
+func (m *Manager) ProfileWithCredentialRepair(id string) (ClientProfile, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	c, ok := m.clients[id]
 	if !ok {
-		return ClientProfile{}, fmt.Errorf("client not found")
+		return ClientProfile{}, false, fmt.Errorf("client not found")
 	}
 	if c.Disabled {
-		return ClientProfile{}, fmt.Errorf("client is disabled")
+		return ClientProfile{}, false, fmt.Errorf("client is disabled")
 	}
 	if m.config.Endpoint == "" || m.config.ControlURL == "" {
-		return ClientProfile{}, fmt.Errorf("hub endpoint and HTTPS control URL must be configured")
+		return ClientProfile{}, false, fmt.Errorf("hub endpoint and HTTPS control URL must be configured")
 	}
-	return m.profileLocked(c), nil
+	reissued := c.PrivateKey == "" || c.PSK == "" || c.ClientToken == ""
+	if reissued {
+		if err := m.reissueCredentialsLocked(id, &c); err != nil {
+			return ClientProfile{}, false, err
+		}
+	}
+	return m.profileLocked(c), reissued, nil
+}
+
+func (m *Manager) reissueCredentialsLocked(id string, c *Client) error {
+	if m.tunnels == nil {
+		return fmt.Errorf("AeroTUN manager is unavailable; cannot reissue client credentials")
+	}
+	tunnelID := "aerohub-" + id
+	tunnel, ok := m.tunnels.Get(tunnelID)
+	if !ok {
+		return fmt.Errorf("AeroTUN peer configuration is missing; delete and recreate this client")
+	}
+	clientPrivate, clientPublic, err := aerotun.GenerateIdentity()
+	if err != nil {
+		return err
+	}
+	psk, err := aerotun.GenerateSecureKey()
+	if err != nil {
+		return err
+	}
+	tokenBytes := make([]byte, 32)
+	if _, err = rand.Read(tokenBytes); err != nil {
+		return err
+	}
+	previousClient := *c
+	previousTunnel := tunnel
+	previousRevision := m.revision
+	tunnel.PSK = psk
+	tunnel.PeerPublicKey = clientPublic
+	if _, err = m.tunnels.Save(tunnel); err != nil {
+		if _, rollbackErr := m.tunnels.Save(previousTunnel); rollbackErr != nil {
+			return fmt.Errorf("update AeroTUN peer credentials: %v; restoring previous peer also failed: %w", err, rollbackErr)
+		}
+		return fmt.Errorf("update AeroTUN peer credentials: %w", err)
+	}
+	c.PrivateKey = clientPrivate
+	c.PeerPublicKey = clientPublic
+	c.PSK = psk
+	c.ClientToken = hex.EncodeToString(tokenBytes)
+	m.clients[id] = *c
+	m.revision++
+	if err = m.saveLocked(); err != nil {
+		m.clients[id] = previousClient
+		m.revision = previousRevision
+		*c = previousClient
+		if _, rollbackErr := m.tunnels.Save(previousTunnel); rollbackErr != nil {
+			return fmt.Errorf("save reissued credentials: %v; restoring previous peer also failed: %w", err, rollbackErr)
+		}
+		return fmt.Errorf("save reissued credentials: %w", err)
+	}
+	return nil
 }
 func (m *Manager) ProfileForToken(token string) (ClientProfile, error) {
 	if len(token) != 64 {
@@ -399,7 +476,7 @@ func (m *Manager) saveLocked() error {
 	}
 	state := diskState{Config: m.config, Revision: m.revision}
 	for _, c := range m.clients {
-		state.Clients = append(state.Clients, c)
+		state.Clients = append(state.Clients, storedClient{Client: c, PSK: c.PSK, PrivateKey: c.PrivateKey, ClientToken: c.ClientToken})
 	}
 	b, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
@@ -427,7 +504,13 @@ func (m *Manager) saveLocked() error {
 	}
 	return os.Rename(f.Name(), m.path)
 }
-func publicClient(c Client) Client { c.PSK = ""; c.PrivateKey = ""; return c }
+func publicClient(c Client) Client {
+	c.ProfileReady = c.PSK != "" && c.PrivateKey != "" && c.ClientToken != ""
+	c.PSK = ""
+	c.PrivateKey = ""
+	c.ClientToken = ""
+	return c
+}
 func binaryIPv4(a netip.Addr) uint32 {
 	b := a.As4()
 	return uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])

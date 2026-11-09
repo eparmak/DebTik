@@ -77,7 +77,7 @@ func (s *Server) handleAeroHUBClientProfile(w http.ResponseWriter, r *http.Reque
 	if !requireAeroHUBAdmin(w, r) {
 		return
 	}
-	profile, err := s.vpnMgr.AeroHUB.Profile(r.PathValue("id"))
+	profile, reissued, err := s.vpnMgr.AeroHUB.ProfileWithCredentialRepair(r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
@@ -85,6 +85,9 @@ func (s *Server) handleAeroHUBClientProfile(w http.ResponseWriter, r *http.Reque
 	if err = s.attachAeroHUBTLSCA(&profile); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if reissued {
+		w.Header().Set("X-AeroHUB-Credentials-Reissued", "true")
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, profile)
