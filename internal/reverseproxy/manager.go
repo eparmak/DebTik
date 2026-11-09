@@ -235,14 +235,46 @@ func (m *Manager) SaveRule(r *Rule) (*Rule, error) {
 	if strings.TrimSpace(r.Name) == "" {
 		return nil, fmt.Errorf("rule name is required")
 	}
-	if strings.TrimSpace(r.TargetURL) == "" {
+	if strings.TrimSpace(r.TargetURL) == "" && len(r.Backends) == 0 {
 		return nil, fmt.Errorf("target URL is required")
 	}
-
-	targetURL, err := url.Parse(r.TargetURL)
-	if err != nil || targetURL.Scheme == "" || targetURL.Host == "" {
-		return nil, fmt.Errorf("target URL must be a valid absolute HTTP or HTTPS URL (e.g. http://10.0.0.5:8080 or http://example.com/app1)")
+	if len(r.Backends) > 0 {
+		valid := r.Backends[:0]
+		for _, b := range r.Backends {
+			if !b.Enabled {
+				continue
+			}
+			u, err := url.Parse(strings.TrimSpace(b.URL))
+			if err != nil || u.Scheme == "" || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+				return nil, fmt.Errorf("backend URL must be an absolute HTTP or HTTPS URL: %q", b.URL)
+			}
+			b.URL = u.String()
+			valid = append(valid, b)
+		}
+		if len(valid) == 0 {
+			return nil, fmt.Errorf("at least one enabled backend is required")
+		}
+		r.Backends = valid
+		if r.BalanceMode == "" {
+			r.BalanceMode = "round_robin"
+		}
+		if r.BalanceMode != "round_robin" && r.BalanceMode != "failover" {
+			return nil, fmt.Errorf("invalid backend strategy")
+		}
+		r.TargetURL = r.Backends[0].URL
+	} else {
+		targetURL, err := url.Parse(r.TargetURL)
+		if err != nil || targetURL.Scheme == "" || targetURL.Host == "" || (targetURL.Scheme != "http" && targetURL.Scheme != "https") {
+			return nil, fmt.Errorf("target URL must be a valid absolute HTTP or HTTPS URL")
+		}
+		if r.KeepAliveSecs < 0 || r.KeepAliveSecs > 600 {
+			return nil, fmt.Errorf("keep-alive seconds must be between 0 and 600")
+		}
 	}
+	if r.KeepAliveSecs < 0 || r.KeepAliveSecs > 600 {
+		return nil, fmt.Errorf("keep-alive seconds must be between 0 and 600")
+	}
+	r.KeepAlive = true
 
 	// Normalize Path prefix
 	cleanPath := path.Clean("/" + strings.TrimPrefix(strings.TrimSpace(r.Path), "/"))

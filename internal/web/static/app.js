@@ -18991,6 +18991,8 @@ function renderProxyRules(rules) {
     const stripBadge = r.strip_path ? '<span class="text-amber-400 text-[11px]">Yes</span>' : '<span class="text-slate-500 text-[11px]">No</span>';
 
     const requests = (r.stats && r.stats.requests) ? r.stats.requests.toLocaleString() : '0';
+    const backendList = r.backends?.length ? r.backends.filter(b => b.enabled !== false) : [{url:r.target_url}];
+    const targetSummary = backendList.length > 1 ? `${backendList.length} backends · ${r.balance_mode === 'failover' ? 'Failover' : 'Round robin'}` : (backendList[0]?.url || r.target_url || '');
 
     return `
       <tr class="hover:bg-slate-800/40 transition">
@@ -19009,8 +19011,8 @@ function renderProxyRules(rules) {
         <td class="py-3 px-4">
           ${pathBadge}
         </td>
-        <td class="py-3 px-4 font-mono text-slate-300 max-w-xs truncate" title="${escapeHtml(r.target_url || '')}">
-          <span class="text-emerald-400">→</span> ${escapeHtml(r.target_url || '')}
+        <td class="py-3 px-4 font-mono text-slate-300 max-w-xs truncate" title="${escapeHtml(backendList.map(b=>b.url).join('\n'))}">
+          <span class="text-emerald-400">→</span> ${escapeHtml(targetSummary)}
         </td>
         <td class="py-3 px-4 whitespace-nowrap">
           ${protoBadge}${certBadge}
@@ -19095,6 +19097,9 @@ function openAddProxyRuleModal() {
   document.getElementById('proxy-rule-domains').value = '';
   document.getElementById('proxy-rule-path').value = '/';
   document.getElementById('proxy-rule-target').value = '';
+  document.getElementById('proxy-rule-balance').value = 'round_robin';
+  document.getElementById('proxy-backends-list').innerHTML = '';
+  addProxyBackendRow('http://10.0.0.5:8080');
   document.getElementById('proxy-rule-proto').value = 'both';
   document.getElementById('proxy-rule-strip-path').checked = false;
   document.getElementById('proxy-rule-http-to-https').checked = false;
@@ -19128,6 +19133,9 @@ function openEditProxyRuleModal(id) {
   document.getElementById('proxy-rule-domains').value = (rule.domains || []).join(', ');
   document.getElementById('proxy-rule-path').value = rule.path || '/';
   document.getElementById('proxy-rule-target').value = rule.target_url || '';
+  document.getElementById('proxy-rule-balance').value = rule.balance_mode || 'round_robin';
+  document.getElementById('proxy-backends-list').innerHTML = '';
+  (rule.backends?.length ? rule.backends : [{url: rule.target_url, enabled: true}]).forEach(b => addProxyBackendRow(b.url, b.enabled !== false));
   document.getElementById('proxy-rule-proto').value = rule.protocol || 'both';
   document.getElementById('proxy-rule-strip-path').checked = !!rule.strip_path;
   document.getElementById('proxy-rule-http-to-https').checked = !!rule.http_to_https;
@@ -19140,6 +19148,15 @@ function openEditProxyRuleModal(id) {
   onProxyProtoChange();
 
   modal.classList.remove('hidden');
+}
+
+function addProxyBackendRow(url = '', enabled = true) {
+  const list = document.getElementById('proxy-backends-list');
+  if (!list) return;
+  const row = document.createElement('div');
+  row.className = 'flex items-center gap-2';
+  row.innerHTML = `<input type="url" placeholder="http://10.0.0.5:8080" value="${escapeHtml(url)}" class="proxy-backend-url min-w-0 flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-violet-500"><label class="flex items-center gap-1 text-[10px] text-slate-400"><input type="checkbox" class="proxy-backend-enabled" ${enabled ? 'checked' : ''}>On</label><button type="button" aria-label="Remove backend" onclick="this.parentElement.remove()" class="px-2 py-1.5 rounded bg-slate-800 hover:bg-rose-700 text-slate-300">−</button>`;
+  list.appendChild(row);
 }
 
 function closeProxyRuleModal() {
@@ -19155,6 +19172,9 @@ async function saveProxyRule(event) {
   const rawDomains = document.getElementById('proxy-rule-domains').value.trim();
   const pathVal = document.getElementById('proxy-rule-path').value.trim() || '/';
   const target = document.getElementById('proxy-rule-target').value.trim();
+  const backends = [...document.querySelectorAll('#proxy-backends-list .proxy-backend-url')].map(input => ({ url: input.value.trim(), enabled: input.parentElement.querySelector('.proxy-backend-enabled').checked }));
+  if (!backends.some(b => b.enabled && b.url)) { showToast('Backend Required','Add at least one enabled backend URL','error'); return; }
+  const balanceMode = document.getElementById('proxy-rule-balance').value;
   const proto = document.getElementById('proxy-rule-proto').value;
   const cert = document.getElementById('proxy-rule-cert').value;
   const stripPath = document.getElementById('proxy-rule-strip-path').checked;
@@ -19174,7 +19194,10 @@ async function saveProxyRule(event) {
     name,
     domains,
     path: pathVal,
-    target_url: target,
+    target_url: target || (backends.find(b => b.enabled)?.url || ''),
+    backends,
+    balance_mode: balanceMode,
+    keep_alive: true,
     protocol: proto,
     certificate: cert,
     strip_path: stripPath,

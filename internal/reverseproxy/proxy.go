@@ -2,6 +2,7 @@ package reverseproxy
 
 import (
 	"bufio"
+	"context"
 	"crypto/tls"
 	"fmt"
 	"html"
@@ -12,6 +13,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"debtik/internal/logging"
@@ -181,24 +183,87 @@ func (w *countingResponseWriter) ReadFrom(src io.Reader) (int64, error) {
 
 // NewProxyHandler creates an http.Handler that reverses-proxies traffic according to the rule.
 func NewProxyHandler(rule *Rule, onStats func(reqDelta, rxDelta, txDelta uint64)) (http.Handler, error) {
-	targetURL, err := url.Parse(rule.TargetURL)
-	if err != nil {
-		return nil, fmt.Errorf("invalid target URL %q: %w", rule.TargetURL, err)
+	backendURLs := make([]*url.URL, 0, len(rule.Backends))
+	for _, backend := range rule.Backends {
+		if backend.Enabled {
+			u, e := url.Parse(backend.URL)
+			if e != nil || u.Scheme == "" || u.Host == "" {
+				return nil, fmt.Errorf("invalid backend URL %q", backend.URL)
+			}
+			backendURLs = append(backendURLs, u)
+		}
 	}
+	if len(backendURLs) == 0 {
+		target, err := url.Parse(rule.TargetURL)
+		if err != nil || target.Scheme == "" || target.Host == "" {
+			return nil, fmt.Errorf("invalid target URL %q", rule.TargetURL)
+		}
+		backendURLs = append(backendURLs, target)
+	}
+	if rule.BalanceMode != "" && rule.BalanceMode != "round_robin" && rule.BalanceMode != "failover" {
+		return nil, fmt.Errorf("invalid backend strategy %q", rule.BalanceMode)
+	}
+	targetURL := backendURLs[0]
+	var nextBackend atomic.Uint64
+	keepAlive := rule.KeepAlive
+	if len(rule.Backends) == 0 && !rule.KeepAlive {
+		keepAlive = true
+	} // Legacy rules retain persistent upstream connections.
+	idleTimeout := 90 * time.Second
+	if rule.KeepAliveSecs > 0 {
+		idleTimeout = time.Duration(rule.KeepAliveSecs) * time.Second
+	}
+	if !keepAlive {
+		idleTimeout = 1 * time.Millisecond
+	}
+	type backendContextKey struct{}
+	selectedBackend := func() *url.URL {
+		if len(backendURLs) == 1 {
+			return backendURLs[0]
+		}
+		if rule.BalanceMode == "failover" {
+			for _, candidate := range backendURLs {
+				address := candidate.Host
+				if _, _, err := net.SplitHostPort(address); err != nil {
+					port := "80"
+					if candidate.Scheme == "https" {
+						port = "443"
+					}
+					address = net.JoinHostPort(candidate.Hostname(), port)
+				}
+				conn, err := net.DialTimeout("tcp", address, 500*time.Millisecond)
+				if err == nil {
+					_ = conn.Close()
+					return candidate
+				}
+			}
+			return backendURLs[0]
+		}
+		return backendURLs[(nextBackend.Add(1)-1)%uint64(len(backendURLs))]
+	}
+	_ = targetURL
 
 	transport := &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
+		Proxy:             http.ProxyFromEnvironment,
+		DisableKeepAlives: !keepAlive,
 		DialContext: (&net.Dialer{
 			Timeout:   15 * time.Second,
 			KeepAlive: 30 * time.Second,
 		}).DialContext,
 		MaxIdleConns:          100,
-		IdleConnTimeout:       90 * time.Second,
+		MaxIdleConnsPerHost:   32,
+		IdleConnTimeout:       idleTimeout,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
 	}
 
-	if rule.InsecureTLS || targetURL.Scheme == "https" {
+	needsTLS := rule.InsecureTLS
+	for _, backend := range backendURLs {
+		if backend.Scheme == "https" {
+			needsTLS = true
+		}
+	}
+	if needsTLS {
 		transport.TLSClientConfig = &tls.Config{
 			InsecureSkipVerify: rule.InsecureTLS,
 		}
@@ -207,7 +272,11 @@ func NewProxyHandler(rule *Rule, onStats func(reqDelta, rxDelta, txDelta uint64)
 	proxy := &httputil.ReverseProxy{
 		Transport: transport,
 		Director: func(req *http.Request) {
-			dest := BuildTargetURL(targetURL, rule.Path, req.URL.Path, req.URL.RawQuery, rule.StripPath)
+			backend, ok := req.Context().Value(backendContextKey{}).(*url.URL)
+			if !ok {
+				backend = targetURL
+			}
+			dest := BuildTargetURL(backend, rule.Path, req.URL.Path, req.URL.RawQuery, rule.StripPath)
 
 			req.URL.Scheme = dest.Scheme
 			req.URL.Host = dest.Host
@@ -217,7 +286,7 @@ func NewProxyHandler(rule *Rule, onStats func(reqDelta, rxDelta, txDelta uint64)
 
 			origHost := req.Host
 			if !rule.PreserveHost {
-				req.Host = targetURL.Host
+				req.Host = backend.Host
 			}
 
 			// Forwarded headers
@@ -257,8 +326,10 @@ func NewProxyHandler(rule *Rule, onStats func(reqDelta, rxDelta, txDelta uint64)
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		backend := selectedBackend()
+		r = r.WithContext(context.WithValue(r.Context(), backendContextKey{}, backend))
 		cw := &countingResponseWriter{ResponseWriter: w, statusCode: http.StatusOK}
-		
+
 		var rxBytes uint64
 		if r.ContentLength > 0 {
 			rxBytes = uint64(r.ContentLength)

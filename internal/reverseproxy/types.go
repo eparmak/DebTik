@@ -20,14 +20,23 @@ type RuleStats struct {
 	LastAccess    time.Time `json:"last_access,omitempty"`
 }
 
+type Backend struct {
+	URL     string `json:"url"`
+	Enabled bool   `json:"enabled"`
+}
+
 // Rule represents a single routing rule for the reverse proxy.
 type Rule struct {
 	ID            string            `json:"id"`
 	Name          string            `json:"name"`
 	Enabled       bool              `json:"enabled"`
-	Domains       []string          `json:"domains"`                  // Hostnames or IPs to match (e.g. "example.com", "app.local", "*")
-	Path          string            `json:"path"`                     // Inbound path prefix to match (e.g. "/" or "/app1")
-	TargetURL     string            `json:"target_url"`               // Backend target URL (e.g. "http://example.com/app1" or "http://10.0.0.5:8080")
+	Domains       []string          `json:"domains"`    // Hostnames or IPs to match (e.g. "example.com", "app.local", "*")
+	Path          string            `json:"path"`       // Inbound path prefix to match (e.g. "/" or "/app1")
+	TargetURL     string            `json:"target_url"` // Backend target URL (e.g. "http://example.com/app1" or "http://10.0.0.5:8080")
+	Backends      []Backend         `json:"backends,omitempty"`
+	BalanceMode   string            `json:"balance_mode,omitempty"` // round_robin or failover
+	KeepAlive     bool              `json:"keep_alive"`
+	KeepAliveSecs int               `json:"keep_alive_seconds,omitempty"`
 	StripPath     bool              `json:"strip_path"`               // Whether to strip the inbound path prefix before forwarding
 	PreserveHost  bool              `json:"preserve_host"`            // If true, forward client Host header; else use TargetURL host
 	Protocol      string            `json:"protocol"`                 // "http", "https", "both"

@@ -13994,10 +13994,10 @@
           </div>
         </div>
 
-        <div>
-          <label class="block text-xs font-semibold text-slate-300 mb-1">Target Backend URL *</label>
-          <input type="text" id="proxy-rule-target" placeholder="e.g. http://10.0.0.5:8080 or http://example.com/app1" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-violet-500">
-          <p class="text-[10px] text-slate-500 mt-1">Can be internal IP or external domain, with or without subfolder.</p>
+        <div class="rounded-xl border border-slate-800 bg-slate-950/40 p-3 space-y-3">
+          <div class="flex items-center justify-between gap-3"><div><label class="block text-xs font-semibold text-slate-300">Backends *</label><p class="text-[10px] text-slate-500">Persistent upstream connections use keep-alive.</p></div><div class="flex items-center gap-2"><select id="proxy-rule-balance" class="bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-white"><option value="round_robin">Load balance · Round robin</option><option value="failover">Failover · ordered</option></select><button type="button" onclick="addProxyBackendRow()" class="px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold">＋ Add backend</button></div></div>
+          <div id="proxy-backends-list" class="space-y-2"></div>
+          <input type="hidden" id="proxy-rule-target">
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
