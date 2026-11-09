@@ -65,6 +65,7 @@ public class AeroHubVpnService extends VpnService implements AeroTunnel.Listener
             Builder builder = new Builder();
             builder.setSession("AeroHUB: " + activeProfile.name);
             builder.setMtu(activeProfile.mtu);
+            builder.setBlocking(true);
 
             // IP Address (e.g. "10.230.0.2/32" or "10.230.0.2")
             String ipStr = activeProfile.localAddress;
@@ -128,6 +129,7 @@ public class AeroHubVpnService extends VpnService implements AeroTunnel.Listener
     }
 
     private void stopVpn(boolean causedByError) {
+        if (!isRunning) return;
         isRunning = false;
         if (tunnel != null) {
             tunnel.stop();

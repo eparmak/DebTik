@@ -42,7 +42,7 @@ public class AeroTunnel implements Runnable {
     private byte[] txPrefix;
     private byte[] rxKey;
     private byte[] rxPrefix;
-    private long txCounter = 0;
+    private final AtomicLong txCounter = new AtomicLong(0);
     private boolean serverCompression = false;
 
     public interface Listener {
@@ -123,9 +123,23 @@ public class AeroTunnel implements Runnable {
 
             // TX Loop: Read from TUN and send encrypted packets to UDP
             byte[] packetBuffer = new byte[profile.mtu + 100];
+            log("AeroTUN tunnel active and listening for traffic.");
             while (running.get()) {
-                int len = in.read(packetBuffer);
-                if (len <= 0) break;
+                int len;
+                try {
+                    len = in.read(packetBuffer);
+                } catch (Exception e) {
+                    if (!running.get()) break;
+                    log("TUN read exception: " + e.getMessage());
+                    break;
+                }
+                if (len < 0) {
+                    log("TUN interface reached EOF (len=" + len + ")");
+                    break;
+                }
+                if (len == 0) {
+                    continue;
+                }
 
                 sendDataPacket(packetBuffer, len);
             }
@@ -138,13 +152,14 @@ public class AeroTunnel implements Runnable {
                 listener.onError(errStr);
             }
         } finally {
-            running.set(false);
+            boolean wasRunning = running.getAndSet(false);
+            log("Tunnel worker finished (wasRunning=" + wasRunning + ")");
             if (socket != null) {
                 try { socket.close(); } catch (Exception ignored) {}
             }
             try { if (in != null) in.close(); } catch (Exception ignored) {}
             try { if (out != null) out.close(); } catch (Exception ignored) {}
-            if (listener != null) {
+            if (listener != null && wasRunning) {
                 listener.onDisconnected();
             }
         }
@@ -357,7 +372,7 @@ public class AeroTunnel implements Runnable {
 
     private void sendDataPacket(byte[] payload, int len) {
         try {
-            long counter = ++txCounter;
+            long counter = txCounter.incrementAndGet();
 
             // XChaCha nonce: 16 bytes txPrefix + 8 bytes counter
             byte[] nonce = new byte[24];
@@ -449,7 +464,7 @@ public class AeroTunnel implements Runnable {
                 Thread.sleep(25000);
                 if (!running.get()) break;
 
-                long counter = ++txCounter;
+                long counter = txCounter.incrementAndGet();
                 byte[] nonce = new byte[24];
                 System.arraycopy(txPrefix, 0, nonce, 0, 16);
                 ByteBuffer.wrap(nonce, 16, 8).order(ByteOrder.BIG_ENDIAN).putLong(counter);
