@@ -26,7 +26,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-	"unsafe"
 
 	"debtik/internal/aerohub"
 	"debtik/internal/aerotun"
@@ -194,7 +193,7 @@ func (a *app) setStatus(s string) {
 		if isErr {
 			title = "AeroHUB Error"
 		}
-		showBalloon(title, s, isErr)
+		showNotification(title, s, isErr)
 	}
 }
 
@@ -684,85 +683,6 @@ func (a *app) disconnect() {
 	a.refreshMenu()
 }
 func (a *app) clearRunner() { a.mu.Lock(); a.runner = nil; a.mu.Unlock(); a.refreshMenu() }
-
-var (
-	u32                       = windows.NewLazySystemDLL("user32.dll")
-	pFindWindowEx             = u32.NewProc("FindWindowExW")
-	pGetWindowThreadProcessId = u32.NewProc("GetWindowThreadProcessId")
-	s32                       = windows.NewLazySystemDLL("shell32.dll")
-	pShellNotifyIcon          = s32.NewProc("Shell_NotifyIconW")
-)
-
-type notifyIconData struct {
-	Size                       uint32
-	Wnd                        windows.Handle
-	ID, Flags, CallbackMessage uint32
-	Icon                       windows.Handle
-	Tip                        [128]uint16
-	State, StateMask           uint32
-	Info                       [256]uint16
-	Timeout, Version           uint32
-	InfoTitle                  [64]uint16
-	InfoFlags                  uint32
-	GuidItem                   windows.GUID
-	BalloonIcon                windows.Handle
-}
-
-func findTrayWindow() windows.Handle {
-	classNamePtr, _ := windows.UTF16PtrFromString("SystrayClass")
-	myPID := uint32(os.Getpid())
-	var hwnd uintptr
-	for {
-		hwnd, _, _ = pFindWindowEx.Call(0, hwnd, uintptr(unsafe.Pointer(classNamePtr)), 0)
-		if hwnd == 0 {
-			break
-		}
-		var pid uint32
-		pGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
-		if pid == myPID {
-			return windows.Handle(hwnd)
-		}
-	}
-	return 0
-}
-
-func showBalloon(title, text string, isError bool) {
-	hwnd := findTrayWindow()
-	if hwnd == 0 {
-		return
-	}
-	var nid notifyIconData
-	nid.Size = uint32(unsafe.Sizeof(nid))
-	nid.Wnd = hwnd
-	nid.ID = 100
-	nid.Flags = 0x00000010 // NIF_INFO
-
-	titleRunes := []rune(title)
-	if len(titleRunes) > 60 {
-		titleRunes = append(titleRunes[:57], '.', '.', '.')
-	}
-	textRunes := []rune(text)
-	if len(textRunes) > 250 {
-		textRunes = append(textRunes[:247], '.', '.', '.')
-	}
-
-	copyUTF16(nid.InfoTitle[:], string(titleRunes))
-	copyUTF16(nid.Info[:], string(textRunes))
-	if isError {
-		nid.InfoFlags = 0x00000003 // NIIF_ERROR
-	} else {
-		nid.InfoFlags = 0x00000001 // NIIF_INFO
-	}
-	nid.Timeout = 3000
-
-	const NIM_MODIFY = 0x00000001
-	pShellNotifyIcon.Call(uintptr(NIM_MODIFY), uintptr(unsafe.Pointer(&nid)))
-}
-
-func copyUTF16(dst []uint16, src string) {
-	u := windows.StringToUTF16(src)
-	copy(dst, u)
-}
 
 func (a *app) notifyError(err error) {
 	log.Printf("ERROR: %v", err)
