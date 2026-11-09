@@ -2288,7 +2288,7 @@
             <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
               <label class="text-slate-300">Public UDP hostname/IP<input id="aerohub-endpoint" class="mt-1 w-full bg-slate-800 rounded p-2" placeholder="vpn.example.com"></label>
               <label class="text-slate-300">HTTPS control URL<input id="aerohub-control-url" class="mt-1 w-full bg-slate-800 rounded p-2" placeholder="https://router.example.com:4443"></label>
-              <label class="text-slate-300">Control URL trust CA<select id="aerohub-tls-ca" class="mt-1 w-full bg-slate-800 rounded p-2"><option value="">Use Windows/system trust store</option></select><span class="block text-[10px] text-slate-500 mt-1">Selected CA is included in client profiles.</span></label>
+              <label class="text-slate-300">Control URL trust CA<select id="aerohub-tls-ca" class="mt-1 w-full bg-slate-800 text-white rounded p-2"><option value="">Use Windows/system trust store</option></select><span id="aerohub-tls-ca-status" class="block text-[10px] text-slate-500 mt-1">Loading CA certificates…</span></label>
               <label class="flex items-start gap-2 text-slate-300 md:col-span-2"><input id="aerohub-ignore-tls-verify" type="checkbox" class="mt-0.5 rounded bg-slate-800 border-slate-700" onchange="document.getElementById('aerohub-tls-ca').disabled=this.checked"><span><span class="font-semibold">Ignore Control URL certificate verification</span><span class="block text-[10px] text-amber-300 mt-1">Disables HTTPS server identity checks for AeroHUB client policy sync.</span></span></label>
               <label class="text-slate-300">Tunnel address pool<input id="aerohub-network" class="mt-1 w-full bg-slate-800 rounded p-2" placeholder="10.230.0.0/16"></label>
               <label class="text-slate-300">First UDP port<input id="aerohub-port" type="number" min="1024" max="64535" class="mt-1 w-full bg-slate-800 rounded p-2"></label>
@@ -14310,6 +14310,6 @@
   </div>
 
   <datalist id="fw-addrlist-datalist"></datalist>
-  <script src="app.js?v=35.0"></script>
+  <script src="app.js?v=36.0"></script>
 </body>
 </html>

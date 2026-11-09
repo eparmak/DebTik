@@ -8655,12 +8655,24 @@ async function loadAeroHUB() {
     if (!configRes.ok || !clientsRes.ok) throw new Error('Unable to load AeroHUB configuration');
     state.aerohubConfig = await configRes.json();
     state.aerohubClients = await clientsRes.json() || [];
-    let certificates = [];
-    try { const certRes = await fetch(`${API_BASE}/certificates`); if (certRes.ok) certificates = await certRes.json() || []; } catch (_) {}
+    let certificates = [], certificateLoadError = '';
+    try {
+      const certRes = await fetch(`${API_BASE}/certificates`);
+      if (!certRes.ok) throw new Error(`Certificates API returned HTTP ${certRes.status}`);
+      certificates = await certRes.json();
+      if (!Array.isArray(certificates)) throw new Error('Certificates API returned an invalid list');
+    } catch (err) { certificateLoadError = err.message || 'Could not load certificates'; }
     const caSelect = document.getElementById('aerohub-tls-ca');
     if (caSelect) {
-      const caOptions = certificates.filter(cert => cert.is_ca).map(cert => `<option value="${escapeHtml(cert.name)}">${escapeHtml(cert.name)}${cert.common_name ? ` — ${escapeHtml(cert.common_name)}` : ''}</option>`).join('');
-      caSelect.innerHTML = '<option value="">Use Windows/system trust store</option>' + caOptions;
+      const caCertificates = certificates.filter(cert => cert.is_ca || String(cert.type || '').toLowerCase() === 'ca');
+      const caOptions = caCertificates.map(cert => `<option value="${escapeHtml(cert.name)}" class="bg-slate-800 text-white">${escapeHtml(cert.name)}${cert.common_name ? ` — ${escapeHtml(cert.common_name)}` : ''}</option>`).join('');
+      const fallback = certificateLoadError ? `<option value="" disabled>CA list unavailable (${escapeHtml(certificateLoadError)})</option>` : caCertificates.length ? '' : '<option value="" disabled>No CA certificates found</option>';
+      caSelect.innerHTML = '<option value="" class="bg-slate-800 text-white">Use Windows/system trust store</option>' + caOptions + fallback;
+      const caStatus = document.getElementById('aerohub-tls-ca-status');
+      if (caStatus) {
+        caStatus.textContent = certificateLoadError ? `CA list error: ${certificateLoadError}` : `${caCertificates.length} CA certificate${caCertificates.length === 1 ? '' : 's'} available. Selected CA is included in client profiles.`;
+        caStatus.className = `block text-[10px] mt-1 ${certificateLoadError ? 'text-rose-300' : 'text-slate-500'}`;
+      }
     }
     const c = state.aerohubConfig;
     document.getElementById('aerohub-endpoint').value = c.endpoint || '';

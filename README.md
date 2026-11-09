@@ -2,7 +2,7 @@
 
 DebTik is a network router appliance with an embedded web interface, REST API and RouterOS-style CLI. It manages network interfaces, routing, firewall/NAT, DHCP/DNS, WireGuard, IPsec, PPP, VRRP and AeroTUN. AeroTUN v3 uses pinned peer identities and encrypted tunnels; it works with native TUN or a veth fallback when `/dev/net/tun` is unavailable.
 
-Current release: **1.8.44**. See [release notes](docs/release-1.8.44.md) for AeroHUB credential persistence and profile recovery.
+Current release: **1.8.45**. See [release notes](docs/release-1.8.45.md) for the AeroHUB CA selector visibility and diagnostics fix.
 
 ## Install
 
