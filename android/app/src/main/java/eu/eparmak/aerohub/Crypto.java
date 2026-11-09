@@ -1,0 +1,248 @@
+package eu.eparmak.aerohub;
+
+import javax.crypto.Cipher;
+import javax.crypto.Mac;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+import java.math.BigInteger;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.security.MessageDigest;
+import java.util.Arrays;
+
+public class Crypto {
+    private static final BigInteger P = BigInteger.valueOf(2).pow(255).subtract(BigInteger.valueOf(19));
+    private static final BigInteger A24 = BigInteger.valueOf(121665);
+
+    public static byte[] decodeKey(String s) {
+        if (s == null) return new byte[32];
+        s = s.trim();
+        // Hex
+        if (s.length() == 64 && s.matches("^[0-9a-fA-F]+$")) {
+            byte[] out = new byte[32];
+            for (int i = 0; i < 32; i++) {
+                out[i] = (byte) Integer.parseInt(s.substring(i * 2, i * 2 + 2), 16);
+            }
+            return out;
+        }
+        // Base64
+        try {
+            byte[] b = android.util.Base64.decode(s, android.util.Base64.DEFAULT);
+            if (b.length == 32) return b;
+        } catch (Exception ignored) {}
+        return new byte[32];
+    }
+
+    private static BigInteger decodeU(byte[] u) {
+        byte[] copy = new byte[32];
+        for (int i = 0; i < 32; i++) copy[i] = u[31 - i];
+        copy[0] &= 0x7F;
+        return new BigInteger(1, copy);
+    }
+
+    private static byte[] encodeU(BigInteger u) {
+        byte[] b = u.toByteArray();
+        byte[] out = new byte[32];
+        int len = Math.min(b.length, 32);
+        for (int i = 0; i < len; i++) {
+            out[i] = b[b.length - 1 - i];
+        }
+        return out;
+    }
+
+    public static byte[] x25519(byte[] scalar, byte[] u) {
+        byte[] k = Arrays.copyOf(scalar, 32);
+        k[0] &= 248;
+        k[31] &= 127;
+        k[31] |= 64;
+
+        BigInteger x1 = decodeU(u);
+        BigInteger x2 = BigInteger.ONE;
+        BigInteger z2 = BigInteger.ZERO;
+        BigInteger x3 = x1;
+        BigInteger z3 = BigInteger.ONE;
+        int swap = 0;
+
+        for (int t = 254; t >= 0; t--) {
+            int kt = (k[t / 8] >>> (t % 8)) & 1;
+            swap ^= kt;
+            if (swap == 1) {
+                BigInteger tmp = x2; x2 = x3; x3 = tmp;
+                tmp = z2; z2 = z3; z3 = tmp;
+            }
+            swap = kt;
+
+            BigInteger A = x2.add(z2).mod(P);
+            BigInteger AA = A.multiply(A).mod(P);
+            BigInteger B = x2.subtract(z2).mod(P);
+            BigInteger BB = B.multiply(B).mod(P);
+            BigInteger E = AA.subtract(BB).mod(P);
+            BigInteger C = x3.add(z3).mod(P);
+            BigInteger D = x3.subtract(z3).mod(P);
+            BigInteger DA = D.multiply(A).mod(P);
+            BigInteger CB = C.multiply(B).mod(P);
+
+            x3 = DA.add(CB).mod(P); x3 = x3.multiply(x3).mod(P);
+            z3 = DA.subtract(CB).mod(P); z3 = z3.multiply(z3).mod(P); z3 = x1.multiply(z3).mod(P);
+            x2 = AA.multiply(BB).mod(P);
+            z2 = AA.add(A24.multiply(E)).mod(P); z2 = E.multiply(z2).mod(P);
+        }
+        if (swap == 1) {
+            BigInteger tmp = x2; x2 = x3; x3 = tmp;
+            tmp = z2; z2 = z3; z3 = tmp;
+        }
+
+        return encodeU(x2.multiply(z2.modInverse(P)).mod(P));
+    }
+
+    private static int rotl(int v, int c) {
+        return (v << c) | (v >>> (32 - c));
+    }
+
+    private static void quarterRound(int[] s, int a, int b, int c, int d) {
+        s[a] += s[b]; s[d] = rotl(s[d] ^ s[a], 16);
+        s[c] += s[d]; s[b] = rotl(s[b] ^ s[c], 12);
+        s[a] += s[b]; s[d] = rotl(s[d] ^ s[a], 8);
+        s[c] += s[d]; s[b] = rotl(s[b] ^ s[c], 7);
+    }
+
+    public static byte[] hchacha20(byte[] key, byte[] nonce16) {
+        int[] s = new int[16];
+        s[0] = 0x61707865; s[1] = 0x3320646e; s[2] = 0x79622d32; s[3] = 0x6b206574;
+        ByteBuffer kb = ByteBuffer.wrap(key).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < 8; i++) s[4 + i] = kb.getInt();
+        ByteBuffer nb = ByteBuffer.wrap(nonce16).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 0; i < 4; i++) s[12 + i] = nb.getInt();
+
+        for (int i = 0; i < 10; i++) {
+            quarterRound(s, 0, 4, 8, 12);
+            quarterRound(s, 1, 5, 9, 13);
+            quarterRound(s, 2, 6, 10, 14);
+            quarterRound(s, 3, 7, 11, 15);
+            quarterRound(s, 0, 5, 10, 15);
+            quarterRound(s, 1, 6, 11, 12);
+            quarterRound(s, 2, 7, 8, 13);
+            quarterRound(s, 3, 4, 9, 14);
+        }
+
+        ByteBuffer out = ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN);
+        out.putInt(s[0]); out.putInt(s[1]); out.putInt(s[2]); out.putInt(s[3]);
+        out.putInt(s[12]); out.putInt(s[13]); out.putInt(s[14]); out.putInt(s[15]);
+        return out.array();
+    }
+
+    public static byte[] xchacha20Poly1305Encrypt(byte[] key, byte[] nonce24, byte[] plaintext, byte[] ad) throws Exception {
+        byte[] subkey = hchacha20(key, Arrays.copyOfRange(nonce24, 0, 16));
+        byte[] subnonce = new byte[12];
+        System.arraycopy(nonce24, 16, subnonce, 4, 8);
+
+        Cipher cipher = Cipher.getInstance("ChaCha20-Poly1305/None/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(subkey, "ChaCha20"), new IvParameterSpec(subnonce));
+        if (ad != null && ad.length > 0) cipher.updateAAD(ad);
+        return cipher.doFinal(plaintext);
+    }
+
+    public static byte[] xchacha20Poly1305Decrypt(byte[] key, byte[] nonce24, byte[] ciphertext, byte[] ad) throws Exception {
+        byte[] subkey = hchacha20(key, Arrays.copyOfRange(nonce24, 0, 16));
+        byte[] subnonce = new byte[12];
+        System.arraycopy(nonce24, 16, subnonce, 4, 8);
+
+        Cipher cipher = Cipher.getInstance("ChaCha20-Poly1305/None/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(subkey, "ChaCha20"), new IvParameterSpec(subnonce));
+        if (ad != null && ad.length > 0) cipher.updateAAD(ad);
+        return cipher.doFinal(ciphertext);
+    }
+
+    public static byte[] chacha20Poly1305Encrypt(byte[] key, byte[] nonce12, byte[] plaintext, byte[] ad) throws Exception {
+        Cipher cipher = Cipher.getInstance("ChaCha20-Poly1305/None/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "ChaCha20"), new IvParameterSpec(nonce12));
+        if (ad != null && ad.length > 0) cipher.updateAAD(ad);
+        return cipher.doFinal(plaintext);
+    }
+
+    public static byte[] chacha20Poly1305Decrypt(byte[] key, byte[] nonce12, byte[] ciphertext, byte[] ad) throws Exception {
+        Cipher cipher = Cipher.getInstance("ChaCha20-Poly1305/None/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "ChaCha20"), new IvParameterSpec(nonce12));
+        if (ad != null && ad.length > 0) cipher.updateAAD(ad);
+        return cipher.doFinal(ciphertext);
+    }
+
+    public static byte[] hmacSha256(byte[] key, byte[] data) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(key, "HmacSHA256"));
+            return mac.doFinal(data);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    public static byte[] sha256(byte[]... parts) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            for (byte[] p : parts) if (p != null) md.update(p);
+            return md.digest();
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    public static byte[] hkdf(byte[] ikm, byte[] salt, byte[] info, int len) {
+        if (salt == null || salt.length == 0) salt = new byte[32];
+        byte[] prk = hmacSha256(salt, ikm);
+        byte[] t = new byte[0];
+        byte[] okm = new byte[len];
+        int pos = 0;
+        int counter = 1;
+        while (pos < len) {
+            ByteBuffer buf = ByteBuffer.allocate(t.length + (info != null ? info.length : 0) + 1);
+            buf.put(t);
+            if (info != null) buf.put(info);
+            buf.put((byte) counter++);
+            t = hmacSha256(prk, buf.array());
+            int toCopy = Math.min(t.length, len - pos);
+            System.arraycopy(t, 0, okm, pos, toCopy);
+            pos += toCopy;
+        }
+        return okm;
+    }
+
+    // LZ4 Block Decompressor
+    public static int lz4Decompress(byte[] src, int srcOffset, int srcLen, byte[] dst, int dstOffset, int maxDstLen) {
+        int s = srcOffset, sEnd = srcOffset + srcLen;
+        int d = dstOffset, dEnd = dstOffset + maxDstLen;
+
+        while (s < sEnd) {
+            int token = src[s++] & 0xFF;
+            int litLen = token >>> 4;
+            if (litLen == 15) {
+                int b;
+                while ((b = (src[s++] & 0xFF)) == 255) litLen += 255;
+                litLen += b;
+            }
+            if (s + litLen > sEnd || d + litLen > dEnd) return -1;
+            System.arraycopy(src, s, dst, d, litLen);
+            s += litLen;
+            d += litLen;
+
+            if (s >= sEnd) break;
+
+            int offset = (src[s++] & 0xFF) | ((src[s++] & 0xFF) << 8);
+            if (offset == 0 || offset > (d - dstOffset)) return -1;
+
+            int matchLen = (token & 0x0F) + 4;
+            if (matchLen == 19) {
+                int b;
+                while ((b = (src[s++] & 0xFF)) == 255) matchLen += 255;
+                matchLen += b;
+            }
+            if (d + matchLen > dEnd) return -1;
+
+            int matchSrc = d - offset;
+            for (int i = 0; i < matchLen; i++) {
+                dst[d++] = dst[matchSrc++];
+            }
+        }
+        return d - dstOffset;
+    }
+}

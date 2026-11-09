@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AeroHUB</string>
+    <string name="app_subtitle">Fast Encrypted AeroTUN Tunnel</string>
+    <string name="status_disconnected">DISCONNECTED</string>
+    <string name="status_connecting">CONNECTING…</string>
+    <string name="status_connected">CONNECTED</string>
+    <string name="status_reconnecting">RECONNECTING…</string>
+    <string name="btn_connect">Connect</string>
+    <string name="btn_disconnect">Disconnect</string>
+    <string name="btn_import_file">Import .json</string>
+    <string name="btn_paste_json">Paste Config</string>
+    <string name="label_profile">Active Profile</string>
+    <string name="label_no_profile">No profile loaded. Import a client profile from DebTik AeroHUB to get started.</string>
+    <string name="label_server">Hub Server</string>
+    <string name="label_tunnel_ip">Tunnel IP</string>
+    <string name="label_compression">Compression</string>
+    <string name="label_traffic">Data Transferred</string>
+</resources>

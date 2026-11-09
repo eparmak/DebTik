@@ -77,6 +77,23 @@ Client secrets are saved in a disk-only format and remain hidden from the client
 list API. Legacy clients missing persisted credentials are repaired when their
 profile is downloaded; import that newly downloaded profile to reconnect.
 
+## Android client
+
+Build the package or use the embedded APK:
+
+```sh
+./scripts/build-aerohub-android.sh
+```
+
+The output is `dist/aerohub-client-android.apk` (and `dist/aerohub-android-src.zip`).
+The signed APK is also served directly by the router web interface at
+`/aerohub-client-android.apk` and downloadable from **VPN → AeroHUB**.
+
+Install the APK on Android 8.0+ (API 26+). Tap **Import .json** to select the downloaded
+client profile or tap **Paste Config** to paste its JSON text. Tap **Connect** to start
+the Android `VpnService` tunnel. Realtime stats, live data rate, and Adaptive LZ4
+compression status are displayed on the main dashboard and ongoing system notification.
+
 ## Important design detail
 
 The current AeroHUB address pool and pushed-route policy are IPv4-only. The current AeroTUN v3 transport pins one peer per tunnel listener. AeroHUB
