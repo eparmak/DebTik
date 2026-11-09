@@ -18191,11 +18191,11 @@ function openEditServiceModal(serviceName, currentPort, isDisabled, currentCert 
   const certSelect = document.getElementById('modal-service-cert-select');
 
   if (serviceName === 'www') {
-    hintEl.textContent = 'Default HTTP web port: 80';
+    hintEl.textContent = 'Default HTTP management port: 8080 (reverse proxy uses port 80)';
     warnEl.classList.remove('hidden');
     certGroup.classList.add('hidden');
   } else if (serviceName === 'www-ssl') {
-    hintEl.textContent = 'Default HTTPS web port: 443';
+    hintEl.textContent = 'Default HTTPS management port: 4443 (reverse proxy uses port 443)';
     warnEl.classList.remove('hidden');
     certGroup.classList.remove('hidden');
 
@@ -18285,7 +18285,7 @@ async function toggleServiceState(serviceName, newDisabled) {
     const sslSvc = (state.services || []).find(s => s.name === 'www-ssl');
     if (!sslSvc || !sslSvc.certificate) {
       showToast('Certificate Required', 'Please assign an SSL/TLS certificate to www-ssl before enabling HTTPS.', 'warning');
-      openEditServiceModal('www-ssl', sslSvc ? sslSvc.port : 443, false, '');
+      openEditServiceModal('www-ssl', sslSvc ? sslSvc.port : 4443, false, '');
       return;
     }
   }

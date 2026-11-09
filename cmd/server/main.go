@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -197,6 +198,7 @@ func main() {
 	// Standalone HTTPS Proxy listener when www-ssl is disabled
 	var (
 		proxyHTTPSServer  *http.Server
+		proxyHTTPServer   *http.Server
 		proxyHTTPSMu      sync.Mutex
 		proxyHTTPSRunning bool
 	)
@@ -213,12 +215,6 @@ func main() {
 			proxyHTTPSServer = nil
 		}
 
-		// If www-ssl service is running, port 443 is already served by it
-		sslSvc, ok := servicesMgr.GetService("www-ssl")
-		if ok && !sslSvc.Disabled {
-			return nil
-		}
-
 		cfg := proxyMgr.GetConfig()
 		if !cfg.Enabled || cfg.HTTPSPort <= 0 {
 			return nil
@@ -229,9 +225,18 @@ func main() {
 		}
 
 		listenAddr := fmt.Sprintf(":%d", cfg.HTTPSPort)
+		proxyOnly := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/.well-known/acme-challenge/") {
+				srv.ServeHTTP(w, r)
+				return
+			}
+			if !proxyMgr.HandleHTTP(w, r) {
+				http.NotFound(w, r)
+			}
+		})
 		newSrv := &http.Server{
 			Addr:         listenAddr,
-			Handler:      srv,
+			Handler:      proxyOnly,
 			TLSConfig:    tlsConfig,
 			ReadTimeout:  60 * time.Second,
 			WriteTimeout: 60 * time.Second,
@@ -255,11 +260,55 @@ func main() {
 		}()
 		return nil
 	}
+	startOrRestartProxyHTTP := func() error {
+		proxyHTTPSMu.Lock()
+		defer proxyHTTPSMu.Unlock()
+		if proxyHTTPServer != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = proxyHTTPServer.Shutdown(ctx)
+			cancel()
+			proxyHTTPServer = nil
+		}
+		cfg := proxyMgr.GetConfig()
+		if !cfg.Enabled || cfg.HTTPPort <= 0 {
+			return nil
+		}
+		addr := fmt.Sprintf(":%d", cfg.HTTPPort)
+		h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/.well-known/acme-challenge/") {
+				srv.ServeHTTP(w, r)
+				return
+			}
+			if !proxyMgr.HandleHTTP(w, r) {
+				http.NotFound(w, r)
+			}
+		})
+		listener, err := net.Listen("tcp", addr)
+		if err != nil {
+			return err
+		}
+		proxyHTTPServer = &http.Server{Addr: addr, Handler: h, ReadTimeout: 60 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 120 * time.Second}
+		go func(server *http.Server, l net.Listener) {
+			log.Printf("[Proxy-HTTP] Reverse proxy listener on %s", addr)
+			if e := server.Serve(l); e != nil && e != http.ErrServerClosed {
+				log.Printf("[Proxy-HTTP] listener error: %v", e)
+			}
+		}(proxyHTTPServer, listener)
+		return nil
+	}
+	if err := startOrRestartProxyHTTP(); err != nil {
+		log.Printf("Reverse proxy HTTP listener failed: %v", err)
+	}
 	defer func() {
 		proxyHTTPSMu.Lock()
 		if proxyHTTPSServer != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			_ = proxyHTTPSServer.Shutdown(ctx)
+			cancel()
+		}
+		if proxyHTTPServer != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = proxyHTTPServer.Shutdown(ctx)
 			cancel()
 		}
 		proxyHTTPSMu.Unlock()
@@ -354,11 +403,10 @@ func main() {
 		if err := startOrRestartHTTPS(sslSvc.Port, sslSvc.Disabled); err != nil {
 			log.Printf("HTTPS startup failed: %v", err)
 		}
-	} else {
-		// If www-ssl is disabled, start standalone proxy HTTPS listener
-		if err := startOrRestartProxyHTTPS(); err != nil {
-			log.Printf("Standalone HTTPS proxy startup note: %v", err)
-		}
+	}
+	// Reverse proxy HTTPS always has its own listener, independent of management SSL.
+	if err := startOrRestartProxyHTTPS(); err != nil {
+		log.Printf("Reverse proxy HTTPS listener failed: %v", err)
 	}
 	defer func() {
 		httpsMu.Lock()
@@ -375,10 +423,7 @@ func main() {
 		httpMu.Lock()
 		defer httpMu.Unlock()
 		old := httpServer
-		// If www is disabled for management, keep HTTP port 80 listening if Reverse Proxy is enabled,
-		// so that reverse proxy rules and Let's Encrypt ACME HTTP-01 challenges continue functioning.
-		proxyActive := (proxyMgr != nil && proxyMgr.IsEnabled())
-		if disabled && !proxyActive {
+		if disabled {
 			httpServer = nil
 			if old != nil {
 				go old.Shutdown(context.Background())

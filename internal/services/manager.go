@@ -59,13 +59,13 @@ func NewManager(customPath string) *Manager {
 func (m *Manager) initDefaults() {
 	m.services[ServiceWWW] = Service{
 		Name:     ServiceWWW,
-		Port:     80,
+		Port:     8080,
 		Disabled: false,
 		Comment:  "HTTP Web Management & REST API",
 	}
 	m.services[ServiceWWWSSL] = Service{
 		Name:        ServiceWWWSSL,
-		Port:        443,
+		Port:        4443,
 		Disabled:    true,
 		Certificate: "",
 		Comment:     "HTTPS Secure Web Management & REST API",
@@ -120,6 +120,21 @@ func (m *Manager) load() error {
 			s.Comment = strings.ReplaceAll(s.Comment, "RouterOS", "DebTik")
 			m.services[name] = s
 		}
+	}
+	changed := false
+	for name, svc := range m.services {
+		if name == ServiceWWW && svc.Port == 80 {
+			svc.Port = 8080
+			changed = true
+		}
+		if name == ServiceWWWSSL && svc.Port == 443 {
+			svc.Port = 4443
+			changed = true
+		}
+		m.services[name] = svc
+	}
+	if changed {
+		return m.saveLocked()
 	}
 	return nil
 }
