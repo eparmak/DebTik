@@ -36,7 +36,8 @@ Build a package on Linux/macOS with Go, `curl`, Python 3 and SHA-256 tools:
 The output is `dist/aerohub-client-windows-amd64.zip`. Extract the entire package
 and keep `aerohub-client.exe` beside `wintun.dll`. Start the application as
 Administrator, import the client's JSON from the tray menu, and connect. The app
-uses Windows Wintun and PowerShell networking cmdlets to assign the address,
+requests UAC elevation when connecting if it is not already running as
+Administrator. It uses Windows Wintun and PowerShell networking cmdlets to assign the address,
 install pushed routes, apply pushed DNS, and restore the saved network settings
 on disconnect. Imported profiles are saved separately under the AeroHUB user
 configuration directory and can be selected from the tray menu. The tray icon
@@ -45,7 +46,8 @@ policy revisions are applied by restarting the tunnel. It uses the normal
 Windows certificate store for HTTPS validation, so install the router's internal
 CA before enabling central policy sync. DNS command failures include the
 PowerShell output in the client error and `client.log` to help identify Windows
-permissions or adapter issues.
+permissions or adapter issues. A temporary DNS resolution failure is retried
+automatically every 10 seconds.
 
 Profile import accepts both a standalone client profile and the `profile` object
 inside the AeroHUB client-creation API response. If a profile is incomplete, the

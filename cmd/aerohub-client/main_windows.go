@@ -27,6 +27,7 @@ import (
 	"debtik/internal/aerohub"
 	"debtik/internal/aerotun"
 	"github.com/getlantern/systray"
+	"golang.org/x/sys/windows"
 )
 
 const configName = "profile.json"
@@ -49,6 +50,7 @@ type app struct {
 	connectItem, disconnectItem, statusItem *systray.MenuItem
 	profileMenu                             *systray.MenuItem
 	profiles                                []savedProfile
+	autoConnect                             bool
 }
 
 func main() {
@@ -57,8 +59,20 @@ func main() {
 		base = os.TempDir()
 	}
 	dir := filepath.Join(base, "AeroHUB")
+	autoConnect := false
+	for i := 1; i < len(os.Args); i++ {
+		switch os.Args[i] {
+		case "--elevated-connect":
+			autoConnect = true
+		case "--config-dir":
+			if i+1 < len(os.Args) {
+				i++
+				dir = os.Args[i]
+			}
+		}
+	}
 	_ = os.MkdirAll(dir, 0700)
-	a := &app{configDir: dir, profileDir: filepath.Join(dir, "profiles"), logPath: filepath.Join(dir, "client.log"), status: "Not connected"}
+	a := &app{configDir: dir, profileDir: filepath.Join(dir, "profiles"), logPath: filepath.Join(dir, "client.log"), status: "Not connected", autoConnect: autoConnect}
 	if f, err := os.OpenFile(a.logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); err == nil {
 		log.SetOutput(f)
 		defer f.Close()
@@ -121,6 +135,13 @@ func (a *app) onReady() {
 				if err := a.selectProfile(entry.path); err != nil {
 					a.notifyError(err)
 				}
+			}
+		}()
+	}
+	if a.autoConnect {
+		go func() {
+			if err := a.connect(); err != nil {
+				a.notifyError(err)
 			}
 		}()
 	}
@@ -384,6 +405,19 @@ func validateClientProfile(p aerohub.ClientProfile) error {
 }
 
 func (a *app) connect() error {
+	token, err := windows.OpenCurrentProcessToken()
+	if err != nil {
+		return fmt.Errorf("check Windows administrator status: %w", err)
+	}
+	elevated := token.IsElevated()
+	token.Close()
+	if !elevated {
+		if err := relaunchElevated(a.configDir); err != nil {
+			return fmt.Errorf("Administrator permission is required to create the Wintun adapter: %w", err)
+		}
+		systray.Quit()
+		return nil
+	}
 	a.mu.Lock()
 	if a.runner != nil || a.stop != nil {
 		a.mu.Unlock()
@@ -422,6 +456,18 @@ func (a *app) connectionLoop(p aerohub.ClientProfile, stop <-chan struct{}, done
 	for {
 		runner, err := startTunnel(p)
 		if err != nil {
+			if strings.Contains(strings.ToLower(err.Error()), "resolve remote endpoint") {
+				a.setStatus("DNS lookup failed; retrying in 10 seconds")
+				timer := time.NewTimer(10 * time.Second)
+				select {
+				case <-stop:
+					timer.Stop()
+					a.setStatus("Disconnected")
+					return
+				case <-timer.C:
+					continue
+				}
+			}
 			a.setStatus("Connection error: " + err.Error())
 			return
 		}
@@ -577,6 +623,31 @@ func (a *app) notifyError(err error) {
 }
 func psq(s string) string  { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 func (a *app) onExitNoop() {}
+
+func relaunchElevated(configDir string) error {
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	verb, err := windows.UTF16PtrFromString("runas")
+	if err != nil {
+		return err
+	}
+	file, err := windows.UTF16PtrFromString(executable)
+	if err != nil {
+		return err
+	}
+	args, err := windows.UTF16PtrFromString(windows.ComposeCommandLine([]string{"--elevated-connect", "--config-dir", configDir}))
+	if err != nil {
+		return err
+	}
+	workDir, err := windows.UTF16PtrFromString(filepath.Dir(executable))
+	if err != nil {
+		return err
+	}
+	return windows.ShellExecute(0, verb, file, args, workDir, windows.SW_SHOWNORMAL)
+}
+
 func chooseProfile() (string, error) {
 	script := "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='AeroHUB profile (*.json)|*.json|All files (*.*)|*.*'; if($d.ShowDialog() -eq 'OK'){Write-Output $d.FileName}"
 	out, err := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", script).Output()
