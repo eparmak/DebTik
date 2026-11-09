@@ -33,29 +33,35 @@ type Config struct {
 	GatewayIP       string   `json:"gateway_ip,omitempty"`
 	PortStart       int      `json:"port_start"`
 	MTU             int      `json:"mtu"`
+	Compression     bool     `json:"compression"`
 	PushRoutes      []string `json:"push_routes"`
 	PushDNS         []string `json:"push_dns"`
 }
 
 type Client struct {
-	ID            string    `json:"id"`
-	Name          string    `json:"name"`
-	Interface     string    `json:"interface"`
-	Subnet        string    `json:"subnet"`
-	ServerAddress string    `json:"server_address"`
-	ClientAddress string    `json:"client_address"`
-	ListenPort    int       `json:"listen_port"`
-	PublicKey     string    `json:"public_key"`
-	PeerPublicKey string    `json:"peer_public_key"`
-	PSK           string    `json:"-"`
-	PrivateKey    string    `json:"-"`
-	ClientToken   string    `json:"-"`
-	Disabled      bool      `json:"disabled"`
-	Running       bool      `json:"running"`
-	Connected     bool      `json:"connected"`
-	ProfileReady  bool      `json:"profile_ready,omitempty"`
-	LastHandshake string    `json:"last_handshake,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
+	ID                string    `json:"id"`
+	Name              string    `json:"name"`
+	Interface         string    `json:"interface"`
+	Subnet            string    `json:"subnet"`
+	ServerAddress     string    `json:"server_address"`
+	ClientAddress     string    `json:"client_address"`
+	ListenPort        int       `json:"listen_port"`
+	PublicKey         string    `json:"public_key"`
+	PeerPublicKey     string    `json:"peer_public_key"`
+	PSK               string    `json:"-"`
+	PrivateKey        string    `json:"-"`
+	ClientToken       string    `json:"-"`
+	Disabled          bool      `json:"disabled"`
+	Running           bool      `json:"running"`
+	Connected         bool      `json:"connected"`
+	Compression       bool      `json:"compression,omitempty"`
+	CompressionRatio  string    `json:"compression_ratio,omitempty"`
+	CompressedPackets uint64    `json:"compressed_packets,omitempty"`
+	RxBytes           uint64    `json:"rx_bytes,omitempty"`
+	TxBytes           uint64    `json:"tx_bytes,omitempty"`
+	ProfileReady      bool      `json:"profile_ready,omitempty"`
+	LastHandshake     string    `json:"last_handshake,omitempty"`
+	CreatedAt         time.Time `json:"created_at"`
 }
 
 type ClientProfile struct {
@@ -77,6 +83,7 @@ type ClientProfile struct {
 	PeerPublicKey   string   `json:"peer_public_key"`
 	PSK             string   `json:"psk"`
 	MTU             int      `json:"mtu"`
+	Compression     bool     `json:"compression"`
 	PushRoutes      []string `json:"push_routes"`
 	PushDNS         []string `json:"push_dns"`
 	Revision        uint64   `json:"revision"`
@@ -236,10 +243,27 @@ func (m *Manager) UpdateConfig(c Config) error {
 			return err
 		}
 	}
+	compressionChanged := c.Compression != previous.Compression
 	m.config = c
 	m.revision++
+	if compressionChanged && m.tunnels != nil {
+		for _, client := range m.clients {
+			if tunnel, ok := m.tunnels.Get("aerohub-" + client.ID); ok {
+				tunnel.Compression = c.Compression
+				_, _ = m.tunnels.Save(tunnel)
+			}
+		}
+	}
 	if err := m.saveLocked(); err != nil {
 		m.config, m.revision = previous, previousRevision
+		if compressionChanged && m.tunnels != nil {
+			for _, client := range m.clients {
+				if tunnel, ok := m.tunnels.Get("aerohub-" + client.ID); ok {
+					tunnel.Compression = previous.Compression
+					_, _ = m.tunnels.Save(tunnel)
+				}
+			}
+		}
 		if previous.GatewayIP != "" {
 			_ = ensureGatewayInterface(previous.GatewayIP, previous.Network)
 		} else if c.GatewayIP != "" {
@@ -262,6 +286,11 @@ func (m *Manager) ListClients() []Client {
 		if m.tunnels != nil {
 			if live, ok := m.tunnels.Get("aerohub-" + c.ID); ok {
 				c.Running, c.Connected, c.LastHandshake = live.Running, live.Connected, live.LastHandshake
+				c.Compression = live.Compression
+				c.CompressionRatio = live.CompressionRatio
+				c.CompressedPackets = live.CompressedPackets
+				c.RxBytes = live.RxBytes
+				c.TxBytes = live.TxBytes
 			}
 		}
 		out = append(out, c)
@@ -377,7 +406,7 @@ func (m *Manager) CreateClient(name string) (Client, ClientProfile, error) {
 	if m.tunnels == nil {
 		return Client{}, ClientProfile{}, fmt.Errorf("AeroTUN manager is unavailable")
 	}
-	_, err = m.tunnels.Save(aerotun.TunnelInstance{ID: "aerohub-" + c.ID, Name: ifName, Mode: "server", ListenPort: port, ListenAddress: m.config.ListenAddress, LocalAddress: c.ServerAddress, NoLocalAddress: m.config.GatewayIP != "", PeerAddress: clientIP.String(), PSK: psk, Protocol: 3, PrivateKey: serverPrivate, PublicKey: serverPublic, PeerPublicKey: clientPublic, AllowedIPs: []string{clientIP.String() + "/32"}, MTU: m.config.MTU})
+	_, err = m.tunnels.Save(aerotun.TunnelInstance{ID: "aerohub-" + c.ID, Name: ifName, Mode: "server", ListenPort: port, ListenAddress: m.config.ListenAddress, LocalAddress: c.ServerAddress, NoLocalAddress: m.config.GatewayIP != "", PeerAddress: clientIP.String(), PSK: psk, Protocol: 3, PrivateKey: serverPrivate, PublicKey: serverPublic, PeerPublicKey: clientPublic, AllowedIPs: []string{clientIP.String() + "/32"}, MTU: m.config.MTU, Compression: m.config.Compression})
 	if err != nil {
 		return Client{}, ClientProfile{}, err
 	}
@@ -560,7 +589,7 @@ func (m *Manager) profileLocked(c Client) ClientProfile {
 		pool, _ := netip.ParsePrefix(m.config.Network)
 		localAddress = prefix.Addr().String() + "/" + fmt.Sprint(pool.Bits())
 	}
-	return ClientProfile{Name: c.Name, Interface: clientInterface, Protocol: 3, Endpoint: net.JoinHostPort(strings.Trim(m.config.Endpoint, "[]"), fmt.Sprint(c.ListenPort)), ControlURL: strings.TrimRight(m.config.ControlURL, "/"), TLSCAName: m.config.TLSCAName, IgnoreTLSVerify: m.config.IgnoreTLSVerify, ListenPort: c.ListenPort, LocalAddress: localAddress, PeerAddress: serverIP.Addr().String(), GatewayIP: m.config.GatewayIP, PrivateKey: c.PrivateKey, ClientToken: c.ClientToken, PublicKey: c.PeerPublicKey, PeerPublicKey: c.PublicKey, PSK: c.PSK, MTU: m.config.MTU, PushRoutes: append([]string(nil), m.config.PushRoutes...), PushDNS: append([]string(nil), m.config.PushDNS...), Revision: m.revision}
+	return ClientProfile{Name: c.Name, Interface: clientInterface, Protocol: 3, Endpoint: net.JoinHostPort(strings.Trim(m.config.Endpoint, "[]"), fmt.Sprint(c.ListenPort)), ControlURL: strings.TrimRight(m.config.ControlURL, "/"), TLSCAName: m.config.TLSCAName, IgnoreTLSVerify: m.config.IgnoreTLSVerify, ListenPort: c.ListenPort, LocalAddress: localAddress, PeerAddress: serverIP.Addr().String(), GatewayIP: m.config.GatewayIP, PrivateKey: c.PrivateKey, ClientToken: c.ClientToken, PublicKey: c.PeerPublicKey, PeerPublicKey: c.PublicKey, PSK: c.PSK, MTU: m.config.MTU, Compression: m.config.Compression, PushRoutes: append([]string(nil), m.config.PushRoutes...), PushDNS: append([]string(nil), m.config.PushDNS...), Revision: m.revision}
 }
 func (m *Manager) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(m.path), 0755); err != nil {

@@ -522,14 +522,22 @@ func (a *app) connectionLoop(p aerohub.ClientProfile, stop <-chan struct{}, done
 				a.refreshMenu()
 				return
 			case <-statusPoll.C:
-				nowConnected := runner.GetTelemetry().Connected
+				telem := runner.GetTelemetry()
+				nowConnected := telem.Connected
 				if nowConnected != connected {
 					connected = nowConnected
 					if connected {
-						a.setStatus("Connected to " + p.Endpoint)
+						status := "Connected to " + p.Endpoint
+						if p.Compression {
+							status += " (LZ4)"
+						}
+						a.setStatus(status)
 					} else {
 						a.setStatus("Reconnecting to " + p.Endpoint)
 					}
+				}
+				if connected && p.Compression && telem.CompressionRatio != "" && telem.CompressionRatio != "1.00x (0% saved)" {
+					systray.SetTooltip(fmt.Sprintf("AeroHUB: %s (%s)", p.Endpoint, telem.CompressionRatio))
 				}
 			case <-poll.C:
 				updated, err := fetchProfile(p)
@@ -657,7 +665,7 @@ func startTunnel(p aerohub.ClientProfile) (*aerotun.TunnelRunner, error) {
 		}
 		routes = append(routes, r)
 	}
-	cfg := aerotun.TunnelInstance{ID: "aerohub-client", Name: p.Interface, Mode: "client", ListenPort: 0, RemoteEndpoint: p.Endpoint, LocalAddress: p.LocalAddress, PeerAddress: p.PeerAddress, RouteGateway: p.GatewayIP, PrivateKey: p.PrivateKey, PublicKey: p.PublicKey, PeerPublicKey: p.PeerPublicKey, PSK: p.PSK, Protocol: p.Protocol, AllowedIPs: allowed, PushedRoutes: routes, PushedDNS: p.PushDNS, MTU: p.MTU, DefaultRoute: defaultRoute, Compression: false}
+	cfg := aerotun.TunnelInstance{ID: "aerohub-client", Name: p.Interface, Mode: "client", ListenPort: 0, RemoteEndpoint: p.Endpoint, LocalAddress: p.LocalAddress, PeerAddress: p.PeerAddress, RouteGateway: p.GatewayIP, PrivateKey: p.PrivateKey, PublicKey: p.PublicKey, PeerPublicKey: p.PeerPublicKey, PSK: p.PSK, Protocol: p.Protocol, AllowedIPs: allowed, PushedRoutes: routes, PushedDNS: p.PushDNS, MTU: p.MTU, DefaultRoute: defaultRoute, Compression: p.Compression}
 	runner, err := aerotun.NewTunnelRunner(cfg)
 	if err != nil {
 		return nil, err
