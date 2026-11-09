@@ -15,6 +15,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -42,6 +43,26 @@ public class MainActivity extends Activity {
 
     private Profile activeProfile;
     private boolean isConnected = false;
+    private boolean lastWasError = false;
+
+    // Logs Card
+    private ScrollView scrollLogs;
+    private TextView txtLogs;
+    private Button btnClearLogs;
+    private final StringBuilder logBuilder = new StringBuilder();
+    private final java.text.SimpleDateFormat timeFormat = new java.text.SimpleDateFormat("HH:mm:ss", Locale.US);
+
+    private void appendLog(String message) {
+        String time = timeFormat.format(new java.util.Date());
+        String entry = "[" + time + "] " + message + "\n";
+        logBuilder.append(entry);
+        if (txtLogs != null) {
+            txtLogs.setText(logBuilder.toString());
+            if (scrollLogs != null) {
+                scrollLogs.post(() -> scrollLogs.fullScroll(View.FOCUS_DOWN));
+            }
+        }
+    }
 
     private final BroadcastReceiver statusReceiver = new BroadcastReceiver() {
         @Override
@@ -53,13 +74,24 @@ public class MainActivity extends Activity {
             long rx = intent.getLongExtra("rx_bytes", 0);
 
             if ("CONNECTED".equals(state)) {
+                lastWasError = false;
+                appendLog("✅ Connected: " + (message != null ? message : "Tunnel active"));
                 setUiConnected(true, message != null ? message : "CONNECTED");
             } else if ("CONNECTING".equals(state)) {
+                lastWasError = false;
+                appendLog("⏳ " + (message != null ? message : "Connecting…"));
                 setUiConnecting();
             } else if ("DISCONNECTED".equals(state)) {
-                setUiConnected(false, "DISCONNECTED");
+                appendLog("⏹ Disconnected");
+                if (!lastWasError) {
+                    setUiConnected(false, "DISCONNECTED");
+                }
             } else if ("ERROR".equals(state)) {
+                lastWasError = true;
+                appendLog("❌ ERROR: " + (message != null ? message : "Unknown error"));
                 setUiError(message != null ? message : "Connection error");
+            } else if ("LOG".equals(state)) {
+                if (message != null) appendLog(message);
             } else if ("STATS".equals(state)) {
                 updateStats(tx, rx);
             }
@@ -82,6 +114,17 @@ public class MainActivity extends Activity {
         txtTunnelIp = findViewById(R.id.txt_tunnel_ip);
         txtCompression = findViewById(R.id.txt_compression);
         txtTraffic = findViewById(R.id.txt_traffic);
+
+        scrollLogs = findViewById(R.id.scroll_logs);
+        txtLogs = findViewById(R.id.txt_logs);
+        btnClearLogs = findViewById(R.id.btn_clear_logs);
+        if (btnClearLogs != null) {
+            btnClearLogs.setOnClickListener(v -> {
+                logBuilder.setLength(0);
+                if (txtLogs != null) txtLogs.setText("");
+            });
+        }
+        appendLog("AeroHUB ready. Select or import a profile to connect.");
 
         activeProfile = Profile.load(this);
         updateProfileDisplay();
@@ -127,18 +170,24 @@ public class MainActivity extends Activity {
     private void onToggleClicked() {
         if (isConnected || AeroHubVpnService.isRunning) {
             // Disconnect
+            lastWasError = false;
+            appendLog("Disconnect requested by user…");
             Intent intent = new Intent(this, AeroHubVpnService.class);
             intent.setAction(AeroHubVpnService.ACTION_DISCONNECT);
             startService(intent);
             setUiConnected(false, "DISCONNECTING…");
         } else {
             // Connect
+            lastWasError = false;
             if (activeProfile == null) {
+                appendLog("⚠️ No active profile. Please import a profile first.");
                 Toast.makeText(this, "Import a profile from AeroHUB first!", Toast.LENGTH_SHORT).show();
                 return;
             }
+            appendLog("Connecting to profile: " + activeProfile.name + " (" + activeProfile.endpoint + ")…");
             Intent vpnIntent = VpnService.prepare(this);
             if (vpnIntent != null) {
+                appendLog("Requesting Android VPN system permission…");
                 startActivityForResult(vpnIntent, VPN_REQUEST_CODE);
             } else {
                 startVpnService();
@@ -150,8 +199,10 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         if (requestCode == VPN_REQUEST_CODE) {
             if (resultCode == RESULT_OK) {
+                appendLog("Android VPN system permission granted.");
                 startVpnService();
             } else {
+                appendLog("❌ VPN permission rejected by user.");
                 Toast.makeText(this, "VPN permission is required to create tunnel", Toast.LENGTH_SHORT).show();
             }
         } else if (requestCode == FILE_PICK_CODE && resultCode == RESULT_OK && data != null) {
@@ -264,8 +315,10 @@ public class MainActivity extends Activity {
             Profile.save(this, p);
             this.activeProfile = p;
             updateProfileDisplay();
+            appendLog("Imported profile file: " + p.name + " (" + p.endpoint + ")");
             Toast.makeText(this, "Profile loaded: " + p.name, Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
+            appendLog("❌ Failed to parse profile: " + e.getMessage());
             Toast.makeText(this, "Error parsing JSON profile: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
@@ -290,8 +343,10 @@ public class MainActivity extends Activity {
                 Profile.save(this, p);
                 this.activeProfile = p;
                 updateProfileDisplay();
+                appendLog("Pasted & saved profile: " + p.name + " (" + p.endpoint + ")");
                 Toast.makeText(this, "Profile saved: " + p.name, Toast.LENGTH_SHORT).show();
             } catch (Exception e) {
+                appendLog("❌ Invalid JSON profile: " + e.getMessage());
                 Toast.makeText(this, "Invalid profile JSON: " + e.getMessage(), Toast.LENGTH_LONG).show();
             }
         });

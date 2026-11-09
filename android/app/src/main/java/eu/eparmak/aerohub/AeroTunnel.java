@@ -48,6 +48,14 @@ public class AeroTunnel implements Runnable {
         void onDisconnected();
         void onError(String message);
         void onStats(long txBytes, long rxBytes, long txPackets, long rxPackets);
+        void onLog(String message);
+    }
+
+    private void log(String message) {
+        Log.i(TAG, message);
+        if (listener != null) {
+            listener.onLog(message);
+        }
     }
 
     public AeroTunnel(VpnService vpnService, Profile profile, ParcelFileDescriptor vpnInterface, Listener listener) {
@@ -72,24 +80,25 @@ public class AeroTunnel implements Runnable {
 
         try {
             // 1. Resolve Endpoint
+            log("Resolving server endpoint " + profile.endpoint + "…");
             String[] parts = profile.endpoint.split(":");
             String host = parts[0];
             int port = (parts.length > 1) ? Integer.parseInt(parts[1]) : 53000;
             serverAddr = new InetSocketAddress(host, port);
 
             // 2. Open UDP socket and PROTECT it from the VPN
+            log("Creating UDP socket bound to " + serverAddr + "…");
             socket = new DatagramSocket();
             if (!vpnService.protect(socket)) {
                 throw new IllegalStateException("Failed to protect UDP tunnel socket from VPN loop");
             }
             socket.setSoTimeout(3000);
 
-            Log.i(TAG, "Connecting to AeroHUB server " + serverAddr);
-
             // 3. Noise IKpsk2 Handshake
+            log("Starting Noise IKpsk2 handshake (ChaCha20-Poly1305)…");
             performHandshake();
 
-            Log.i(TAG, "Handshake successful! LocalIndex=" + localIndex + " RemoteIndex=" + remoteIndex);
+            log("Handshake successful! Tunnel active (LocalIndex=" + localIndex + ", RemoteIndex=" + remoteIndex + ")");
             if (listener != null) {
                 listener.onConnected(profile.endpoint, profile.compression && serverCompression);
             }
@@ -120,9 +129,11 @@ public class AeroTunnel implements Runnable {
             }
 
         } catch (Exception e) {
+            String errStr = e.getClass().getSimpleName() + ": " + (e.getMessage() != null ? e.getMessage() : "unknown error");
             Log.e(TAG, "Tunnel execution error", e);
+            log("❌ Tunnel error: " + errStr);
             if (listener != null && running.get()) {
-                listener.onError("Connection error: " + e.getMessage());
+                listener.onError(errStr);
             }
         } finally {
             running.set(false);
@@ -228,16 +239,19 @@ public class AeroTunnel implements Runnable {
 
         int attempts = 0;
         while (attempts++ < 3) {
+            log("Sending handshake attempt " + attempts + "/3 to " + serverAddr + "…");
             socket.send(sendPkt);
             try {
                 socket.receive(respPkt);
                 if (respPkt.getLength() >= 64) break;
             } catch (Exception e) {
+                log("Attempt " + attempts + " timed out, retrying…");
                 if (attempts >= 3) throw e;
             }
         }
 
         byte[] resp = Arrays.copyOf(respPkt.getData(), respPkt.getLength());
+        log("Received server handshake response (" + resp.length + " bytes). Verifying HMAC-SHA256 MAC…");
 
         // Validate response MAC
         byte[] respBody = Arrays.copyOf(resp, resp.length - 16);

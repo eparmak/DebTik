@@ -1,8 +1,6 @@
 package eu.eparmak.aerohub;
 
-import javax.crypto.Cipher;
 import javax.crypto.Mac;
-import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
@@ -13,6 +11,7 @@ import java.util.Arrays;
 public class Crypto {
     private static final BigInteger P = BigInteger.valueOf(2).pow(255).subtract(BigInteger.valueOf(19));
     private static final BigInteger A24 = BigInteger.valueOf(121665);
+    private static final BigInteger POLY1305_P = BigInteger.ONE.shiftLeft(130).subtract(BigInteger.valueOf(5));
 
     public static byte[] decodeKey(String s) {
         if (s == null) return new byte[32];
@@ -131,40 +130,178 @@ public class Crypto {
         return out.array();
     }
 
+    private static void chacha20Block(int[] key, int counter, int[] nonce, byte[] out) {
+        int[] s = new int[16];
+        s[0] = 0x61707865; s[1] = 0x3320646e; s[2] = 0x79622d32; s[3] = 0x6b206574;
+        System.arraycopy(key, 0, s, 4, 8);
+        s[12] = counter;
+        s[13] = nonce[0]; s[14] = nonce[1]; s[15] = nonce[2];
+
+        int[] working = new int[16];
+        System.arraycopy(s, 0, working, 0, 16);
+
+        for (int i = 0; i < 10; i++) {
+            quarterRound(working, 0, 4, 8, 12);
+            quarterRound(working, 1, 5, 9, 13);
+            quarterRound(working, 2, 6, 10, 14);
+            quarterRound(working, 3, 7, 11, 15);
+            quarterRound(working, 0, 5, 10, 15);
+            quarterRound(working, 1, 6, 11, 12);
+            quarterRound(working, 2, 7, 8, 13);
+            quarterRound(working, 3, 4, 9, 14);
+        }
+
+        for (int i = 0; i < 16; i++) {
+            int val = working[i] + s[i];
+            out[i * 4] = (byte) val;
+            out[i * 4 + 1] = (byte) (val >>> 8);
+            out[i * 4 + 2] = (byte) (val >>> 16);
+            out[i * 4 + 3] = (byte) (val >>> 24);
+        }
+    }
+
+    private static byte[] chacha20Xor(int[] key, int[] nonce, int initialCounter, byte[] src) {
+        byte[] dst = new byte[src.length];
+        byte[] block = new byte[64];
+        int numBlocks = (src.length + 63) / 64;
+
+        for (int b = 0; b < numBlocks; b++) {
+            chacha20Block(key, initialCounter + b, nonce, block);
+            int offset = b * 64;
+            int len = Math.min(64, src.length - offset);
+            for (int i = 0; i < len; i++) {
+                dst[offset + i] = (byte) (src[offset + i] ^ block[i]);
+            }
+        }
+        return dst;
+    }
+
+    private static byte[] poly1305Mac(byte[] msg, byte[] polyKey) {
+        byte[] rBytes = Arrays.copyOfRange(polyKey, 0, 16);
+        rBytes[3] &= 15; rBytes[7] &= 15; rBytes[11] &= 15; rBytes[15] &= 15;
+        rBytes[4] &= (byte) 252; rBytes[8] &= (byte) 252; rBytes[12] &= (byte) 252;
+
+        BigInteger r = toBigIntLittleEndian(rBytes);
+        BigInteger s = toBigIntLittleEndian(Arrays.copyOfRange(polyKey, 16, 32));
+        BigInteger a = BigInteger.ZERO;
+
+        for (int offset = 0; offset < msg.length; offset += 16) {
+            int chunkLen = Math.min(16, msg.length - offset);
+            byte[] chunk = new byte[chunkLen + 1];
+            System.arraycopy(msg, offset, chunk, 0, chunkLen);
+            chunk[chunkLen] = 1;
+
+            BigInteger n = toBigIntLittleEndian(chunk);
+            a = a.add(n).multiply(r).mod(POLY1305_P);
+        }
+
+        BigInteger tagInt = a.add(s).mod(BigInteger.ONE.shiftLeft(128));
+        return fromBigIntLittleEndian(tagInt, 16);
+    }
+
+    private static BigInteger toBigIntLittleEndian(byte[] b) {
+        byte[] rev = new byte[b.length];
+        for (int i = 0; i < b.length; i++) rev[i] = b[b.length - 1 - i];
+        return new BigInteger(1, rev);
+    }
+
+    private static byte[] fromBigIntLittleEndian(BigInteger n, int len) {
+        byte[] raw = n.toByteArray();
+        byte[] out = new byte[len];
+        for (int i = 0; i < raw.length && i < len; i++) {
+            out[i] = raw[raw.length - 1 - i];
+        }
+        return out;
+    }
+
+    public static byte[] chacha20Poly1305Encrypt(byte[] keyBytes, byte[] nonce12, byte[] plaintext, byte[] ad) {
+        int[] key = new int[8];
+        ByteBuffer.wrap(keyBytes).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(key);
+        int[] nonce = new int[3];
+        ByteBuffer.wrap(nonce12).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(nonce);
+
+        byte[] block0 = new byte[64];
+        chacha20Block(key, 0, nonce, block0);
+        byte[] polyKey = Arrays.copyOfRange(block0, 0, 32);
+
+        byte[] ciphertext = chacha20Xor(key, nonce, 1, plaintext);
+
+        if (ad == null) ad = new byte[0];
+        int adPad = (ad.length % 16 == 0) ? 0 : 16 - (ad.length % 16);
+        int ctPad = (ciphertext.length % 16 == 0) ? 0 : 16 - (ciphertext.length % 16);
+
+        ByteBuffer macBuf = ByteBuffer.allocate(ad.length + adPad + ciphertext.length + ctPad + 16);
+        macBuf.order(ByteOrder.LITTLE_ENDIAN);
+        macBuf.put(ad);
+        if (adPad > 0) macBuf.put(new byte[adPad]);
+        macBuf.put(ciphertext);
+        if (ctPad > 0) macBuf.put(new byte[ctPad]);
+        macBuf.putLong((long) ad.length);
+        macBuf.putLong((long) ciphertext.length);
+
+        byte[] tag = poly1305Mac(macBuf.array(), polyKey);
+
+        byte[] out = new byte[ciphertext.length + 16];
+        System.arraycopy(ciphertext, 0, out, 0, ciphertext.length);
+        System.arraycopy(tag, 0, out, ciphertext.length, 16);
+        return out;
+    }
+
+    public static byte[] chacha20Poly1305Decrypt(byte[] keyBytes, byte[] nonce12, byte[] ciphertextAndTag, byte[] ad) throws Exception {
+        if (ciphertextAndTag == null || ciphertextAndTag.length < 16) {
+            throw new IllegalArgumentException("Ciphertext too short (missing 16-byte tag)");
+        }
+        int[] key = new int[8];
+        ByteBuffer.wrap(keyBytes).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(key);
+        int[] nonce = new int[3];
+        ByteBuffer.wrap(nonce12).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(nonce);
+
+        int ctLen = ciphertextAndTag.length - 16;
+        byte[] ciphertext = Arrays.copyOfRange(ciphertextAndTag, 0, ctLen);
+        byte[] expectedTag = Arrays.copyOfRange(ciphertextAndTag, ctLen, ciphertextAndTag.length);
+
+        byte[] block0 = new byte[64];
+        chacha20Block(key, 0, nonce, block0);
+        byte[] polyKey = Arrays.copyOfRange(block0, 0, 32);
+
+        if (ad == null) ad = new byte[0];
+        int adPad = (ad.length % 16 == 0) ? 0 : 16 - (ad.length % 16);
+        int ctPad = (ciphertext.length % 16 == 0) ? 0 : 16 - (ciphertext.length % 16);
+
+        ByteBuffer macBuf = ByteBuffer.allocate(ad.length + adPad + ciphertext.length + ctPad + 16);
+        macBuf.order(ByteOrder.LITTLE_ENDIAN);
+        macBuf.put(ad);
+        if (adPad > 0) macBuf.put(new byte[adPad]);
+        macBuf.put(ciphertext);
+        if (ctPad > 0) macBuf.put(new byte[ctPad]);
+        macBuf.putLong((long) ad.length);
+        macBuf.putLong((long) ciphertext.length);
+
+        byte[] calculatedTag = poly1305Mac(macBuf.array(), polyKey);
+
+        int diff = 0;
+        for (int i = 0; i < 16; i++) {
+            diff |= (calculatedTag[i] ^ expectedTag[i]);
+        }
+        if (diff != 0) {
+            throw new SecurityException("ChaCha20-Poly1305 authentication tag mismatch");
+        }
+
+        return chacha20Xor(key, nonce, 1, ciphertext);
+    }
+
     public static byte[] xchacha20Poly1305Encrypt(byte[] key, byte[] nonce24, byte[] plaintext, byte[] ad) throws Exception {
         byte[] subkey = hchacha20(key, Arrays.copyOfRange(nonce24, 0, 16));
         byte[] subnonce = new byte[12];
         System.arraycopy(nonce24, 16, subnonce, 4, 8);
-
-        Cipher cipher = Cipher.getInstance("ChaCha20-Poly1305/None/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(subkey, "ChaCha20"), new IvParameterSpec(subnonce));
-        if (ad != null && ad.length > 0) cipher.updateAAD(ad);
-        return cipher.doFinal(plaintext);
+        return chacha20Poly1305Encrypt(subkey, subnonce, plaintext, ad);
     }
 
     public static byte[] xchacha20Poly1305Decrypt(byte[] key, byte[] nonce24, byte[] ciphertext, byte[] ad) throws Exception {
         byte[] subkey = hchacha20(key, Arrays.copyOfRange(nonce24, 0, 16));
         byte[] subnonce = new byte[12];
         System.arraycopy(nonce24, 16, subnonce, 4, 8);
-
-        Cipher cipher = Cipher.getInstance("ChaCha20-Poly1305/None/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(subkey, "ChaCha20"), new IvParameterSpec(subnonce));
-        if (ad != null && ad.length > 0) cipher.updateAAD(ad);
-        return cipher.doFinal(ciphertext);
-    }
-
-    public static byte[] chacha20Poly1305Encrypt(byte[] key, byte[] nonce12, byte[] plaintext, byte[] ad) throws Exception {
-        Cipher cipher = Cipher.getInstance("ChaCha20-Poly1305/None/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "ChaCha20"), new IvParameterSpec(nonce12));
-        if (ad != null && ad.length > 0) cipher.updateAAD(ad);
-        return cipher.doFinal(plaintext);
-    }
-
-    public static byte[] chacha20Poly1305Decrypt(byte[] key, byte[] nonce12, byte[] ciphertext, byte[] ad) throws Exception {
-        Cipher cipher = Cipher.getInstance("ChaCha20-Poly1305/None/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "ChaCha20"), new IvParameterSpec(nonce12));
-        if (ad != null && ad.length > 0) cipher.updateAAD(ad);
-        return cipher.doFinal(ciphertext);
+        return chacha20Poly1305Decrypt(subkey, subnonce, ciphertext, ad);
     }
 
     public static byte[] hmacSha256(byte[] key, byte[] data) {

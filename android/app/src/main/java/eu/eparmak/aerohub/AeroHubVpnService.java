@@ -121,12 +121,13 @@ public class AeroHubVpnService extends VpnService implements AeroTunnel.Listener
 
         } catch (Exception e) {
             Log.e(TAG, "Failed to start VPN", e);
-            broadcastStatus("ERROR", e.getMessage(), 0, 0);
-            stopVpn();
+            String err = e.getClass().getSimpleName() + ": " + (e.getMessage() != null ? e.getMessage() : "unknown error");
+            broadcastStatus("ERROR", err, 0, 0);
+            stopVpn(true);
         }
     }
 
-    private void stopVpn() {
+    private void stopVpn(boolean causedByError) {
         isRunning = false;
         if (tunnel != null) {
             tunnel.stop();
@@ -136,9 +137,15 @@ public class AeroHubVpnService extends VpnService implements AeroTunnel.Listener
             try { vpnInterface.close(); } catch (Exception ignored) {}
             vpnInterface = null;
         }
-        broadcastStatus("DISCONNECTED", "Disconnected", 0, 0);
+        if (!causedByError) {
+            broadcastStatus("DISCONNECTED", "Disconnected", 0, 0);
+        }
         stopForeground(true);
         stopSelf();
+    }
+
+    private void stopVpn() {
+        stopVpn(false);
     }
 
     @Override
@@ -162,7 +169,12 @@ public class AeroHubVpnService extends VpnService implements AeroTunnel.Listener
     @Override
     public void onError(String message) {
         broadcastStatus("ERROR", message, 0, 0);
-        stopVpn();
+        stopVpn(true);
+    }
+
+    @Override
+    public void onLog(String message) {
+        broadcastStatus("LOG", message, 0, 0);
     }
 
     @Override
