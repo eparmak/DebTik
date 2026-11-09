@@ -3,6 +3,7 @@
 package aerohub
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/netip"
@@ -21,6 +22,9 @@ func ensureGatewayInterface(gatewayIP, pool string) error {
 	ip, err := netip.ParseAddr(gatewayIP)
 	if err != nil || !ip.Is4() || !prefix.Contains(ip) {
 		return fmt.Errorf("gateway IP must be inside the IPv4 address pool")
+	}
+	if err := checkPoolRouteConflict(prefix.Masked()); err != nil {
+		return err
 	}
 	iface, lookupErr := net.InterfaceByName(gatewayInterface)
 	created := false
@@ -82,6 +86,30 @@ func ensureGatewayInterface(gatewayIP, pool string) error {
 	}
 	if out, err := exec.Command("ip", "link", "set", "dev", gatewayInterface, "up").CombinedOutput(); err != nil {
 		return fmt.Errorf("bring up gateway interface: %s: %w", strings.TrimSpace(string(out)), err)
+	}
+	return nil
+}
+
+func checkPoolRouteConflict(pool netip.Prefix) error {
+	out, err := exec.Command("ip", "-j", "-4", "route", "show", "table", "all").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("inspect router routes before assigning AeroHUB pool: %s: %w", strings.TrimSpace(string(out)), err)
+	}
+	var routes []struct {
+		Dst string `json:"dst"`
+		Dev string `json:"dev"`
+	}
+	if err := json.Unmarshal(out, &routes); err != nil {
+		return fmt.Errorf("decode router routes before assigning AeroHUB pool: %w", err)
+	}
+	for _, route := range routes {
+		if route.Dev == gatewayInterface || route.Dst == "" || route.Dst == "default" {
+			continue
+		}
+		prefix, err := netip.ParsePrefix(route.Dst)
+		if err == nil && prefix.Bits() > 0 && prefix.Addr().Is4() && pool.Overlaps(prefix.Masked()) {
+			return fmt.Errorf("AeroHUB pool %s overlaps existing route %s via %s; choose a pool not routed by this router", pool, prefix.Masked(), route.Dev)
+		}
 	}
 	return nil
 }
