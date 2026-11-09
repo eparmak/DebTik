@@ -190,8 +190,12 @@ func validConfig(c Config) error {
 		if !prefix.Addr().Is4() {
 			return fmt.Errorf("AeroHUB currently supports IPv4 pushed routes only")
 		}
-		if c.GatewayIP != "" && prefix.Masked().String() != "0.0.0.0/0" && prefix.Masked().Overlaps(netip.MustParsePrefix(c.Network).Masked()) {
-			return fmt.Errorf("tunnel address pool overlaps pushed route %s", route)
+		if c.GatewayIP != "" {
+			pool := netip.MustParsePrefix(c.Network).Masked()
+			pushed := prefix.Masked()
+			if pool.Overlaps(pushed) && !(pushed.Bits() < pool.Bits() && pushed.Contains(pool.Addr())) {
+				return fmt.Errorf("tunnel address pool overlaps pushed route %s; only a broader aggregate route may contain the pool", route)
+			}
 		}
 	}
 	for _, dns := range c.PushDNS {

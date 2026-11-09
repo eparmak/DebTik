@@ -108,7 +108,11 @@ func checkPoolRouteConflict(pool netip.Prefix) error {
 		}
 		prefix, err := netip.ParsePrefix(route.Dst)
 		if err == nil && prefix.Bits() > 0 && prefix.Addr().Is4() && pool.Overlaps(prefix.Masked()) {
-			return fmt.Errorf("AeroHUB pool %s overlaps existing route %s via %s; choose a pool not routed by this router", pool, prefix.Masked(), route.Dev)
+			pushed := prefix.Masked()
+			if pushed.Bits() < pool.Bits() && pushed.Contains(pool.Addr()) {
+				continue
+			}
+			return fmt.Errorf("AeroHUB pool %s overlaps existing route %s via %s; choose a pool not routed by this router", pool, pushed, route.Dev)
 		}
 	}
 	return nil
