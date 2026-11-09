@@ -279,12 +279,12 @@ func (a *app) selectProfile(path string) error {
 	if err != nil {
 		return err
 	}
-	var p aerohub.ClientProfile
-	if err = json.Unmarshal(data, &p); err != nil {
+	p, err := decodeClientProfile(data)
+	if err != nil {
 		return fmt.Errorf("invalid saved AeroHUB profile: %w", err)
 	}
-	if p.Protocol != 3 || p.Endpoint == "" || p.LocalAddress == "" || p.PeerAddress == "" || p.PrivateKey == "" || p.PeerPublicKey == "" || p.PSK == "" || p.Interface == "" {
-		return errors.New("profile is missing required AeroTUN v3 fields")
+	if err = validateClientProfile(p); err != nil {
+		return err
 	}
 	a.mu.Lock()
 	connected := a.stop != nil
@@ -314,12 +314,12 @@ func (a *app) importProfile(path string) error {
 	if err != nil {
 		return err
 	}
-	var p aerohub.ClientProfile
-	if err = json.Unmarshal(b, &p); err != nil {
+	p, err := decodeClientProfile(b)
+	if err != nil {
 		return fmt.Errorf("invalid AeroHUB profile: %w", err)
 	}
-	if p.Protocol != 3 || p.Endpoint == "" || p.LocalAddress == "" || p.PeerAddress == "" || p.PrivateKey == "" || p.PeerPublicKey == "" || p.PSK == "" || p.Interface == "" {
-		return errors.New("profile is missing required AeroTUN v3 fields")
+	if err = validateClientProfile(p); err != nil {
+		return err
 	}
 	if p.ControlURL != "" && p.ClientToken == "" {
 		return errors.New("profile has no control-plane token; download a fresh profile from the hub")
@@ -344,6 +344,45 @@ func (a *app) importProfile(path string) error {
 	a.addProfileOption(managedPath, p)
 	return nil
 }
+
+func decodeClientProfile(data []byte) (aerohub.ClientProfile, error) {
+	var p aerohub.ClientProfile
+	if err := json.Unmarshal(data, &p); err != nil {
+		return p, err
+	}
+	// Accept both the downloadable profile object and the API's create-client
+	// response envelope, which wraps that object under "profile".
+	if p.Endpoint == "" {
+		var envelope struct {
+			Profile json.RawMessage `json:"profile"`
+		}
+		if err := json.Unmarshal(data, &envelope); err != nil {
+			return p, err
+		}
+		if len(envelope.Profile) > 0 && string(envelope.Profile) != "null" {
+			if err := json.Unmarshal(envelope.Profile, &p); err != nil {
+				return p, fmt.Errorf("invalid profile object in response: %w", err)
+			}
+		}
+	}
+	return p, nil
+}
+
+func validateClientProfile(p aerohub.ClientProfile) error {
+	if p.Protocol != 3 {
+		return fmt.Errorf("unsupported or missing protocol_version %d; this client requires AeroTUN v3", p.Protocol)
+	}
+	for _, field := range []struct{ name, value string }{
+		{"endpoint", p.Endpoint}, {"local_address", p.LocalAddress}, {"peer_address", p.PeerAddress},
+		{"private_key", p.PrivateKey}, {"peer_public_key", p.PeerPublicKey}, {"psk", p.PSK}, {"interface", p.Interface},
+	} {
+		if strings.TrimSpace(field.value) == "" {
+			return fmt.Errorf("profile is missing required field %q", field.name)
+		}
+	}
+	return nil
+}
+
 func (a *app) connect() error {
 	a.mu.Lock()
 	if a.runner != nil || a.stop != nil {

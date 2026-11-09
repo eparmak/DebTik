@@ -47,6 +47,10 @@ CA before enabling central policy sync. DNS command failures include the
 PowerShell output in the client error and `client.log` to help identify Windows
 permissions or adapter issues.
 
+Profile import accepts both a standalone client profile and the `profile` object
+inside the AeroHUB client-creation API response. If a profile is incomplete, the
+client names the missing field instead of showing a generic validation error.
+
 ## Important design detail
 
 The current AeroHUB address pool and pushed-route policy are IPv4-only. The current AeroTUN v3 transport pins one peer per tunnel listener. AeroHUB
