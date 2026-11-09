@@ -5,7 +5,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -28,15 +31,24 @@ import (
 
 const configName = "profile.json"
 
+type savedProfile struct {
+	path, label string
+	item        *systray.MenuItem
+}
+
 type app struct {
 	mu                                      sync.Mutex
 	profile                                 aerohub.ClientProfile
-	configPath, logPath                     string
+	configDir, profileDir, activePath       string
+	logPath                                 string
 	runner                                  *aerotun.TunnelRunner
 	stop                                    chan struct{}
 	done                                    chan struct{}
 	status                                  string
+	connected                               bool
 	connectItem, disconnectItem, statusItem *systray.MenuItem
+	profileMenu                             *systray.MenuItem
+	profiles                                []savedProfile
 }
 
 func main() {
@@ -46,29 +58,31 @@ func main() {
 	}
 	dir := filepath.Join(base, "AeroHUB")
 	_ = os.MkdirAll(dir, 0700)
-	a := &app{configPath: filepath.Join(dir, configName), logPath: filepath.Join(dir, "client.log"), status: "Not connected"}
+	a := &app{configDir: dir, profileDir: filepath.Join(dir, "profiles"), logPath: filepath.Join(dir, "client.log"), status: "Not connected"}
 	if f, err := os.OpenFile(a.logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); err == nil {
 		log.SetOutput(f)
 		defer f.Close()
 	}
-	if b, err := os.ReadFile(a.configPath); err == nil {
-		_ = json.Unmarshal(b, &a.profile)
+	if err := a.loadProfiles(); err != nil {
+		log.Printf("load saved profiles: %v", err)
 	}
 	systray.Run(a.onReady, a.onExit)
 }
 
 func (a *app) onReady() {
-	icon := appIcon()
+	icon := appIcon(false)
 	systray.SetTemplateIcon(icon, icon)
 	systray.SetTitle("AeroHUB")
 	systray.SetTooltip("AeroHUB — " + a.status)
 	a.statusItem = systray.AddMenuItem(a.status, "Current connection status")
 	a.statusItem.Disable()
 	importItem := systray.AddMenuItem("Import client profile…", "Choose an AeroHUB profile JSON file")
+	a.profileMenu = systray.AddMenuItem("Profiles", "Select the active AeroHUB client profile")
+	a.refreshProfilesMenu()
 	a.connectItem = systray.AddMenuItem("Connect", "Start the encrypted AeroTUN v3 tunnel")
 	a.disconnectItem = systray.AddMenuItem("Disconnect", "Stop the tunnel and restore routes/DNS")
 	systray.AddSeparator()
-	folderItem := systray.AddMenuItem("Open profile folder", "Open the folder containing the client profile and logs")
+	folderItem := systray.AddMenuItem("Open profile folder", "Open the folder containing saved profiles and logs")
 	quitItem := systray.AddMenuItem("Exit", "Disconnect and close AeroHUB")
 	a.refreshMenu()
 	go func() {
@@ -82,6 +96,8 @@ func (a *app) onReady() {
 						a.setStatus("Profile imported")
 					}
 				}
+			case <-a.profileMenu.ClickedCh:
+				// The parent item only opens the profile submenu.
 			case <-a.connectItem.ClickedCh:
 				if err := a.connect(); err != nil {
 					a.notifyError(err)
@@ -90,7 +106,7 @@ func (a *app) onReady() {
 				a.disconnect()
 				a.setStatus("Disconnected")
 			case <-folderItem.ClickedCh:
-				_ = exec.Command("explorer.exe", filepath.Dir(a.configPath)).Start()
+				_ = exec.Command("explorer.exe", a.configDir).Start()
 			case <-quitItem.ClickedCh:
 				a.disconnect()
 				systray.Quit()
@@ -98,6 +114,16 @@ func (a *app) onReady() {
 			}
 		}
 	}()
+	for i := range a.profiles {
+		entry := a.profiles[i]
+		go func() {
+			for range entry.item.ClickedCh {
+				if err := a.selectProfile(entry.path); err != nil {
+					a.notifyError(err)
+				}
+			}
+		}()
+	}
 }
 func (a *app) onExit() { a.disconnect() }
 func (a *app) refreshMenu() {
@@ -106,6 +132,7 @@ func (a *app) refreshMenu() {
 	if a.statusItem != nil {
 		a.statusItem.SetTitle(a.status)
 	}
+	systray.SetIcon(appIcon(a.connected))
 	if a.connectItem != nil {
 		if a.runner != nil || a.stop != nil {
 			a.connectItem.Disable()
@@ -127,10 +154,161 @@ func (a *app) refreshMenu() {
 func (a *app) setStatus(s string) {
 	a.mu.Lock()
 	a.status = s
+	a.connected = strings.HasPrefix(s, "Connected to ")
 	a.mu.Unlock()
 	a.refreshMenu()
 	log.Print(s)
 }
+
+func (a *app) profilePath(p aerohub.ClientProfile) string {
+	_ = os.MkdirAll(a.profileDir, 0700)
+	name := strings.ToLower(strings.TrimSpace(p.Name))
+	var slug strings.Builder
+	for _, r := range name {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
+			slug.WriteRune(r)
+		} else if slug.Len() > 0 && !strings.HasSuffix(slug.String(), "-") {
+			slug.WriteByte('-')
+		}
+		if slug.Len() >= 32 {
+			break
+		}
+	}
+	base := strings.Trim(slug.String(), "-_")
+	if base == "" {
+		base = "client"
+	}
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%d", p.Endpoint, p.ListenPort)))
+	return filepath.Join(a.profileDir, fmt.Sprintf("%s-%s.json", base, hex.EncodeToString(sum[:4])))
+}
+
+func (a *app) loadProfiles() error {
+	if err := os.MkdirAll(a.profileDir, 0700); err != nil {
+		return err
+	}
+	// Migrate the single-profile layout used by older AeroHUB client builds.
+	legacyPath := filepath.Join(a.configDir, configName)
+	if data, err := os.ReadFile(legacyPath); err == nil {
+		var legacy aerohub.ClientProfile
+		if json.Unmarshal(data, &legacy) == nil && legacy.Endpoint != "" {
+			if err := saveProfile(a.profilePath(legacy), legacy); err != nil {
+				log.Printf("migrate legacy profile: %v", err)
+			}
+		}
+	}
+	paths, err := filepath.Glob(filepath.Join(a.profileDir, "*.json"))
+	if err != nil {
+		return err
+	}
+	sort.Strings(paths)
+	activeBytes, _ := os.ReadFile(filepath.Join(a.configDir, "active-profile.txt"))
+	activeName := strings.TrimSpace(string(activeBytes))
+	for _, path := range paths {
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			log.Printf("read saved profile %s: %v", filepath.Base(path), readErr)
+			continue
+		}
+		var profile aerohub.ClientProfile
+		if json.Unmarshal(data, &profile) != nil || profile.Endpoint == "" {
+			log.Printf("skip invalid saved profile %s", filepath.Base(path))
+			continue
+		}
+		label := profile.Name
+		if label == "" {
+			label = filepath.Base(path)
+		}
+		a.profiles = append(a.profiles, savedProfile{path: path, label: label + " — " + profile.Endpoint})
+		if filepath.Base(path) == activeName || a.activePath == "" {
+			a.activePath = path
+			a.profile = profile
+		}
+	}
+	return nil
+}
+
+func (a *app) refreshProfilesMenu() {
+	if a.profileMenu == nil {
+		return
+	}
+	a.mu.Lock()
+	active := a.activePath
+	for i := range a.profiles {
+		if a.profiles[i].item == nil {
+			entry := &a.profiles[i]
+			entry.item = a.profileMenu.AddSubMenuItemCheckbox(entry.label, "Use this saved AeroHUB profile", entry.path == active)
+			item, path := entry.item, entry.path
+			go func() {
+				for range item.ClickedCh {
+					if err := a.selectProfile(path); err != nil {
+						a.notifyError(err)
+					}
+				}
+			}()
+		} else if a.profiles[i].path == active {
+			a.profiles[i].item.Check()
+		} else {
+			a.profiles[i].item.Uncheck()
+		}
+	}
+	a.mu.Unlock()
+}
+
+func (a *app) addProfileOption(path string, p aerohub.ClientProfile) {
+	label := p.Name
+	if label == "" {
+		label = filepath.Base(path)
+	}
+	label += " — " + p.Endpoint
+	a.mu.Lock()
+	for i := range a.profiles {
+		if a.profiles[i].path == path {
+			a.profiles[i].label = label
+			a.mu.Unlock()
+			a.refreshProfilesMenu()
+			return
+		}
+	}
+	a.profiles = append(a.profiles, savedProfile{path: path, label: label})
+	a.mu.Unlock()
+	a.refreshProfilesMenu()
+}
+
+func (a *app) selectProfile(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var p aerohub.ClientProfile
+	if err = json.Unmarshal(data, &p); err != nil {
+		return fmt.Errorf("invalid saved AeroHUB profile: %w", err)
+	}
+	if p.Protocol != 3 || p.Endpoint == "" || p.LocalAddress == "" || p.PeerAddress == "" || p.PrivateKey == "" || p.PeerPublicKey == "" || p.PSK == "" || p.Interface == "" {
+		return errors.New("profile is missing required AeroTUN v3 fields")
+	}
+	a.mu.Lock()
+	connected := a.stop != nil
+	currentPath := a.activePath
+	a.mu.Unlock()
+	if currentPath == path {
+		a.refreshProfilesMenu()
+		return nil
+	}
+	if connected && currentPath != path {
+		a.disconnect()
+	}
+	if err = os.WriteFile(filepath.Join(a.configDir, "active-profile.txt"), []byte(filepath.Base(path)), 0600); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	a.profile = p
+	a.activePath = path
+	a.mu.Unlock()
+	a.refreshProfilesMenu()
+	a.setStatus("Selected profile: " + p.Name)
+	return nil
+}
+
 func (a *app) importProfile(path string) error {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -152,13 +330,18 @@ func (a *app) importProfile(path string) error {
 	if connected {
 		a.disconnect()
 	}
-	if err = os.WriteFile(a.configPath, b, 0600); err != nil {
+	managedPath := a.profilePath(p)
+	if err = saveProfile(managedPath, p); err != nil {
+		return err
+	}
+	if err = a.selectProfile(managedPath); err != nil {
 		return err
 	}
 	a.mu.Lock()
 	a.profile = p
+	a.activePath = managedPath
 	a.mu.Unlock()
-	a.refreshMenu()
+	a.addProfileOption(managedPath, p)
 	return nil
 }
 func (a *app) connect() error {
@@ -251,13 +434,19 @@ func (a *app) connectionLoop(p aerohub.ClientProfile, stop <-chan struct{}, done
 				}
 				if updated.Revision != p.Revision {
 					updated.ClientToken = p.ClientToken
-					if err = saveProfile(a.configPath, updated); err != nil {
+					a.mu.Lock()
+					profilePath := a.activePath
+					a.mu.Unlock()
+					if err = saveProfile(profilePath, updated); err != nil {
 						log.Printf("save profile update: %v", err)
 					}
 					poll.Stop()
 					statusPoll.Stop()
 					runner.Stop()
 					p = updated
+					a.mu.Lock()
+					a.profile = updated
+					a.mu.Unlock()
 					a.setStatus("Applying pushed routes/DNS")
 					restart = true
 				}
@@ -361,13 +550,17 @@ func saveProfile(path string, p aerohub.ClientProfile) error {
 	}
 	return os.WriteFile(path, b, 0600)
 }
-func appIcon() []byte {
+func appIcon(connected bool) []byte {
 	img := image.NewRGBA(image.Rect(0, 0, 32, 32))
+	base := color.RGBA{R: 99, G: 102, B: 241, A: 255}
+	if connected {
+		base = color.RGBA{R: 34, G: 197, B: 94, A: 255}
+	}
 	for y := 0; y < 32; y++ {
 		for x := 0; x < 32; x++ {
 			dx, dy := x-16, y-16
 			if dx*dx+dy*dy < 220 {
-				img.Set(x, y, color.RGBA{R: 99, G: 102, B: 241, A: 255})
+				img.Set(x, y, base)
 			}
 			if dx*dx+dy*dy < 70 {
 				img.Set(x, y, color.RGBA{R: 255, G: 255, B: 255, A: 255})

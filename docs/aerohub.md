@@ -38,10 +38,14 @@ and keep `aerohub-client.exe` beside `wintun.dll`. Start the application as
 Administrator, import the client's JSON from the tray menu, and connect. The app
 uses Windows Wintun and PowerShell networking cmdlets to assign the address,
 install pushed routes, apply pushed DNS, and restore the saved network settings
-on disconnect. It polls the HTTPS control endpoint every 20 seconds; route/DNS
+on disconnect. Imported profiles are saved separately under the AeroHUB user
+configuration directory and can be selected from the tray menu. The tray icon
+turns green after a recent peer handshake. It polls the HTTPS control endpoint every 20 seconds; route/DNS
 policy revisions are applied by restarting the tunnel. It uses the normal
 Windows certificate store for HTTPS validation, so install the router's internal
-CA before enabling central policy sync.
+CA before enabling central policy sync. DNS command failures include the
+PowerShell output in the client error and `client.log` to help identify Windows
+permissions or adapter issues.
 
 ## Important design detail
 

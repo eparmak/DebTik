@@ -96,9 +96,9 @@ func (d *windowsTun) SetDNS(servers []string) error {
 			continue
 		}
 		if !d.dnsCaptured[family] {
-			out, err := powershell("@(Get-DnsClientServerAddress -InterfaceAlias " + psQuote(d.name) + " -AddressFamily " + family + ").ServerAddresses | ConvertTo-Json -Compress")
+			out, err := powershell("$ErrorActionPreference='Stop'; @(Get-DnsClientServerAddress -InterfaceAlias " + psQuote(d.name) + " -AddressFamily " + family + " -ErrorAction Stop).ServerAddresses | ConvertTo-Json -Compress")
 			if err != nil {
-				return err
+				return fmt.Errorf("read existing %s DNS on adapter %q: %s: %w", family, d.name, strings.TrimSpace(string(out)), err)
 			}
 			trimmed := strings.TrimSpace(string(out))
 			var previous []string
@@ -119,8 +119,9 @@ func (d *windowsTun) SetDNS(servers []string) error {
 		for i, s := range values {
 			quoted[i] = psQuote(s)
 		}
-		if _, err := powershell("Set-DnsClientServerAddress -InterfaceAlias " + psQuote(d.name) + " -AddressFamily " + family + " -ServerAddresses @( " + strings.Join(quoted, ",") + " ) -ErrorAction Stop"); err != nil {
-			return err
+		out, err := powershell("$ErrorActionPreference='Stop'; $a=Get-NetAdapter -Name " + psQuote(d.name) + " -ErrorAction Stop; Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -AddressFamily " + family + " -ServerAddresses @( " + strings.Join(quoted, ",") + " ) -ErrorAction Stop")
+		if err != nil {
+			return fmt.Errorf("set %s DNS %v on adapter %q: %s: %w", family, values, d.name, strings.TrimSpace(string(out)), err)
 		}
 	}
 	return nil
@@ -142,8 +143,8 @@ func (d *windowsTun) ResetDNS() error {
 			}
 			script = "Set-DnsClientServerAddress -InterfaceAlias " + psQuote(d.name) + " -AddressFamily " + family + " -ServerAddresses @( " + strings.Join(quoted, ",") + " ) -ErrorAction Stop"
 		}
-		if _, err := powershell(script); err != nil && first == nil {
-			first = err
+		if out, err := powershell(script); err != nil && first == nil {
+			first = fmt.Errorf("restore %s DNS on adapter %q: %s: %w", family, d.name, strings.TrimSpace(string(out)), err)
 		}
 	}
 	return first
