@@ -25,6 +25,8 @@ type TunnelInstance struct {
 	PeerPublicKey  string         `json:"peer_public_key,omitempty"`
 	AllowedIPs     []string       `json:"allowed_ips,omitempty"`
 	PushedRoutes   []string       `json:"pushed_routes,omitempty"`
+	NoLocalAddress bool           `json:"no_local_address,omitempty"`
+	RouteGateway   string         `json:"route_gateway,omitempty"`
 	PushedDNS      []string       `json:"pushed_dns,omitempty"`
 	HasPSK         bool           `json:"has_psk,omitempty"`
 	HasPrivateKey  bool           `json:"has_private_key,omitempty"`

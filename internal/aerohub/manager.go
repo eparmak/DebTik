@@ -30,6 +30,7 @@ type Config struct {
 	IgnoreTLSVerify bool     `json:"ignore_tls_verify,omitempty"`
 	ListenAddress   string   `json:"listen_address"`
 	Network         string   `json:"network"`
+	GatewayIP       string   `json:"gateway_ip,omitempty"`
 	PortStart       int      `json:"port_start"`
 	MTU             int      `json:"mtu"`
 	PushRoutes      []string `json:"push_routes"`
@@ -69,6 +70,7 @@ type ClientProfile struct {
 	ListenPort      int      `json:"listen_port"`
 	LocalAddress    string   `json:"local_address"`
 	PeerAddress     string   `json:"peer_address"`
+	GatewayIP       string   `json:"gateway_ip,omitempty"`
 	PrivateKey      string   `json:"private_key"`
 	ClientToken     string   `json:"client_token"`
 	PublicKey       string   `json:"public_key"`
@@ -96,12 +98,13 @@ type storedClient struct {
 }
 
 type Manager struct {
-	mu       sync.RWMutex
-	path     string
-	tunnels  *aerotun.Manager
-	config   Config
-	clients  map[string]Client
-	revision uint64
+	mu         sync.RWMutex
+	path       string
+	tunnels    *aerotun.Manager
+	config     Config
+	clients    map[string]Client
+	revision   uint64
+	gatewayErr string
 }
 
 func NewManager(tunnels *aerotun.Manager) *Manager { return NewManagerWithPath(StoragePath, tunnels) }
@@ -121,6 +124,11 @@ func NewManagerWithPath(path string, tunnels *aerotun.Manager) *Manager {
 			}
 		}
 	}
+	if m.config.GatewayIP != "" {
+		if err := ensureGatewayInterface(m.config.GatewayIP, m.config.Network); err != nil {
+			m.gatewayErr = err.Error()
+		}
+	}
 	return m
 }
 
@@ -136,8 +144,25 @@ func validConfig(c Config) error {
 		return fmt.Errorf("listen address must be an IP address")
 	}
 	prefix, err := netip.ParsePrefix(c.Network)
-	if err != nil || !prefix.Addr().Is4() || prefix.Bits() > 24 || prefix.Bits() < 16 {
-		return fmt.Errorf("hub network must be an IPv4 prefix from /16 through /24")
+	if err != nil || !prefix.Addr().Is4() {
+		return fmt.Errorf("hub network must be an IPv4 prefix")
+	}
+	if c.GatewayIP == "" && (prefix.Bits() > 24 || prefix.Bits() < 16) {
+		return fmt.Errorf("legacy per-client allocation requires a pool from /16 through /24; configure a hub gateway for other masks")
+	}
+	if c.GatewayIP != "" && (prefix.Bits() > 30 || prefix.Bits() < 8) {
+		return fmt.Errorf("hub network with a shared gateway must be an IPv4 prefix from /8 through /30")
+	}
+	if c.GatewayIP != "" {
+		gateway, err := netip.ParseAddr(strings.TrimSpace(c.GatewayIP))
+		if err != nil || !gateway.Is4() || !prefix.Contains(gateway) {
+			return fmt.Errorf("hub gateway IP must be an IPv4 address inside the tunnel address pool")
+		}
+		base := binaryIPv4(prefix.Masked().Addr())
+		last := base | (uint32(1)<<(32-prefix.Bits()) - 1)
+		if binaryIPv4(gateway) == base || binaryIPv4(gateway) == last {
+			return fmt.Errorf("hub gateway IP cannot be the network or broadcast address")
+		}
 	}
 	if c.PortStart < 1024 || c.PortStart > 64535 {
 		return fmt.Errorf("first UDP port must be 1024-64535")
@@ -165,6 +190,9 @@ func validConfig(c Config) error {
 		if !prefix.Addr().Is4() {
 			return fmt.Errorf("AeroHUB currently supports IPv4 pushed routes only")
 		}
+		if c.GatewayIP != "" && prefix.Masked().String() != "0.0.0.0/0" && prefix.Masked().Overlaps(netip.MustParsePrefix(c.Network).Masked()) {
+			return fmt.Errorf("tunnel address pool overlaps pushed route %s", route)
+		}
 	}
 	for _, dns := range c.PushDNS {
 		if net.ParseIP(dns) == nil {
@@ -188,19 +216,34 @@ func (m *Manager) UpdateConfig(c Config) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if len(m.clients) > 0 && (c.Network != m.config.Network || c.PortStart != m.config.PortStart || c.ListenAddress != m.config.ListenAddress) {
-		return fmt.Errorf("network, listen address and first port cannot change while clients exist; remove clients first")
+	if len(m.clients) > 0 && (c.Network != m.config.Network || c.GatewayIP != m.config.GatewayIP || c.PortStart != m.config.PortStart || c.ListenAddress != m.config.ListenAddress) {
+		return fmt.Errorf("network, gateway IP, listen address and first port cannot change while clients exist; remove clients first")
 	}
 	if len(m.clients) > 0 && (c.Endpoint == "" || c.ControlURL == "") {
 		return fmt.Errorf("public UDP endpoint and HTTPS control URL are required while clients exist")
 	}
 	previous, previousRevision := m.config, m.revision
+	if c.GatewayIP != "" {
+		if err := ensureGatewayInterface(c.GatewayIP, c.Network); err != nil {
+			return err
+		}
+	} else if previous.GatewayIP != "" {
+		if err := removeGatewayInterface(); err != nil {
+			return err
+		}
+	}
 	m.config = c
 	m.revision++
 	if err := m.saveLocked(); err != nil {
 		m.config, m.revision = previous, previousRevision
+		if previous.GatewayIP != "" {
+			_ = ensureGatewayInterface(previous.GatewayIP, previous.Network)
+		} else if c.GatewayIP != "" {
+			_ = removeGatewayInterface()
+		}
 		return err
 	}
+	m.gatewayErr = ""
 	return nil
 }
 func (m *Manager) ListClients() []Client {
@@ -235,32 +278,72 @@ func (m *Manager) CreateClient(name string) (Client, ClientProfile, error) {
 	if m.config.ControlURL == "" {
 		return Client{}, ClientProfile{}, fmt.Errorf("configure the HTTPS control URL before adding clients")
 	}
+	if m.config.GatewayIP != "" {
+		if err := ensureGatewayInterface(m.config.GatewayIP, m.config.Network); err != nil {
+			m.gatewayErr = err.Error()
+			return Client{}, ClientProfile{}, fmt.Errorf("configure AeroHUB gateway interface: %w", err)
+		}
+		m.gatewayErr = ""
+	}
 	for _, c := range m.clients {
 		if strings.EqualFold(c.Name, name) {
 			return Client{}, ClientProfile{}, fmt.Errorf("client name already exists")
 		}
 	}
-	index := len(m.clients)
 	prefix, _ := netip.ParsePrefix(m.config.Network)
 	bits := prefix.Bits()
-	blockSize := uint32(1) << (32 - (bits + 2))
 	base := binaryIPv4(prefix.Masked().Addr())
-	used := make(map[int]bool)
-	for _, c := range m.clients {
-		if s, err := netip.ParsePrefix(c.Subnet); err == nil {
-			used[int((binaryIPv4(s.Masked().Addr())-base)/blockSize)] = true
+	index := len(m.clients)
+	var subnet netip.Prefix
+	var serverIP, clientIP netip.Addr
+	if m.config.GatewayIP != "" {
+		last := base | (uint32(1)<<(32-bits) - 1)
+		used := map[uint32]bool{binaryIPv4(netip.MustParseAddr(m.config.GatewayIP)): true, base: true, last: true}
+		usedIndex := make(map[int]bool)
+		for _, c := range m.clients {
+			if addr, err := netip.ParsePrefix(c.ClientAddress); err == nil {
+				used[binaryIPv4(addr.Addr())] = true
+			}
+			if slot := c.ListenPort - m.config.PortStart; slot >= 0 {
+				usedIndex[slot] = true
+			}
 		}
+		index = 0
+		for usedIndex[index] {
+			index++
+		}
+		allocated := uint32(0)
+		for candidate := base + 1; candidate < last; candidate++ {
+			if !used[candidate] {
+				allocated = candidate
+				break
+			}
+		}
+		if allocated == 0 {
+			return Client{}, ClientProfile{}, fmt.Errorf("hub address pool is full")
+		}
+		clientIP = netip.AddrFrom4(uint32IPv4(allocated))
+		serverIP = netip.MustParseAddr(m.config.GatewayIP)
+		subnet = prefix.Masked()
+	} else {
+		blockSize := uint32(1) << (32 - (bits + 2))
+		used := make(map[int]bool)
+		for _, c := range m.clients {
+			if s, err := netip.ParsePrefix(c.Subnet); err == nil {
+				used[int((binaryIPv4(s.Masked().Addr())-base)/blockSize)] = true
+			}
+		}
+		for used[index] {
+			index++
+		}
+		if uint64(index+1)*uint64(blockSize) > uint64(1)<<(32-bits) {
+			return Client{}, ClientProfile{}, fmt.Errorf("hub address pool is full")
+		}
+		netAddr := netip.AddrFrom4(uint32IPv4(base + uint32(index)*blockSize))
+		subnet = netip.PrefixFrom(netAddr, bits+2).Masked()
+		serverIP = netip.AddrFrom4(uint32IPv4(base + uint32(index)*blockSize + 1))
+		clientIP = netip.AddrFrom4(uint32IPv4(base + uint32(index)*blockSize + 2))
 	}
-	for used[index] {
-		index++
-	}
-	if uint64(index+1)*uint64(blockSize) > uint64(1)<<(32-bits) {
-		return Client{}, ClientProfile{}, fmt.Errorf("hub address pool is full")
-	}
-	netAddr := netip.AddrFrom4(uint32IPv4(base + uint32(index)*blockSize))
-	subnet := netip.PrefixFrom(netAddr, bits+2).Masked()
-	serverIP := netip.AddrFrom4(uint32IPv4(base + uint32(index)*blockSize + 1))
-	clientIP := netip.AddrFrom4(uint32IPv4(base + uint32(index)*blockSize + 2))
 	serverPrivate, serverPublic, err := aerotun.GenerateIdentity()
 	if err != nil {
 		return Client{}, ClientProfile{}, err
@@ -290,7 +373,7 @@ func (m *Manager) CreateClient(name string) (Client, ClientProfile, error) {
 	if m.tunnels == nil {
 		return Client{}, ClientProfile{}, fmt.Errorf("AeroTUN manager is unavailable")
 	}
-	_, err = m.tunnels.Save(aerotun.TunnelInstance{ID: "aerohub-" + c.ID, Name: ifName, Mode: "server", ListenPort: port, ListenAddress: m.config.ListenAddress, LocalAddress: c.ServerAddress, PeerAddress: clientIP.String(), PSK: psk, Protocol: 3, PrivateKey: serverPrivate, PublicKey: serverPublic, PeerPublicKey: clientPublic, AllowedIPs: []string{clientIP.String() + "/32"}, MTU: m.config.MTU})
+	_, err = m.tunnels.Save(aerotun.TunnelInstance{ID: "aerohub-" + c.ID, Name: ifName, Mode: "server", ListenPort: port, ListenAddress: m.config.ListenAddress, LocalAddress: c.ServerAddress, NoLocalAddress: m.config.GatewayIP != "", PeerAddress: clientIP.String(), PSK: psk, Protocol: 3, PrivateKey: serverPrivate, PublicKey: serverPublic, PeerPublicKey: clientPublic, AllowedIPs: []string{clientIP.String() + "/32"}, MTU: m.config.MTU})
 	if err != nil {
 		return Client{}, ClientProfile{}, err
 	}
@@ -468,7 +551,12 @@ func (m *Manager) profileLocked(c Client) ClientProfile {
 	if len(clientInterface) > 12 {
 		clientInterface = clientInterface[:12]
 	}
-	return ClientProfile{Name: c.Name, Interface: clientInterface, Protocol: 3, Endpoint: net.JoinHostPort(strings.Trim(m.config.Endpoint, "[]"), fmt.Sprint(c.ListenPort)), ControlURL: strings.TrimRight(m.config.ControlURL, "/"), TLSCAName: m.config.TLSCAName, IgnoreTLSVerify: m.config.IgnoreTLSVerify, ListenPort: c.ListenPort, LocalAddress: prefix.String(), PeerAddress: serverIP.Addr().String(), PrivateKey: c.PrivateKey, ClientToken: c.ClientToken, PublicKey: c.PeerPublicKey, PeerPublicKey: c.PublicKey, PSK: c.PSK, MTU: m.config.MTU, PushRoutes: append([]string(nil), m.config.PushRoutes...), PushDNS: append([]string(nil), m.config.PushDNS...), Revision: m.revision}
+	localAddress := prefix.String()
+	if m.config.GatewayIP != "" {
+		pool, _ := netip.ParsePrefix(m.config.Network)
+		localAddress = prefix.Addr().String() + "/" + fmt.Sprint(pool.Bits())
+	}
+	return ClientProfile{Name: c.Name, Interface: clientInterface, Protocol: 3, Endpoint: net.JoinHostPort(strings.Trim(m.config.Endpoint, "[]"), fmt.Sprint(c.ListenPort)), ControlURL: strings.TrimRight(m.config.ControlURL, "/"), TLSCAName: m.config.TLSCAName, IgnoreTLSVerify: m.config.IgnoreTLSVerify, ListenPort: c.ListenPort, LocalAddress: localAddress, PeerAddress: serverIP.Addr().String(), GatewayIP: m.config.GatewayIP, PrivateKey: c.PrivateKey, ClientToken: c.ClientToken, PublicKey: c.PeerPublicKey, PeerPublicKey: c.PublicKey, PSK: c.PSK, MTU: m.config.MTU, PushRoutes: append([]string(nil), m.config.PushRoutes...), PushDNS: append([]string(nil), m.config.PushDNS...), Revision: m.revision}
 }
 func (m *Manager) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(m.path), 0755); err != nil {

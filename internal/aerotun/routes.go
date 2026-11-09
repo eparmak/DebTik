@@ -35,6 +35,13 @@ func (r *routeManager) addFamily(family string, args ...string) error {
 	r.owned = append(r.owned, append([]string{family}, args...))
 	return nil
 }
+func (r *routeManager) installPeer(name string, peer net.IP) error {
+	family, hostPrefix := "-4", "/32"
+	if peer.To4() == nil {
+		family, hostPrefix = "-6", "/128"
+	}
+	return r.addFamily(family, peer.String()+hostPrefix, "dev", name)
+}
 func (r *routeManager) cleanup() {
 	for i := len(r.owned) - 1; i >= 0; i-- {
 		family, args := "-4", r.owned[i]
@@ -45,7 +52,7 @@ func (r *routeManager) cleanup() {
 	}
 	r.owned = nil
 }
-func (r *routeManager) installPrefixes(name string, prefixes []string) error {
+func (r *routeManager) installPrefixes(name string, prefixes []string, gateway string) error {
 	for _, raw := range prefixes {
 		prefix, err := netip.ParsePrefix(raw)
 		if err != nil {
@@ -56,14 +63,19 @@ func (r *routeManager) installPrefixes(name string, prefixes []string) error {
 		if prefix.Addr().Is6() {
 			family = "-6"
 		}
-		if err := r.addFamily(family, prefix.Masked().String(), "dev", name); err != nil {
+		args := []string{prefix.Masked().String()}
+		if gateway != "" {
+			args = append(args, "via", gateway)
+		}
+		args = append(args, "dev", name)
+		if err := r.addFamily(family, args...); err != nil {
 			r.cleanup()
 			return err
 		}
 	}
 	return nil
 }
-func (r *routeManager) install(name string, endpoint net.IP) (err error) {
+func (r *routeManager) install(name string, endpoint net.IP, gateway string) (err error) {
 	if endpoint.To4() == nil {
 		return fmt.Errorf("default route currently requires an IPv4 remote endpoint")
 	}
@@ -108,10 +120,16 @@ func (r *routeManager) install(name string, endpoint net.IP) (err error) {
 	}
 	// Split defaults leave the original default intact, so stopping/rolling back
 	// removes only our routes. A pinned endpoint stays outside the tunnel.
-	if err = r.add("0.0.0.0/1", "dev", name); err != nil {
+	args := func(prefix string) []string {
+		if gateway != "" {
+			return []string{prefix, "via", gateway, "dev", name}
+		}
+		return []string{prefix, "dev", name}
+	}
+	if err = r.add(args("0.0.0.0/1")...); err != nil {
 		return err
 	}
-	if err = r.add("128.0.0.0/1", "dev", name); err != nil {
+	if err = r.add(args("128.0.0.0/1")...); err != nil {
 		return err
 	}
 	return nil

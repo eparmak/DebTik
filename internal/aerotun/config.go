@@ -83,6 +83,16 @@ func validateConfig(c *TunnelInstance) error {
 	if err != nil {
 		return err
 	}
+	if c.RouteGateway != "" {
+		gateway := net.ParseIP(c.RouteGateway)
+		localIP, localPool, _ := net.ParseCIDR(c.LocalAddress)
+		if gateway == nil || gateway.To4() == nil || peer == nil || !gateway.Equal(peer) || localIP.To4() == nil {
+			return fmt.Errorf("route gateway must be the IPv4 tunnel peer")
+		}
+		if !localPool.Contains(gateway) {
+			return fmt.Errorf("route gateway must be inside the tunnel address prefix")
+		}
+	}
 	if peer != nil && ((ip.To4() == nil) != (peer.To4() == nil) || peer.Equal(ip)) {
 		return fmt.Errorf("peer and local address must be distinct and use the same IP family")
 	}
@@ -124,15 +134,6 @@ func configurePeer(dev VirtualDevice, c TunnelInstance) error {
 	}
 	if peer == nil {
 		return nil
-	}
-	family := "-4"
-	prefix := "/32"
-	if peer.To4() == nil {
-		family = "-6"
-		prefix = "/128"
-	}
-	if _, err := runIP(family, "route", "add", peer.String()+prefix, "dev", dev.Name()); err != nil {
-		return fmt.Errorf("peer route: %w", err)
 	}
 	return configureDevicePeer(dev, peer)
 }

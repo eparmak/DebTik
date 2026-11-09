@@ -17,14 +17,22 @@ In **VPN → AeroHUB**, set:
 - **Ignore certificate verification** is available for exceptional cases. It
   disables HTTPS server identity validation and should only be enabled when the
   risk is understood.
-- **Tunnel address pool**, an IPv4 prefix from `/16` through `/24`.
+- **Tunnel address pool**, an IPv4 prefix from `/8` through `/30` when a shared gateway is configured (legacy mode without a gateway remains `/16` through `/24`).
+- **Hub gateway IP**, an unused host address inside that pool. Saving this
+  creates a shared Linux interface named `aerohub` on the router with the pool
+  mask. AeroHUB clients then receive distinct host addresses from the same
+  pool and use this common address as their tunnel peer/gateway. Keep this pool
+  separate from the pushed LAN routes. Changing the pool or gateway requires
+  removing existing AeroHUB clients first.
 - **First UDP port** for per-client listeners and the local bind address.
 - **Pushed IPv4 routes** (CIDRs) and **pushed DNS servers** (IPv4/IPv6 addresses).
 
 Allow the allocated UDP port range through the host and upstream firewall/NAT.
 The active router must have IP forwarding and firewall policy that permits the
-intended client-to-LAN traffic. Each user receives a `/30` overlay subnet and a
-separate point-to-point AeroTUN interface on the hub.
+intended client-to-LAN traffic. With a gateway IP configured, each client gets
+a host route to its own `/32` address through its dedicated AeroTUN interface;
+the shared `aerohub` interface carries the gateway IP and pool mask. If the
+gateway field is empty, the legacy per-client `/30` allocation remains active.
 
 Add a client in the same page and save the downloaded JSON profile securely.
 Profiles hold the client's private key and policy token. Deleting a client

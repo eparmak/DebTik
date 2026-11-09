@@ -8647,6 +8647,22 @@ async function deleteVXLANVtep(iface, vtepIdOrIp) {
 // ======================== AeroHUB (Centralized AeroTUN Access) ========================
 state.aerohubConfig = null;
 state.aerohubClients = [];
+function updateAeroHUBGatewayPlaceholder() {
+  const network = document.getElementById('aerohub-network')?.value.trim() || '';
+  const [address, rawBits] = network.split('/');
+  const octets = address?.split('.').map(Number) || [];
+  const bits = Number(rawBits);
+  const input = document.getElementById('aerohub-gateway-ip');
+  if (!input) return;
+  if (octets.length !== 4 || octets.some(x => !Number.isInteger(x) || x < 0 || x > 255) || !Number.isInteger(bits) || bits < 8 || bits > 30) {
+    input.placeholder = 'Enter an unused IPv4 address inside the pool';
+    return;
+  }
+  const value = octets.reduce((acc, octet) => acc * 256 + octet, 0);
+  const size = 2 ** (32 - bits);
+  let first = Math.floor(value / size) * size + 1;
+  input.placeholder = [Math.floor(first / 16777216), Math.floor(first / 65536) % 256, Math.floor(first / 256) % 256, first % 256].join('.');
+}
 async function loadAeroHUB() {
   try {
     const [configRes, clientsRes] = await Promise.all([
@@ -8681,6 +8697,8 @@ async function loadAeroHUB() {
     const ignoreVerify = document.getElementById('aerohub-ignore-tls-verify');
     if (ignoreVerify) ignoreVerify.checked = !!c.ignore_tls_verify;
     document.getElementById('aerohub-network').value = c.network || '10.230.0.0/16';
+    updateAeroHUBGatewayPlaceholder();
+    document.getElementById('aerohub-gateway-ip').value = c.gateway_ip || '';
     document.getElementById('aerohub-listen').value = c.listen_address || '0.0.0.0';
     document.getElementById('aerohub-port').value = c.port_start || 53000;
     document.getElementById('aerohub-mtu').value = c.mtu || 1420;
@@ -8706,7 +8724,7 @@ function renderAeroHUBClients() {
 function parseAeroHUBLines(id) { return document.getElementById(id).value.split(/[\n,]+/).map(x => x.trim()).filter(Boolean); }
 async function saveAeroHUBConfig() {
   const current = state.aerohubConfig || {};
-  const payload = { name: current.name || 'AeroHUB', endpoint: document.getElementById('aerohub-endpoint').value.trim(), control_url: document.getElementById('aerohub-control-url').value.trim(), tls_ca_name: document.getElementById('aerohub-tls-ca').value, ignore_tls_verify: document.getElementById('aerohub-ignore-tls-verify').checked, network: document.getElementById('aerohub-network').value.trim(), listen_address: document.getElementById('aerohub-listen').value.trim(), port_start: Number(document.getElementById('aerohub-port').value), mtu: Number(document.getElementById('aerohub-mtu').value), push_routes: parseAeroHUBLines('aerohub-routes'), push_dns: parseAeroHUBLines('aerohub-dns') };
+  const payload = { name: current.name || 'AeroHUB', endpoint: document.getElementById('aerohub-endpoint').value.trim(), control_url: document.getElementById('aerohub-control-url').value.trim(), tls_ca_name: document.getElementById('aerohub-tls-ca').value, ignore_tls_verify: document.getElementById('aerohub-ignore-tls-verify').checked, network: document.getElementById('aerohub-network').value.trim(), gateway_ip: document.getElementById('aerohub-gateway-ip').value.trim(), listen_address: document.getElementById('aerohub-listen').value.trim(), port_start: Number(document.getElementById('aerohub-port').value), mtu: Number(document.getElementById('aerohub-mtu').value), push_routes: parseAeroHUBLines('aerohub-routes'), push_dns: parseAeroHUBLines('aerohub-dns') };
   try {
     const res = await fetch(`${API_BASE}/vpn/aerohub/config`, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) });
     if (!res.ok) throw new Error((await res.json()).message || 'Could not save AeroHUB policy');

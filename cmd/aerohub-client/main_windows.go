@@ -627,13 +627,14 @@ func startTunnel(p aerohub.ClientProfile) (*aerotun.TunnelRunner, error) {
 	routes := make([]string, 0, len(p.PushRoutes))
 	defaultRoute := false
 	for _, r := range p.PushRoutes {
+		allowed = append(allowed, r)
 		if r == "0.0.0.0/0" {
 			defaultRoute = true
 			continue
 		}
 		routes = append(routes, r)
 	}
-	cfg := aerotun.TunnelInstance{ID: "aerohub-client", Name: p.Interface, Mode: "client", ListenPort: 0, RemoteEndpoint: p.Endpoint, LocalAddress: p.LocalAddress, PeerAddress: p.PeerAddress, PrivateKey: p.PrivateKey, PublicKey: p.PublicKey, PeerPublicKey: p.PeerPublicKey, PSK: p.PSK, Protocol: p.Protocol, AllowedIPs: allowed, PushedRoutes: routes, PushedDNS: p.PushDNS, MTU: p.MTU, DefaultRoute: defaultRoute, Compression: false}
+	cfg := aerotun.TunnelInstance{ID: "aerohub-client", Name: p.Interface, Mode: "client", ListenPort: 0, RemoteEndpoint: p.Endpoint, LocalAddress: p.LocalAddress, PeerAddress: p.PeerAddress, RouteGateway: p.GatewayIP, PrivateKey: p.PrivateKey, PublicKey: p.PublicKey, PeerPublicKey: p.PeerPublicKey, PSK: p.PSK, Protocol: p.Protocol, AllowedIPs: allowed, PushedRoutes: routes, PushedDNS: p.PushDNS, MTU: p.MTU, DefaultRoute: defaultRoute, Compression: false}
 	runner, err := aerotun.NewTunnelRunner(cfg)
 	if err != nil {
 		return nil, err

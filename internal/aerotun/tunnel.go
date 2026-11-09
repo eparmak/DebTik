@@ -83,7 +83,11 @@ func NewTunnelRunner(cfg TunnelInstance) (*TunnelRunner, error) {
 	if local, _, _ := net.ParseCIDR(cfg.LocalAddress); local.To4() == nil && cfg.MTU < 1280 {
 		return nil, fmt.Errorf("underlay cannot carry IPv6 tunnel MTU 1280")
 	}
-	dev, err := CreateDevice(cfg.Name, cfg.MTU, cfg.LocalAddress)
+	localCIDR := cfg.LocalAddress
+	if cfg.NoLocalAddress {
+		localCIDR = ""
+	}
+	dev, err := CreateDevice(cfg.Name, cfg.MTU, localCIDR)
 	if err != nil {
 		return nil, fmt.Errorf("create interface: %w", err)
 	}
@@ -120,13 +124,21 @@ func NewTunnelRunner(cfg TunnelInstance) (*TunnelRunner, error) {
 }
 
 func (t *TunnelRunner) Start() error {
+	if peer, err := peerIP(t.cfg.PeerAddress); err != nil {
+		return err
+	} else if peer != nil {
+		if err := t.routes.installPeer(t.cfg.Name, peer); err != nil {
+			t.routes.cleanup()
+			return fmt.Errorf("peer route: %w", err)
+		}
+	}
 	if t.cfg.DefaultRoute {
-		if err := t.routes.install(t.cfg.Name, t.remoteAddr.IP); err != nil {
+		if err := t.routes.install(t.cfg.Name, t.remoteAddr.IP, t.cfg.RouteGateway); err != nil {
 			t.routes.cleanup()
 			return err
 		}
 	}
-	if err := t.routes.installPrefixes(t.cfg.Name, t.cfg.PushedRoutes); err != nil {
+	if err := t.routes.installPrefixes(t.cfg.Name, t.cfg.PushedRoutes, t.cfg.RouteGateway); err != nil {
 		t.routes.cleanup()
 		return err
 	}

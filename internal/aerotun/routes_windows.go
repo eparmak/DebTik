@@ -87,6 +87,13 @@ func (r *routeManager) addFamily(family string, args ...string) error {
 	return nil
 }
 func (r *routeManager) add(args ...string) error { return r.addFamily("-4", args...) }
+func (r *routeManager) installPeer(name string, peer net.IP) error {
+	family, hostPrefix := "-4", "/32"
+	if peer.To4() == nil {
+		family, hostPrefix = "-6", "/128"
+	}
+	return r.addFamily(family, peer.String()+hostPrefix, "dev", name)
+}
 func (r *routeManager) cleanup() {
 	for i := len(r.owned) - 1; i >= 0; i-- {
 		x := r.owned[i]
@@ -98,7 +105,7 @@ func (r *routeManager) cleanup() {
 	}
 	r.owned = nil
 }
-func (r *routeManager) installPrefixes(name string, prefixes []string) error {
+func (r *routeManager) installPrefixes(name string, prefixes []string, gateway string) error {
 	for _, raw := range prefixes {
 		p, err := netip.ParsePrefix(raw)
 		if err != nil {
@@ -113,14 +120,19 @@ func (r *routeManager) installPrefixes(name string, prefixes []string) error {
 			r.cleanup()
 			return fmt.Errorf("default route must be requested using the AeroHUB default-route option")
 		}
-		if err = r.addFamily(fam, p.Masked().String(), "dev", name); err != nil {
+		args := []string{p.Masked().String()}
+		if gateway != "" {
+			args = append(args, "via", gateway)
+		}
+		args = append(args, "dev", name)
+		if err = r.addFamily(fam, args...); err != nil {
 			r.cleanup()
 			return err
 		}
 	}
 	return nil
 }
-func (r *routeManager) install(name string, endpoint net.IP) error {
+func (r *routeManager) install(name string, endpoint net.IP, gateway string) error {
 	if endpoint == nil || endpoint.To4() == nil {
 		return fmt.Errorf("Windows full-tunnel routing currently requires an IPv4 endpoint")
 	}
@@ -139,11 +151,15 @@ func (r *routeManager) install(name string, endpoint net.IP) error {
 		return fmt.Errorf("pin AeroHUB endpoint route: %w", err)
 	}
 	r.owned = append(r.owned, windowsRoute{prefix: pinned, nextHop: parts[1], family: "-4", index: parseDecimal(parts[0])})
-	if err = r.addFamily("-4", "0.0.0.0/1", "dev", name); err != nil {
+	first, second := []string{"0.0.0.0/1", "dev", name}, []string{"128.0.0.0/1", "dev", name}
+	if gateway != "" {
+		first, second = []string{"0.0.0.0/1", "via", gateway, "dev", name}, []string{"128.0.0.0/1", "via", gateway, "dev", name}
+	}
+	if err = r.addFamily("-4", first...); err != nil {
 		r.cleanup()
 		return err
 	}
-	if err = r.addFamily("-4", "128.0.0.0/1", "dev", name); err != nil {
+	if err = r.addFamily("-4", second...); err != nil {
 		r.cleanup()
 		return err
 	}
