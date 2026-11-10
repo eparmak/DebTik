@@ -923,7 +923,7 @@ function renderDashboard() {
   const matrix = document.getElementById('port-matrix');
   if (!matrix) return;
 
-  const ifaces = state.interfaces || [];
+  const ifaces = (state.interfaces || []).filter(i => !i.name.startsWith('aehub'));
   const sig = ifaces.map(i => `${i.name}:${i.state}:${(i.ipv4 || []).join(',')}:${i.type}:${i.is_vlan}`).join(';');
   if (matrix.dataset.sig === sig) {
     return; // Structure & link states haven't changed! Do not rebuild or flicker!
@@ -1368,7 +1368,7 @@ function renderInterfacesList() {
   const summary = document.getElementById('ifaces-list-summary');
   const query = (document.getElementById('iface-search')?.value || '').trim().toLowerCase();
 
-  const allIfaces = state.interfaces || [];
+  const allIfaces = (state.interfaces || []).filter(i => !i.name.startsWith('aehub'));
   const allVlans = state.vlans || [];
 
   const parentIfaces = allIfaces.filter(i => !i.is_vlan);
@@ -8753,7 +8753,7 @@ function renderAeroHUBClients() {
     const compStats = (c.connected && c.compression_ratio && c.compression_ratio !== '1.00x (0% saved)') ? `<div class="text-[10px] text-cyan-400 mt-1 font-mono">${escapeHtml(c.compression_ratio)}</div>` : '';
     const safeID = encodeURIComponent(c.id);
     const profileWarning = c.profile_ready ? '' : '<div class="text-[10px] text-amber-300 mt-1">Profile credentials need renewal</div>';
-    return `<tr><td class="p-3"><div class="font-semibold text-white">${escapeHtml(c.name)}</div><div class="text-[10px] text-slate-500">${escapeHtml(c.interface)}</div></td><td class="p-3 font-mono">${escapeHtml(c.client_address)}</td><td class="p-3 font-mono">${c.listen_port}</td><td class="p-3">${status}${compBadge}${compStats}${profileWarning}</td><td class="p-3 font-mono text-[10px] max-w-xs"><div class="text-slate-400">Local (router): <span class="text-slate-300 break-all">${escapeHtml(c.public_key || '—')}</span></div><div class="text-slate-400 mt-1">Remote (client): <span class="text-slate-300 break-all">${escapeHtml(c.peer_public_key || '—')}</span></div></td><td class="p-3 text-right whitespace-nowrap"><button onclick="downloadAeroHUBProfile('${safeID}')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300">${c.profile_ready ? 'Profile' : 'Reissue profile'}</button> <button onclick="setAeroHUBClientState('${safeID}',${!c.disabled})" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-300">${c.disabled ? 'Enable' : 'Disable'}</button> <button onclick="deleteAeroHUBClient('${safeID}')" class="px-2 py-1 rounded bg-rose-950 text-rose-300">Delete</button></td></tr>`;
+    return `<tr><td class="p-3"><div class="flex items-center gap-2"><span class="font-semibold text-white">${escapeHtml(c.name)}</span><span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-cyan-950 text-cyan-300 border border-cyan-800/60 shadow-sm" title="Dedicated User Interface">${escapeHtml(c.interface)}</span></div></td><td class="p-3 font-mono">${escapeHtml(c.client_address)}</td><td class="p-3 font-mono">${c.listen_port}</td><td class="p-3">${status}${compBadge}${compStats}${profileWarning}</td><td class="p-3 font-mono text-[10px] max-w-xs"><div class="text-slate-400">Local (router): <span class="text-slate-300 break-all">${escapeHtml(c.public_key || '—')}</span></div><div class="text-slate-400 mt-1">Remote (client): <span class="text-slate-300 break-all">${escapeHtml(c.peer_public_key || '—')}</span></div></td><td class="p-3 text-right whitespace-nowrap"><button onclick="downloadAeroHUBProfile('${safeID}')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300">${c.profile_ready ? 'Profile' : 'Reissue profile'}</button> <button onclick="setAeroHUBClientState('${safeID}',${!c.disabled})" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-amber-300">${c.disabled ? 'Enable' : 'Disable'}</button> <button onclick="deleteAeroHUBClient('${safeID}')" class="px-2 py-1 rounded bg-rose-950 text-rose-300">Delete</button></td></tr>`;
   }).join('');
 }
 function parseAeroHUBLines(id) { return document.getElementById(id).value.split(/[\n,]+/).map(x => x.trim()).filter(Boolean); }
@@ -15741,7 +15741,7 @@ function populateDHCPIfaceSelect(elemId, selectedVal) {
   if (!sel) return;
   sel.innerHTML = '<option value="">Select interface...</option>';
 
-  const ifaces = state.interfaces || [];
+  const ifaces = (state.interfaces || []).filter(i => !i.name.startsWith('aehub'));
   ifaces.forEach(i => {
     if (i.name === 'lo') return;
     const opt = document.createElement('option');
@@ -16150,7 +16150,7 @@ function populateVRRPIfaceSelect(elemId, selectedIface) {
   const sel = document.getElementById(elemId);
   if (!sel) return;
   sel.innerHTML = '<option value="">Select interface...</option>';
-  const ifaces = state.interfaces || [];
+  const ifaces = (state.interfaces || []).filter(i => !i.name.startsWith('aehub'));
   ifaces.forEach(i => {
     const opt = document.createElement('option');
     opt.value = i.name;
