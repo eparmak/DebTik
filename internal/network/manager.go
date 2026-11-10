@@ -225,9 +225,9 @@ func (m *Manager) startIPSyncWorker() {
 }
 
 // IsKernelDummyInterface returns true if link is an internal kernel fallback/dummy device (e.g. gre0, gretap0, erspan0)
-// or dynamic per-client VPN tunnels (e.g. aehub*) that belong under their respective user profiles.
+// or dynamic per-client VPN tunnels (e.g. aehub*, ppp*) that belong under their respective user profiles.
 func IsKernelDummyInterface(name string) bool {
-	if strings.HasPrefix(name, "ep_") || strings.HasPrefix(name, "aehub") {
+	if strings.HasPrefix(name, "ep_") || strings.HasPrefix(name, "aehub") || (strings.HasPrefix(name, "ppp") && !strings.HasPrefix(name, "pppoe-")) {
 		return true
 	}
 	switch name {

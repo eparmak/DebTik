@@ -923,7 +923,7 @@ function renderDashboard() {
   const matrix = document.getElementById('port-matrix');
   if (!matrix) return;
 
-  const ifaces = (state.interfaces || []).filter(i => !i.name.startsWith('aehub'));
+  const ifaces = (state.interfaces || []).filter(i => !i.name.startsWith('aehub') && !(i.name.startsWith('ppp') && !i.name.startsWith('pppoe-')));
   const sig = ifaces.map(i => `${i.name}:${i.state}:${(i.ipv4 || []).join(',')}:${i.type}:${i.is_vlan}`).join(';');
   if (matrix.dataset.sig === sig) {
     return; // Structure & link states haven't changed! Do not rebuild or flicker!
@@ -931,7 +931,7 @@ function renderDashboard() {
   matrix.dataset.sig = sig;
   matrix.innerHTML = '';
 
-  (state.interfaces || []).forEach(iface => {
+  ifaces.forEach(iface => {
     const isUp = iface.state === 'UP';
     const isVlan = iface.is_vlan;
 
@@ -1368,7 +1368,7 @@ function renderInterfacesList() {
   const summary = document.getElementById('ifaces-list-summary');
   const query = (document.getElementById('iface-search')?.value || '').trim().toLowerCase();
 
-  const allIfaces = (state.interfaces || []).filter(i => !i.name.startsWith('aehub'));
+  const allIfaces = (state.interfaces || []).filter(i => !i.name.startsWith('aehub') && !(i.name.startsWith('ppp') && !i.name.startsWith('pppoe-')));
   const allVlans = state.vlans || [];
 
   const parentIfaces = allIfaces.filter(i => !i.is_vlan);
@@ -9418,16 +9418,23 @@ function renderPPPSecrets() {
   empty?.classList.add('hidden');
 
   secrets.forEach(s => {
+    const active = (state.pppActiveSessions || []).find(sess => sess.username === s.name || (s.remote_address && sess.address === s.remote_address));
+    const ifaceBadge = active ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-emerald-950 text-emerald-300 border border-emerald-800/60 shadow-sm" title="Active Interface">${escapeHtml(active.interface)}</span>` : '';
     const tr = document.createElement('tr');
     tr.className = `hover:bg-slate-800/40 transition text-xs ${s.disabled ? 'opacity-50' : ''}`;
     tr.innerHTML = `
       <td class="py-2.5 px-3 text-center">${renderRuleFlag(s.disabled, !!s.comment)}</td>
-      <td class="py-2.5 px-3 font-bold text-white font-mono">${s.name}</td>
-      <td class="py-2.5 px-3 text-purple-300 font-mono font-semibold">${s.service}</td>
-      <td class="py-2.5 px-3 text-amber-300 font-mono">${s.profile}</td>
-      <td class="py-2.5 px-3 text-slate-400 font-mono">${s.local_address || '(profile)'}</td>
-      <td class="py-2.5 px-3 text-cyan-400 font-mono font-bold">${s.remote_address || '(profile)'}</td>
-      <td class="py-2.5 px-3 text-slate-400 italic truncate max-w-[120px]">${s.comment || '-'}</td>
+      <td class="py-2.5 px-3 font-mono">
+        <div class="flex items-center gap-2">
+          <span class="font-bold text-white">${escapeHtml(s.name)}</span>
+          ${ifaceBadge}
+        </div>
+      </td>
+      <td class="py-2.5 px-3 text-purple-300 font-mono font-semibold">${escapeHtml(s.service)}</td>
+      <td class="py-2.5 px-3 text-amber-300 font-mono">${escapeHtml(s.profile)}</td>
+      <td class="py-2.5 px-3 text-slate-400 font-mono">${escapeHtml(s.local_address || '(profile)')}</td>
+      <td class="py-2.5 px-3 text-cyan-400 font-mono font-bold">${escapeHtml(s.remote_address || '(profile)')}</td>
+      <td class="py-2.5 px-3 text-slate-400 italic truncate max-w-[120px]">${escapeHtml(s.comment || '-')}</td>
       <td class="py-2.5 px-3 text-right space-x-1.5 font-sans whitespace-nowrap">
         <button onclick="togglePPPSecretState('${s.id}', ${!s.disabled})" class="text-xs ${s.disabled ? 'text-emerald-400' : 'text-slate-400'} hover:underline">${s.disabled ? 'Enable' : 'Disable'}</button>
         <button onclick="openEditPPPSecretModal('${s.id}')" class="text-xs text-slate-400 hover:text-white">Edit</button>
@@ -9586,6 +9593,7 @@ async function loadPPPSessions() {
     const sideB = document.getElementById('badge-ppp-sessions');
     if (sideB) sideB.innerText = state.pppActiveSessions.length;
     renderPPPSessions();
+    renderPPPSecrets();
   } catch (err) {
     console.error('Failed to load active PPP sessions:', err);
   }
