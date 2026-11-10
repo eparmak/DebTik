@@ -2311,6 +2311,10 @@ async function submitSaveWGInterface(e) {
   e.preventDefault();
   const origName = document.getElementById('wg-iface-modal-edit-orig').value.trim();
   const name = document.getElementById('wg-iface-modal-name').value.trim();
+  if (name.length > 15) {
+    showToast('Name Too Long', `Interface name "${name}" has ${name.length} characters. Linux network interface names must not exceed 15 characters!`, 'error');
+    return;
+  }
   const port = parseInt(document.getElementById('wg-iface-modal-port').value, 10) || 51820;
   const addr = document.getElementById('wg-iface-modal-addr').value.trim();
   const mtu = parseInt(document.getElementById('wg-iface-modal-mtu').value, 10) || 1420;

@@ -301,6 +301,9 @@ func (m *WireGuardManager) SaveInterface(req SaveWireGuardInterfaceRequest) erro
 	if req.Name == "" {
 		return fmt.Errorf("interface name is required (e.g. wg0)")
 	}
+	if len(req.Name) > 15 {
+		return fmt.Errorf("interface name '%s' is too long (%d chars): Linux network interface names cannot exceed 15 characters (IFNAMSIZ limit)", req.Name, len(req.Name))
+	}
 	if req.ListenPort <= 0 {
 		req.ListenPort = 51820
 	}
