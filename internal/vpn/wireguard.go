@@ -1,8 +1,10 @@
 package vpn
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"os/exec"
@@ -46,7 +48,118 @@ func NewWireGuardManager() *WireGuardManager {
 		}
 	}
 
+	// Start background DNS re-resolution loop for dynamic endpoints
+	go m.startDNSReResolver()
+
 	return m
+}
+
+// startDNSReResolver periodically checks all peers configured with DNS hostnames
+// and updates the kernel endpoint dynamically if the resolved IP changes or if handshakes are stale.
+func (m *WireGuardManager) startDNSReResolver() {
+	time.Sleep(3 * time.Second)
+	m.reResolveDNS()
+
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+
+	for range ticker.C {
+		m.reResolveDNS()
+	}
+}
+
+func (m *WireGuardManager) reResolveDNS() {
+	m.mu.Lock()
+	peersCopy := make([]WireGuardPeer, len(m.peers))
+	copy(peersCopy, m.peers)
+	m.mu.Unlock()
+
+	for _, p := range peersCopy {
+		if p.Disabled || p.Interface == "" || p.PublicKey == "" {
+			continue
+		}
+		cleanHost, cleanPort := CleanEndpoint(p.EndpointAddress, p.EndpointPort)
+		if cleanHost == "" || cleanHost == "(none)" {
+			continue
+		}
+		// If it parses as a valid IP address, no DNS resolution is needed
+		if net.ParseIP(cleanHost) != nil {
+			continue
+		}
+
+		// It is a DNS hostname. Ensure interface is active in kernel
+		if _, err := netlink.LinkByName(p.Interface); err != nil {
+			continue
+		}
+
+		// Resolve DNS hostname
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ips, err := net.DefaultResolver.LookupIP(ctx, "ip", cleanHost)
+		cancel()
+		if err != nil || len(ips) == 0 {
+			continue
+		}
+
+		// Prefer IPv4
+		var chosenIP net.IP
+		for _, ip := range ips {
+			if ip.To4() != nil {
+				chosenIP = ip
+				break
+			}
+		}
+		if chosenIP == nil {
+			chosenIP = ips[0]
+		}
+
+		resolvedIPStr := chosenIP.String()
+
+		// Query current kernel endpoint and handshake for this peer
+		cmd := exec.Command("wg", "show", p.Interface, "dump")
+		out, err := cmd.Output()
+		if err != nil {
+			continue
+		}
+
+		var currentKernelIP string
+		var handshakeAge time.Duration = time.Hour * 24 // default to very stale if never
+
+		lines := strings.Split(string(out), "\n")
+		for _, line := range lines {
+			parts := strings.Split(line, "\t")
+			if len(parts) >= 8 && parts[0] == p.PublicKey {
+				rawEp := parts[3]
+				if rawEp != "" && rawEp != "(none)" {
+					kHost, _ := CleanEndpoint(rawEp, 0)
+					currentKernelIP = kHost
+				}
+				if hs, err := strconv.ParseInt(parts[4], 10, 64); err == nil && hs > 0 {
+					handshakeAge = time.Since(time.Unix(hs, 0))
+				}
+				break
+			}
+		}
+
+		// Update kernel if:
+		// 1) Kernel's active IP is different from resolved IP, OR
+		// 2) Handshake is stale (> 3 minutes) or never succeeded
+		needsUpdate := (currentKernelIP != resolvedIPStr) || (handshakeAge > 3*time.Minute)
+
+		if needsUpdate {
+			newEndpoint := resolvedIPStr
+			if cleanPort > 0 {
+				newEndpoint = net.JoinHostPort(resolvedIPStr, strconv.Itoa(cleanPort))
+			}
+			setCmd := exec.Command("wg", "set", p.Interface, "peer", p.PublicKey, "endpoint", newEndpoint)
+			if setOut, setErr := setCmd.CombinedOutput(); setErr != nil {
+				log.Printf("[WireGuard] DNS re-resolve failed for peer %s (%s) on %s: %v (%s)", p.Name, cleanHost, p.Interface, setErr, strings.TrimSpace(string(setOut)))
+			} else {
+				if currentKernelIP != resolvedIPStr {
+					log.Printf("[WireGuard] DNS re-resolved endpoint IP change for peer %s (%s) on %s: %s -> %s", p.Name, cleanHost, p.Interface, currentKernelIP, newEndpoint)
+				}
+			}
+		}
+	}
 }
 
 // CleanEndpoint normalizes an endpoint address and port.
@@ -58,6 +171,11 @@ func CleanEndpoint(addr string, port int) (string, int) {
 		return "", 0
 	}
 
+	// If already a valid IP (IPv4 or IPv6), no port is attached
+	if net.ParseIP(addr) != nil {
+		return addr, port
+	}
+
 	// Remove multiple colons/ports if corrupted (e.g. "10.2.145.253:37616:37616")
 	for {
 		if h, p, err := net.SplitHostPort(addr); err == nil {
@@ -65,7 +183,14 @@ func CleanEndpoint(addr string, port int) (string, int) {
 				port = parsedPort
 			}
 			addr = h
+			if net.ParseIP(addr) != nil {
+				break
+			}
 		} else if strings.Contains(addr, ":") && !strings.HasPrefix(addr, "[") {
+			// Do not strip if it has multiple colons (unbracketed IPv6 address)
+			if strings.Count(addr, ":") > 1 {
+				break
+			}
 			lastColon := strings.LastIndex(addr, ":")
 			maybePort := addr[lastColon+1:]
 			if parsedPort, err := strconv.Atoi(maybePort); err == nil && parsedPort > 0 {
@@ -414,9 +539,16 @@ func (m *WireGuardManager) ListPeers(ifaceFilter string) []WireGuardPeer {
 		if ifaceDumps, ok := dumpMap[p.Interface]; ok {
 			if stats, has := ifaceDumps[p.PublicKey]; has {
 				if stats.EndpointAddress != "" {
-					item.EndpointAddress = stats.EndpointAddress
+					item.CurrentEndpoint = stats.EndpointAddress
 					if stats.EndpointPort > 0 {
-						item.EndpointPort = stats.EndpointPort
+						item.CurrentEndpoint = net.JoinHostPort(stats.EndpointAddress, strconv.Itoa(stats.EndpointPort))
+					}
+					// Only overlay EndpointAddress if it was empty in the stored peer configuration (e.g. dynamic road-warrior peer)
+					if item.EndpointAddress == "" {
+						item.EndpointAddress = stats.EndpointAddress
+						if stats.EndpointPort > 0 {
+							item.EndpointPort = stats.EndpointPort
+						}
 					}
 				}
 				item.LatestHandshake = stats.LatestHandshake

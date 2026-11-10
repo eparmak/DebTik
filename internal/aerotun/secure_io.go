@@ -408,6 +408,18 @@ func (t *TunnelRunner) keepaliveSecure() {
 		t.mu.RLock()
 		connected := !t.lastHandshake.IsZero() && time.Since(t.lastHandshake) < peerTimeout
 		t.mu.RUnlock()
+
+		if !connected && t.cfg.RemoteEndpoint != "" {
+			if host, _, err := net.SplitHostPort(t.cfg.RemoteEndpoint); err == nil && net.ParseIP(host) == nil {
+				if updated, err := net.ResolveUDPAddr("udp", t.cfg.RemoteEndpoint); err == nil && updated.IP != nil {
+					t.mu.Lock()
+					t.remoteAddr = updated
+					target = updated
+					t.mu.Unlock()
+				}
+			}
+		}
+
 		if target != nil {
 			b, err := t.secure.initiation(int(t.effectiveMTU.Load()), !connected)
 			if err != nil {

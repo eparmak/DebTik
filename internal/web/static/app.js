@@ -2192,7 +2192,10 @@ function renderWGPeers() {
           </span>
         </td>
         <td class="py-2.5 px-3 text-emerald-400 font-mono font-semibold">${(p.allowed_ips || []).join(', ')}</td>
-        <td class="py-2.5 px-3 text-slate-400 font-mono">${formatWGPeerEndpoint(p.endpoint_address, p.endpoint_port)}</td>
+        <td class="py-2.5 px-3 text-slate-400 font-mono">
+          <div>${formatWGPeerEndpoint(p.endpoint_address, p.endpoint_port)}</div>
+          ${p.current_endpoint && p.current_endpoint !== formatWGPeerEndpoint(p.endpoint_address, p.endpoint_port) ? `<div class="text-[11px] text-slate-500 font-mono" title="Active resolved connection endpoint">↳ ${escapeHtml(p.current_endpoint)}</div>` : ''}
+        </td>
         <td class="py-2.5 px-3 text-slate-300 font-sans">${p.latest_handshake || 'Never'}</td>
         <td class="py-2.5 px-3 font-mono text-[11px]">
           <span class="text-emerald-400">↓ ${p.transfer_rx_human || '0 B'}</span>
