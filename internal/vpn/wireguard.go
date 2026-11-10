@@ -75,7 +75,7 @@ func (m *WireGuardManager) reResolveDNS() {
 	m.mu.Unlock()
 
 	for _, p := range peersCopy {
-		if p.Disabled || p.Interface == "" || p.PublicKey == "" {
+		if p.Disabled || p.Responder || p.Interface == "" || p.PublicKey == "" {
 			continue
 		}
 		cleanHost, cleanPort := CleanEndpoint(p.EndpointAddress, p.EndpointPort)
@@ -543,8 +543,8 @@ func (m *WireGuardManager) ListPeers(ifaceFilter string) []WireGuardPeer {
 					if stats.EndpointPort > 0 {
 						item.CurrentEndpoint = net.JoinHostPort(stats.EndpointAddress, strconv.Itoa(stats.EndpointPort))
 					}
-					// Only overlay EndpointAddress if it was empty in the stored peer configuration (e.g. dynamic road-warrior peer)
-					if item.EndpointAddress == "" {
+					// Only overlay EndpointAddress if it was empty in the stored peer configuration (and peer is not responder)
+					if item.EndpointAddress == "" && !item.Responder {
 						item.EndpointAddress = stats.EndpointAddress
 						if stats.EndpointPort > 0 {
 							item.EndpointPort = stats.EndpointPort
@@ -616,8 +616,10 @@ func (m *WireGuardManager) SavePeer(req SaveWireGuardPeerRequest) error {
 
 	clearEndpoint := false
 	for _, old := range m.peers {
-		if old.Interface == req.Interface && old.PublicKey == req.PublicKey && old.EndpointAddress != "" && req.EndpointAddress == "" {
-			clearEndpoint = true
+		if old.Interface == req.Interface && old.PublicKey == req.PublicKey {
+			if (old.EndpointAddress != "" && (req.EndpointAddress == "" || req.Responder)) || (old.Responder != req.Responder) {
+				clearEndpoint = true
+			}
 		}
 	}
 	found := false
@@ -653,14 +655,16 @@ func (m *WireGuardManager) SavePeer(req SaveWireGuardPeerRequest) error {
 			}
 			args := []string{"set", req.Interface, "peer", req.PublicKey}
 			args = append(args, "allowed-ips", strings.Join(req.AllowedIPs, ","))
-			if req.EndpointAddress != "" {
+			if !req.Responder && req.EndpointAddress != "" {
 				ep := req.EndpointAddress
 				if req.EndpointPort > 0 {
 					ep = net.JoinHostPort(req.EndpointAddress, strconv.Itoa(req.EndpointPort))
 				}
 				args = append(args, "endpoint", ep)
 			}
-			args = append(args, "persistent-keepalive", strconv.Itoa(req.PersistentKeepalive))
+			if !req.Responder && req.PersistentKeepalive > 0 {
+				args = append(args, "persistent-keepalive", strconv.Itoa(req.PersistentKeepalive))
+			}
 			if true {
 				pskFile, err := os.CreateTemp("", "wg-psk-*")
 				if err == nil {
@@ -712,16 +716,18 @@ func (m *WireGuardManager) SetPeerEnabled(ifaceName, pubKey string, enabled bool
 					if len(p.AllowedIPs) > 0 {
 						args = append(args, "allowed-ips", strings.Join(p.AllowedIPs, ","))
 					}
-					epHost, epPort := CleanEndpoint(p.EndpointAddress, p.EndpointPort)
-					if epHost != "" {
-						ep := epHost
-						if epPort > 0 {
-							ep = net.JoinHostPort(epHost, strconv.Itoa(epPort))
+					if !p.Responder {
+						epHost, epPort := CleanEndpoint(p.EndpointAddress, p.EndpointPort)
+						if epHost != "" {
+							ep := epHost
+							if epPort > 0 {
+								ep = net.JoinHostPort(epHost, strconv.Itoa(epPort))
+							}
+							args = append(args, "endpoint", ep)
 						}
-						args = append(args, "endpoint", ep)
-					}
-					if p.PersistentKeepalive > 0 {
-						args = append(args, "persistent-keepalive", strconv.Itoa(p.PersistentKeepalive))
+						if p.PersistentKeepalive > 0 {
+							args = append(args, "persistent-keepalive", strconv.Itoa(p.PersistentKeepalive))
+						}
 					}
 					if p.PresharedKey != "" {
 						pskFile, err := os.CreateTemp("", "wg-psk-*")
@@ -809,16 +815,18 @@ func (m *WireGuardManager) generateWGConfigFile(ifaceName string) error {
 			if len(p.AllowedIPs) > 0 {
 				sb.WriteString(fmt.Sprintf("AllowedIPs = %s\n", strings.Join(p.AllowedIPs, ", ")))
 			}
-			epHost, epPort := CleanEndpoint(p.EndpointAddress, p.EndpointPort)
-			if epHost != "" {
-				ep := epHost
-				if epPort > 0 {
-					ep = net.JoinHostPort(epHost, strconv.Itoa(epPort))
+			if !p.Responder {
+				epHost, epPort := CleanEndpoint(p.EndpointAddress, p.EndpointPort)
+				if epHost != "" {
+					ep := epHost
+					if epPort > 0 {
+						ep = net.JoinHostPort(epHost, strconv.Itoa(epPort))
+					}
+					sb.WriteString(fmt.Sprintf("Endpoint = %s\n", ep))
 				}
-				sb.WriteString(fmt.Sprintf("Endpoint = %s\n", ep))
-			}
-			if p.PersistentKeepalive > 0 {
-				sb.WriteString(fmt.Sprintf("PersistentKeepalive = %d\n", p.PersistentKeepalive))
+				if p.PersistentKeepalive > 0 {
+					sb.WriteString(fmt.Sprintf("PersistentKeepalive = %d\n", p.PersistentKeepalive))
+				}
 			}
 			if p.PresharedKey != "" {
 				sb.WriteString(fmt.Sprintf("PresharedKey = %s\n", p.PresharedKey))

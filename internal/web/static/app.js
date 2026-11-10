@@ -2193,8 +2193,8 @@ function renderWGPeers() {
         </td>
         <td class="py-2.5 px-3 text-emerald-400 font-mono font-semibold">${(p.allowed_ips || []).join(', ')}</td>
         <td class="py-2.5 px-3 text-slate-400 font-mono">
-          <div>${formatWGPeerEndpoint(p.endpoint_address, p.endpoint_port)}</div>
-          ${p.current_endpoint && p.current_endpoint !== formatWGPeerEndpoint(p.endpoint_address, p.endpoint_port) ? `<div class="text-[11px] text-slate-500 font-mono" title="Active resolved connection endpoint">↳ ${escapeHtml(p.current_endpoint)}</div>` : ''}
+          ${p.responder ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-900/60 text-indigo-300 border border-indigo-700/50 mb-1" title="Responder: router waits for incoming connection">Responder</span>` : `<div>${formatWGPeerEndpoint(p.endpoint_address, p.endpoint_port)}</div>`}
+          ${p.current_endpoint && (!p.responder ? p.current_endpoint !== formatWGPeerEndpoint(p.endpoint_address, p.endpoint_port) : true) ? `<div class="text-[11px] text-slate-500 font-mono" title="Active connection endpoint">↳ ${escapeHtml(p.current_endpoint)}</div>` : (p.responder ? '<div class="text-[11px] text-slate-600 italic">Listening (passive)</div>' : '')}
         </td>
         <td class="py-2.5 px-3 text-slate-300 font-sans">${p.latest_handshake || 'Never'}</td>
         <td class="py-2.5 px-3 font-mono text-[11px]">
@@ -2440,11 +2440,30 @@ function openAddWGPeerModal() {
   document.getElementById('wg-peer-modal-keepalive').value = '25';
   document.getElementById('wg-peer-modal-preshared').value = '';
   document.getElementById('wg-peer-modal-disabled').checked = false;
+  const addRespEl = document.getElementById('wg-peer-modal-responder');
+  if (addRespEl) addRespEl.checked = false;
+  toggleWGPeerResponderMode();
 
   document.getElementById('wg-peer-key-warning').classList.add('hidden');
   document.getElementById('wg-peer-gen-key-box').classList.add('hidden');
 
   document.getElementById('wg-peer-modal').classList.remove('hidden');
+}
+
+function toggleWGPeerResponderMode() {
+  const isResp = !!document.getElementById('wg-peer-modal-responder')?.checked;
+  const epSection = document.getElementById('wg-peer-endpoint-section');
+  const epInput = document.getElementById('wg-peer-modal-endpoint');
+  const kaInput = document.getElementById('wg-peer-modal-keepalive');
+  if (isResp) {
+    if (epSection) epSection.classList.add('opacity-40');
+    if (epInput) epInput.placeholder = 'None (Responder waits for connection)';
+    if (kaInput) kaInput.value = '0';
+  } else {
+    if (epSection) epSection.classList.remove('opacity-40');
+    if (epInput) epInput.placeholder = 'e.g. 10.2.145.253 or vpn.example.com';
+    if (kaInput && kaInput.value === '0') kaInput.value = '25';
+  }
 }
 
 function openEditWGPeerModal(ifaceName, pubKey) {
@@ -2481,6 +2500,9 @@ function openEditWGPeerModal(ifaceName, pubKey) {
   document.getElementById('wg-peer-modal-keepalive').value = peer.persistent_keepalive ?? 25;
   document.getElementById('wg-peer-modal-preshared').value = peer.preshared_key || '';
   document.getElementById('wg-peer-modal-disabled').checked = !!peer.disabled;
+  const editRespEl = document.getElementById('wg-peer-modal-responder');
+  if (editRespEl) editRespEl.checked = !!peer.responder;
+  toggleWGPeerResponderMode();
 
   document.getElementById('wg-peer-key-warning').classList.add('hidden');
   document.getElementById('wg-peer-gen-key-box').classList.add('hidden');
@@ -2567,6 +2589,7 @@ async function submitSaveWGPeer(e) {
   const keepalive = parseInt(document.getElementById('wg-peer-modal-keepalive').value, 10) || 0;
   const psk = document.getElementById('wg-peer-modal-preshared').value.trim();
   const disabled = document.getElementById('wg-peer-modal-disabled').checked;
+  const responder = !!document.getElementById('wg-peer-modal-responder')?.checked;
 
   // Validation
   const targetIface = (state.wgInterfaces || []).find(i => i.name === iface);
@@ -2586,9 +2609,10 @@ async function submitSaveWGPeer(e) {
         name,
         public_key: pub,
         allowed_ips: allowed,
-        endpoint_address: epHost,
-        endpoint_port: epPort,
-        persistent_keepalive: keepalive,
+        endpoint_address: responder ? '' : epHost,
+        endpoint_port: responder ? 0 : epPort,
+        responder,
+        persistent_keepalive: responder ? 0 : keepalive,
         preshared_key: psk,
         disabled
       })

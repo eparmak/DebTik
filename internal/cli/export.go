@@ -292,11 +292,12 @@ func (e *Executor) exportInterfaces(bld *strings.Builder) {
 			bld.WriteString("\n/interface wireguard peers\n")
 			for _, wg := range ifaces {
 				for _, p := range e.vpnMgr.WireGuard.ListPeers(wg.Name) {
-					bld.WriteString(fmt.Sprintf("add interface=%s public-key=%s%s%s%s%s%s%s\n",
+					bld.WriteString(fmt.Sprintf("add interface=%s public-key=%s%s%s%s%s%s%s%s\n",
 						quoteParamVal(wg.Name),
 						quoteParamVal(p.PublicKey),
 						quoteStrParam("endpoint-address", p.EndpointAddress),
 						quoteIntParam("endpoint-port", p.EndpointPort),
+						quoteBoolParam("responder", p.Responder),
 						quoteStrParam("allowed-address", strings.Join(p.AllowedIPs, ",")),
 						quoteStrParam("preshared-key", p.PresharedKey),
 						quoteStrParam("comment", p.Comment),

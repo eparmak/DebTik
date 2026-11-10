@@ -58,6 +58,7 @@ type WireGuardPeer struct {
 	EndpointAddress     string   `json:"endpoint_address,omitempty"`
 	EndpointPort        int      `json:"endpoint_port,omitempty"`
 	CurrentEndpoint     string   `json:"current_endpoint,omitempty"`
+	Responder           bool     `json:"responder,omitempty"`
 	PersistentKeepalive int      `json:"persistent_keepalive,omitempty"`
 	PresharedKey        string   `json:"preshared_key,omitempty"`
 	Disabled            bool     `json:"disabled"`

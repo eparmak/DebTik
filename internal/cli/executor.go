@@ -683,7 +683,7 @@ func (e *Executor) handleWireGuardPeers(parts []string, user *auth.PublicUser) s
 	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
 		_, params := parseArgs(parts)
 		peers := e.vpnMgr.WireGuard.ListPeers(params["interface"])
-		tbl := NewTable("INTERFACE", "PUBLIC-KEY", "ENDPOINT", "ALLOWED-IPS", "LAST-HANDSHAKE")
+		tbl := NewTable("INTERFACE", "PUBLIC-KEY", "RESPONDER", "ENDPOINT", "ALLOWED-IPS", "LAST-HANDSHAKE")
 		for _, p := range peers {
 			hs := "-"
 			if p.LatestHandshake != "" {
@@ -693,7 +693,16 @@ func (e *Executor) handleWireGuardPeers(parts []string, user *auth.PublicUser) s
 			if p.EndpointPort > 0 {
 				ep = fmt.Sprintf("%s:%d", p.EndpointAddress, p.EndpointPort)
 			}
-			tbl.AddRow(p.Interface, p.PublicKey, ep, strings.Join(p.AllowedIPs, ","), hs)
+			respStr := "no"
+			if p.Responder {
+				respStr = "yes"
+				if p.CurrentEndpoint != "" {
+					ep = fmt.Sprintf("[passive: %s]", p.CurrentEndpoint)
+				} else {
+					ep = "[passive: listening]"
+				}
+			}
+			tbl.AddRow(p.Interface, p.PublicKey, respStr, ep, strings.Join(p.AllowedIPs, ","), hs)
 		}
 		return tbl.String()
 	}
@@ -715,7 +724,7 @@ func (e *Executor) handleWireGuardPeers(parts []string, user *auth.PublicUser) s
 		}
 
 		if iface == "" || pubKey == "" {
-			return ColorRed + "Usage: /interface wireguard peers add interface=<iface> public-key=<key> [endpoint=host:port] [allowed-address=cidr]\n" + ColorReset
+			return ColorRed + "Usage: /interface wireguard peers add interface=<iface> public-key=<key> [endpoint=host:port] [allowed-address=cidr] [responder=yes|no]\n" + ColorReset
 		}
 
 		var allowedList []string
@@ -723,9 +732,15 @@ func (e *Executor) handleWireGuardPeers(parts []string, user *auth.PublicUser) s
 			allowedList = strings.Split(allowed, ",")
 		}
 
+		respVal := strings.ToLower(params["responder"])
+		if respVal == "" {
+			respVal = strings.ToLower(params["is-responder"])
+		}
+		isResponder := respVal == "yes" || respVal == "true" || respVal == "1"
+
 		epHost := ""
 		epPort := 0
-		if endpoint != "" {
+		if endpoint != "" && !isResponder {
 			var portText string
 			var err error
 			epHost, portText, err = net.SplitHostPort(endpoint)
@@ -744,6 +759,7 @@ func (e *Executor) handleWireGuardPeers(parts []string, user *auth.PublicUser) s
 				PublicKey:       pubKey,
 				EndpointAddress: epHost,
 				EndpointPort:    epPort,
+				Responder:       isResponder,
 				AllowedIPs:      allowedList,
 				Disabled:        false,
 			},

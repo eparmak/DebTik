@@ -521,6 +521,7 @@ func (c *Completer) buildCommandTree() *Node {
 	wgPeersAdd.AddChild(&Node{Name: "allowed-address="})
 	wgPeersAdd.AddChild(&Node{Name: "endpoint-address="})
 	wgPeersAdd.AddChild(&Node{Name: "endpoint-port="})
+	wgPeersAdd.AddChild(&Node{Name: "responder=", Children: []*Node{{Name: "yes"}, {Name: "no"}}})
 
 	// /interface aerotun
 	aero := ifaceNode.AddChild(&Node{Name: "aerotun"})
