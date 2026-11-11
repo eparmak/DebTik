@@ -231,7 +231,7 @@ func main() {
 				return
 			}
 			if !proxyMgr.HandleHTTP(w, r) {
-				http.NotFound(w, r)
+				srv.ServeHTTP(w, r)
 			}
 		})
 		newSrv := &http.Server{
@@ -282,7 +282,7 @@ func main() {
 				return
 			}
 			if !proxyMgr.HandleHTTP(w, r) {
-				http.NotFound(w, r)
+				srv.ServeHTTP(w, r)
 			}
 		})
 		listener, err := net.Listen("tcp", addr)
