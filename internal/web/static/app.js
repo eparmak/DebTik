@@ -388,6 +388,96 @@ function scrollMainToTop() {
   if (document.documentElement) document.documentElement.scrollTop = 0;
 }
 
+function toggleNavCategory(categoryId, event) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  const grp = document.getElementById(categoryId);
+  if (!grp) return;
+  const isExp = grp.classList.contains('is-expanded');
+  const submenu = grp.querySelector(':scope > .nav-submenu');
+  const arrow = grp.querySelector('.nav-arrow');
+
+  if (isExp) {
+    grp.classList.remove('is-expanded');
+    if (submenu) submenu.classList.remove('is-expanded');
+    if (arrow) arrow.classList.remove('rotate-90');
+  } else {
+    grp.classList.add('is-expanded');
+    if (submenu) submenu.classList.add('is-expanded');
+    if (arrow) arrow.classList.add('rotate-90');
+  }
+}
+
+function toggleNavSubgroup(subgroupId, event) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  const sub = document.getElementById(subgroupId);
+  if (!sub) return;
+  const isExp = sub.classList.contains('is-expanded');
+  const submenu = sub.querySelector(':scope > .nav-submenu');
+  const arrow = sub.querySelector('.nav-subgroup-arrow');
+
+  if (isExp) {
+    sub.classList.remove('is-expanded');
+    if (submenu) submenu.classList.remove('is-expanded');
+    if (arrow) arrow.classList.remove('rotate-90');
+  } else {
+    sub.classList.add('is-expanded');
+    if (submenu) submenu.classList.add('is-expanded');
+    if (arrow) arrow.classList.add('rotate-90');
+  }
+}
+
+function expandNavAncestors(el) {
+  if (!el) return;
+
+  // Collapse all nav groups that are not ancestors of el
+  document.querySelectorAll('.nav-group').forEach(grp => {
+    if (!grp.contains(el)) {
+      grp.classList.remove('is-expanded');
+      const arrow = grp.querySelector('.nav-arrow');
+      if (arrow) arrow.classList.remove('rotate-90');
+      const sm = grp.querySelector(':scope > .nav-submenu');
+      if (sm) sm.classList.remove('is-expanded');
+    }
+  });
+
+  // Collapse all nav subgroups that are not ancestors of el
+  document.querySelectorAll('.nav-subgroup').forEach(sub => {
+    if (!sub.contains(el)) {
+      sub.classList.remove('is-expanded');
+      const arrow = sub.querySelector('.nav-subgroup-arrow');
+      if (arrow) arrow.classList.remove('rotate-90');
+      const sm = sub.querySelector(':scope > .nav-submenu');
+      if (sm) sm.classList.remove('is-expanded');
+    }
+  });
+
+  // Expand parent nav-subgroup if exists
+  const parentSub = el.closest('.nav-subgroup');
+  if (parentSub) {
+    parentSub.classList.add('is-expanded');
+    const arrow = parentSub.querySelector('.nav-subgroup-arrow');
+    if (arrow) arrow.classList.add('rotate-90');
+    const sm = parentSub.querySelector(':scope > .nav-submenu');
+    if (sm) sm.classList.add('is-expanded');
+  }
+
+  // Expand parent nav-group
+  const parentGrp = el.closest('.nav-group');
+  if (parentGrp) {
+    parentGrp.classList.add('is-expanded');
+    const arrow = parentGrp.querySelector('.nav-arrow');
+    if (arrow) arrow.classList.add('rotate-90');
+    const sm = parentGrp.querySelector(':scope > .nav-submenu');
+    if (sm) sm.classList.add('is-expanded');
+  }
+}
+
 // Navigation Handler
 function navigate(tabName) {
   scrollMainToTop();
@@ -419,15 +509,29 @@ function navigate(tabName) {
 
   // Update nav links styling
   document.querySelectorAll('.nav-link').forEach(link => {
-    link.className = 'nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white';
+    link.classList.remove('bg-brand-500/10', 'text-brand-400', 'border-brand-500/20', 'border');
+    link.classList.add('text-slate-300', 'hover:bg-slate-800/80', 'hover:text-white');
   });
 
   const activeNav = document.getElementById(`nav-${tabName}`);
   if (activeNav) {
-    activeNav.className = 'nav-link flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-all group bg-brand-500/10 text-brand-400 border border-brand-500/20';
+    activeNav.classList.remove('text-slate-300', 'hover:bg-slate-800/80', 'hover:text-white');
+    activeNav.classList.add('bg-brand-500/10', 'text-brand-400', 'border', 'border-brand-500/20');
     try {
       activeNav.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     } catch (_) {}
+
+    expandNavAncestors(activeNav);
+  } else if (tabName === 'dashboard') {
+    expandNavAncestors(document.getElementById('nav-dashboard'));
+  }
+
+  if (tabName === 'bridge') {
+    const ifaceBridgeNav = document.getElementById('nav-interfaces-bridge');
+    if (ifaceBridgeNav) {
+      ifaceBridgeNav.classList.remove('text-slate-300', 'hover:bg-slate-800/80', 'hover:text-white');
+      ifaceBridgeNav.classList.add('bg-brand-500/10', 'text-brand-400', 'border', 'border-brand-500/20');
+    }
   }
 
   // Update page headers

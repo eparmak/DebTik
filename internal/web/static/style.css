@@ -138,3 +138,47 @@ th.table-sorted-active {
   font-family: monospace;
   transition: opacity 0.15s ease, color 0.15s ease;
 }
+
+/* Sidebar Nav Hierarchy & Expand on Hover / Click */
+.nav-group {
+  position: relative;
+}
+
+.nav-submenu {
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition: max-height 0.28s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease-in-out;
+}
+
+.nav-submenu.is-expanded {
+  max-height: 1200px;
+  opacity: 1;
+}
+
+.nav-arrow, .nav-subgroup-arrow {
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.rotate-90 {
+  transform: rotate(90deg);
+}
+
+/* Hover expansion for devices with pointer/mouse */
+@media (hover: hover) and (pointer: fine) {
+  .nav-group:hover > .nav-submenu {
+    max-height: 1200px !important;
+    opacity: 1 !important;
+  }
+  .nav-group:hover > .nav-category-header .nav-arrow {
+    transform: rotate(90deg);
+  }
+  .nav-subgroup:hover > .nav-submenu {
+    max-height: 1200px !important;
+    opacity: 1 !important;
+  }
+  .nav-subgroup:hover > .nav-subgroup-header .nav-subgroup-arrow {
+    transform: rotate(90deg);
+  }
+}
+

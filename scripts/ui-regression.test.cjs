@@ -177,3 +177,119 @@ test('mobile sidebar off-canvas and backdrop overlay behavior', () => {
   assert.equal(sbClasses.contains('-translate-x-full'), true);
   assert.equal(overlayClasses.contains('hidden'), true);
 });
+
+test('sidebar navigation categories and accordion hierarchy', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../internal/web/static/index.html'), 'utf8');
+
+  // Verify all main categories exist
+  const categories = [
+    'nav-group-networking',
+    'nav-group-firewall',
+    'nav-group-routing',
+    'nav-group-vpn',
+    'nav-group-tools',
+    'nav-group-system'
+  ];
+  for (const cat of categories) {
+    assert.ok(html.includes(`id="${cat}"`), `Category ${cat} must exist in HTML`);
+  }
+
+  // Verify subgroups exist
+  assert.ok(html.includes('id="nav-subgroup-interfaces"'), 'Interfaces subgroup must exist');
+  assert.ok(html.includes('id="nav-subgroup-dhcp"'), 'DHCP subgroup must exist');
+
+  // Verify all menu items exist
+  const items = [
+    'nav-dashboard',
+    'nav-interfaces',
+    'nav-interfaces-bridge',
+    'nav-sdwan',
+    'nav-pppoe',
+    'nav-routes',
+    'nav-dhcp-client',
+    'nav-dhcp-server',
+    'nav-bridge',
+    'nav-vrrp',
+    'nav-firewall',
+    'nav-bgp',
+    'nav-ospf',
+    'nav-rip',
+    'nav-bfd',
+    'nav-babel',
+    'nav-radv',
+    'nav-eigrp',
+    'nav-routing-filters',
+    'nav-wireguard',
+    'nav-ipsec',
+    'nav-l2tp',
+    'nav-pptp',
+    'nav-ppp',
+    'nav-eoip',
+    'nav-vxlan',
+    'nav-aerotun',
+    'nav-aerohub',
+    'nav-tools',
+    'nav-bwtest',
+    'nav-certificates',
+    'nav-reverse_proxy',
+    'nav-settings',
+    'nav-users',
+    'nav-updates',
+    'nav-services',
+    'nav-logs'
+  ];
+  for (const id of items) {
+    assert.ok(html.includes(`id="${id}"`), `Menu item ${id} must exist in HTML`);
+  }
+
+  // Verify toggleNavCategory function in app.js
+  const classListFactory = (initial = []) => {
+    const set = new Set(initial);
+    return {
+      contains: c => set.has(c),
+      add: c => set.add(c),
+      remove: c => set.delete(c),
+      toggle: c => set.has(c) ? set.delete(c) : set.add(c),
+      has: c => set.has(c)
+    };
+  };
+
+  const grpClasses = classListFactory([]);
+  const submenuClasses = classListFactory([]);
+  const arrowClasses = classListFactory([]);
+
+  const mockGroup = {
+    classList: grpClasses,
+    querySelector: (sel) => {
+      if (sel.includes('.nav-submenu')) return { classList: submenuClasses };
+      if (sel.includes('.nav-arrow')) return { classList: arrowClasses };
+      return null;
+    }
+  };
+
+  const context = {
+    document: {
+      getElementById: (id) => id === 'nav-group-vpn' ? mockGroup : null
+    }
+  };
+  vm.createContext(context);
+  const start = source.indexOf('function toggleNavCategory(');
+  const end = source.indexOf('\n}', start) + 2;
+  vm.runInContext(source.slice(start, end), context);
+
+  // Initial: not expanded
+  assert.equal(grpClasses.contains('is-expanded'), false);
+
+  // Toggle open
+  context.toggleNavCategory('nav-group-vpn');
+  assert.equal(grpClasses.contains('is-expanded'), true, 'category group should be expanded');
+  assert.equal(submenuClasses.contains('is-expanded'), true, 'submenu should be expanded');
+  assert.equal(arrowClasses.contains('rotate-90'), true, 'arrow should be rotated');
+
+  // Toggle closed
+  context.toggleNavCategory('nav-group-vpn');
+  assert.equal(grpClasses.contains('is-expanded'), false, 'category group should be closed');
+  assert.equal(submenuClasses.contains('is-expanded'), false, 'submenu should be closed');
+  assert.equal(arrowClasses.contains('rotate-90'), false, 'arrow rotation should be reset');
+});
+
