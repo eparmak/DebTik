@@ -367,6 +367,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /api/routing/bgp/peers/{id}", s.handleDeleteBGPPeer)
 	s.mux.HandleFunc("POST /api/routing/bgp/peers/{id}/state", s.handleSetBGPPeerState)
 	s.mux.HandleFunc("GET /api/routing/bgp/networks", s.handleListBGPNetworks)
+	s.mux.HandleFunc("GET /api/routing/bgp/advertised-networks", s.handleListBGPNetworks)
 	s.mux.HandleFunc("POST /api/routing/bgp/networks", s.handleSaveBGPNetwork)
 	s.mux.HandleFunc("DELETE /api/routing/bgp/networks/{id}", s.handleDeleteBGPNetwork)
 	s.mux.HandleFunc("GET /api/routing/bgp/routes", s.handleGetBGPRoutes)

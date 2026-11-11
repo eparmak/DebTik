@@ -103,6 +103,8 @@ type BGPNetwork struct {
 	Network  string `json:"network"` // CIDR, e.g. 10.200.0.0/24
 	Disabled bool   `json:"disabled"`
 	Comment  string `json:"comment,omitempty"`
+	Origin   string `json:"origin,omitempty"` // e.g. "Global BGP Network", "Peer Output Network"
+	Peers    string `json:"peers,omitempty"`  // e.g. "All Peers" or comma-separated peer names
 }
 
 // BGPRoute represents an active BGP route

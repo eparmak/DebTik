@@ -7639,6 +7639,9 @@ function renderRoutesList() {
     if (typeFilter === 'connected' && !r.connect) return false;
     if (typeFilter === 'bgp' && (r.protocol || '').toLowerCase() !== 'bgp' && (r.protocol || '').toLowerCase() !== 'ibgp') return false;
     if (typeFilter === 'ospf' && (r.protocol || '').toLowerCase() !== 'ospf') return false;
+    if (typeFilter === 'babel' && (r.protocol || '').toLowerCase() !== 'babel') return false;
+    if (typeFilter === 'rip' && (r.protocol || '').toLowerCase() !== 'rip') return false;
+    if (typeFilter === 'eigrp' && (r.protocol || '').toLowerCase() !== 'eigrp') return false;
     if (typeFilter === 'dhcp' && (r.protocol || '').toLowerCase() !== 'dhcp') return false;
     return true;
   });
@@ -10496,13 +10499,19 @@ function renderBgpNetworks() {
   }
   if (empty) empty.classList.add('hidden');
 
-  const sig = nets.map(n => `${n.network}:${n.disabled}:${n.comment}`).join(';');
+  const sig = nets.map(n => `${n.network}:${n.disabled}:${n.comment}:${n.origin}:${n.peers}`).join(';');
   if (tbody.dataset.sig === sig) return;
   tbody.dataset.sig = sig;
 
   tbody.innerHTML = nets.map(n => `
     <tr class="hover:bg-slate-800/40 transition">
       <td class="py-2.5 px-3 font-semibold text-purple-300 font-mono">${escapeHtml(n.network)}</td>
+      <td class="py-2.5 px-3 text-slate-300 font-sans text-xs">
+        <span class="px-2 py-0.5 rounded text-[11px] font-mono ${
+          (n.peers || '').includes('All') ? 'bg-purple-950/60 text-purple-300 border border-purple-800/40' : 'bg-slate-800 text-slate-300 border border-slate-700'
+        }">${escapeHtml(n.peers || 'All Peers')}</span>
+      </td>
+      <td class="py-2.5 px-3 font-mono text-[11px] text-slate-400">${escapeHtml(n.origin || 'BGP Network')}</td>
       <td class="py-2.5 px-3">
         ${n.disabled 
           ? '<span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-800 text-slate-400 border border-slate-700">Disabled</span>'
@@ -10513,12 +10522,7 @@ function renderBgpNetworks() {
           ? '<span class="text-slate-600 font-mono text-[10px]">-</span>'
           : '<span class="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-cyan-300 border border-cyan-800/40 font-mono">blackhole (dist 255)</span>'}
       </td>
-      <td class="py-2.5 px-3 text-slate-400 font-sans truncate max-w-xs">${escapeHtml(n.comment || '')}</td>
-      <td class="py-2.5 px-3 text-right space-x-1 font-sans">
-        <button onclick="deleteBgpNetwork('${n.id}')" class="px-2 py-1 rounded text-[11px] bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-900/50">
-          Delete
-        </button>
-      </td>
+      <td class="py-2.5 px-3 text-slate-400 font-sans truncate max-w-xs">${escapeHtml(n.comment || '-')}</td>
     </tr>
   `).join('');
 }

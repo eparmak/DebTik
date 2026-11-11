@@ -1784,6 +1784,74 @@ func (m *Manager) ListBGPNetworks() []BGPNetwork {
 	return m.config.BGPNetworks
 }
 
+// ListBGPAdvertisedNetworks returns all networks originated/advertised by this router to BGP peers,
+// aggregating both global BGP networks and peer-specific output networks.
+func (m *Manager) ListBGPAdvertisedNetworks() []BGPNetwork {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	netMap := make(map[string]*BGPNetwork)
+	var order []string
+
+	// 1. Global BGP networks (/routing bgp network)
+	for _, n := range m.config.BGPNetworks {
+		cidr := strings.TrimSpace(n.Network)
+		if cidr == "" {
+			continue
+		}
+		item := BGPNetwork{
+			ID:       n.ID,
+			Network:  cidr,
+			Disabled: n.Disabled,
+			Comment:  n.Comment,
+			Origin:   "Global BGP Network",
+			Peers:    "All Peers",
+		}
+		netMap[cidr] = &item
+		order = append(order, cidr)
+	}
+
+	// 2. Peer-specific output networks
+	for _, p := range m.config.BGPPeers {
+		peerName := strings.TrimSpace(p.Name)
+		if peerName == "" {
+			peerName = p.RemoteAddress
+		}
+		for _, net := range p.OutputNetworks {
+			cidr := strings.TrimSpace(net)
+			if cidr == "" {
+				continue
+			}
+			if existing, ok := netMap[cidr]; ok {
+				if existing.Peers == "All Peers" {
+					// already announced to all peers
+				} else if !strings.Contains(existing.Peers, peerName) {
+					existing.Peers = existing.Peers + ", " + peerName
+				}
+			} else {
+				item := BGPNetwork{
+					ID:       fmt.Sprintf("peer-net-%s-%s", p.ID, strings.ReplaceAll(cidr, "/", "_")),
+					Network:  cidr,
+					Disabled: p.Disabled,
+					Comment:  fmt.Sprintf("Announced to %s", peerName),
+					Origin:   "Peer Output Network",
+					Peers:    peerName,
+				}
+				netMap[cidr] = &item
+				order = append(order, cidr)
+			}
+		}
+	}
+
+	result := make([]BGPNetwork, 0, len(order))
+	for _, cidr := range order {
+		if item, ok := netMap[cidr]; ok {
+			result = append(result, *item)
+		}
+	}
+	return result
+}
+
 func (m *Manager) SaveBGPNetwork(net BGPNetwork) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -375,6 +375,53 @@ func isDynamicProtocol(proto netlink.RouteProtocol) bool {
 	}
 }
 
+func getBirdRouteProtocols() map[string]string {
+	res := make(map[string]string)
+	out, err := exec.Command("birdc", "show", "route").Output()
+	if err != nil {
+		out, err = exec.Command("birdc", "-s", "/run/bird/bird.ctl", "show", "route").Output()
+		if err != nil {
+			return res
+		}
+	}
+
+	lines := strings.Split(string(out), "\n")
+	for _, l := range lines {
+		l = strings.TrimSpace(l)
+		if l == "" || strings.HasPrefix(l, "BIRD") || strings.HasPrefix(l, "Table") {
+			continue
+		}
+		idx1 := strings.Index(l, "[")
+		idx2 := strings.Index(l, "]")
+		if idx1 > 0 && idx2 > idx1 {
+			fields := strings.Fields(l[:idx1])
+			if len(fields) > 0 {
+				prefix := fields[0]
+				protoField := strings.Fields(l[idx1+1 : idx2])
+				if len(protoField) > 0 {
+					protoName := strings.ToLower(protoField[0])
+					if strings.HasPrefix(protoName, "babel") {
+						res[prefix] = "babel"
+					} else if strings.HasPrefix(protoName, "ospf") {
+						res[prefix] = "ospf"
+					} else if strings.HasPrefix(protoName, "bgp_static") || strings.HasPrefix(protoName, "bgp_nets") {
+						res[prefix] = "bgp"
+					} else if strings.HasPrefix(protoName, "bgp") {
+						res[prefix] = "bgp"
+					} else if strings.HasPrefix(protoName, "rip") {
+						res[prefix] = "rip"
+					} else if strings.HasPrefix(protoName, "static") {
+						res[prefix] = "static"
+					} else if strings.HasPrefix(protoName, "direct") || strings.HasPrefix(protoName, "device") {
+						res[prefix] = "connected"
+					}
+				}
+			}
+		}
+	}
+	return res
+}
+
 func getRouteProtocolName(proto netlink.RouteProtocol, priority int, isDirect bool, isMulticast bool) string {
 	if isMulticast {
 		return "multicast"
@@ -390,10 +437,25 @@ func getRouteProtocolName(proto netlink.RouteProtocol, priority int, isDirect bo
 		return "ospf"
 	case 189:
 		return "rip"
-	case 11:
-		return "zebra"
+	case 192:
+		return "eigrp"
 	case 42:
 		return "babel"
+	case 11: // RTPROT_ZEBRA
+		if priority == 20 {
+			return "bgp"
+		} else if priority == 200 {
+			return "ibgp"
+		} else if priority == 110 {
+			return "ospf"
+		} else if priority == 120 {
+			return "rip"
+		} else if priority == 130 {
+			return "babel"
+		} else if priority == 90 || priority == 170 {
+			return "eigrp"
+		}
+		return "zebra"
 	case 12: // RTPROT_BIRD
 		if priority == 20 {
 			return "bgp"
@@ -403,8 +465,14 @@ func getRouteProtocolName(proto netlink.RouteProtocol, priority int, isDirect bo
 			return "ospf"
 		} else if priority == 120 {
 			return "rip"
+		} else if priority == 130 {
+			return "babel"
+		} else if priority == 90 || priority == 170 {
+			return "eigrp"
+		} else if priority == 255 {
+			return "static"
 		}
-		return "bgp"
+		return "dynamic"
 	case 2:
 		return "connected"
 	case 3:
@@ -421,6 +489,10 @@ func getRouteProtocolName(proto netlink.RouteProtocol, priority int, isDirect bo
 			return "ospf"
 		} else if priority == 120 {
 			return "rip"
+		} else if priority == 130 {
+			return "babel"
+		} else if priority == 90 || priority == 170 {
+			return "eigrp"
 		}
 		return "static"
 	}
@@ -433,6 +505,8 @@ func (m *RoutingManager) listLiveRoutesLocked() []RouteItem {
 	for _, l := range links {
 		linkMap[l.Attrs().Index] = l.Attrs().Name
 	}
+
+	birdProtocols := getBirdRouteProtocols()
 
 	var liveRoutes []RouteItem
 	routes, err := netlink.RouteList(nil, netlink.FAMILY_V4)
@@ -459,6 +533,13 @@ func (m *RoutingManager) listLiveRoutesLocked() []RouteItem {
 			isStatic := !isDirect && !isDyn
 			isMulticast := r.Type == 5 || strings.HasPrefix(dst, "224.") || strings.HasPrefix(dst, "ff") || dst == "224.0.0.0/4"
 			protoName := getRouteProtocolName(r.Protocol, r.Priority, isDirect, isMulticast)
+			if bp, ok := birdProtocols[dst]; ok && bp != "" {
+				protoName = bp
+			}
+			if protoName == "bgp" || protoName == "ibgp" || protoName == "ospf" || protoName == "rip" || protoName == "babel" || protoName == "eigrp" || protoName == "dhcp" {
+				isDyn = true
+				isStatic = false
+			}
 
 			if len(r.MultiPath) > 0 {
 				for _, nh := range r.MultiPath {

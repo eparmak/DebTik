@@ -92,7 +92,7 @@ func (s *Server) handleSetBGPPeerState(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListBGPNetworks(w http.ResponseWriter, r *http.Request) {
-	nets := s.dynRoutingMgr.ListBGPNetworks()
+	nets := s.dynRoutingMgr.ListBGPAdvertisedNetworks()
 	if nets == nil {
 		nets = []dynamicrouting.BGPNetwork{}
 	}
