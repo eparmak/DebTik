@@ -316,6 +316,9 @@ func (m *FirewallManager) Apply() (result error) {
 		return err
 	}
 
+	// Sync application control ipsets
+	_ = GetApplicationManager().SyncIPSets()
+
 	if err := ApplyDualStack(m.filterRules, m.natRules, m.mangleRules); err != nil {
 		return err
 	}
@@ -325,6 +328,10 @@ func (m *FirewallManager) Apply() (result error) {
 
 func (m *FirewallManager) GeoIP() *GeoIPManager {
 	return m.geoIPMgr
+}
+
+func (m *FirewallManager) Applications() *ApplicationManager {
+	return GetApplicationManager()
 }
 
 // ==================== Filter Rules ====================

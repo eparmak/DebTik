@@ -30,6 +30,7 @@ type Manager struct {
 	customRules    []CustomRule
 	trie           *DomainTrie
 	server         *DNSServer
+	recentBlocks   *RecentBlockCache
 	logs           []LogEntry
 	logMu          sync.RWMutex
 	queriesTotal   uint64
@@ -38,12 +39,14 @@ type Manager struct {
 
 func NewManager() *Manager {
 	m := &Manager{
-		trie: NewDomainTrie(),
+		trie:         NewDomainTrie(),
+		recentBlocks: NewRecentBlockCache(),
 		settings: WebFilterSettings{
 			Enabled:             false,
 			ListenPort:          5354,
 			UpstreamDNS:         "127.0.0.1:53",
-			BlockedAction:       "sinkhole",
+			BlockedAction:       "blockpage",
+			BlockPageIP:         "",
 			SafeSearch:          false,
 			BlockDoH:            true,
 			InterceptInterfaces: []string{},
@@ -97,6 +100,9 @@ func (m *Manager) load() {
 		}
 		if cfg.Settings.UpstreamDNS == "" {
 			cfg.Settings.UpstreamDNS = "127.0.0.1:53"
+		}
+		if cfg.Settings.BlockedAction == "" || cfg.Settings.BlockedAction == "sinkhole" {
+			cfg.Settings.BlockedAction = "blockpage"
 		}
 		m.settings = cfg.Settings
 		if cfg.Policies != nil {
@@ -211,6 +217,21 @@ func (m *Manager) GetStatus() WebFilterStatus {
 // -------------------------------------------------------------
 // Query Policy Evaluation
 // -------------------------------------------------------------
+
+func (m *Manager) IsEnabled() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.settings.Enabled
+}
+
+func (m *Manager) RecordRecentBlock(clientIP, domain, category, policy, reason string) {
+	if m != nil && m.recentBlocks != nil {
+		m.recentBlocks.Add(clientIP, domain, category, policy, reason)
+	}
+}
 
 func (m *Manager) IsClientBypassed(clientIP string) bool {
 	m.mu.RLock()

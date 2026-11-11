@@ -25,6 +25,7 @@ type FilterRule struct {
 	DstAddressList  string   `json:"dst_address_list,omitempty"`
 	SrcGeoIP        string   `json:"src_geoip,omitempty"`
 	DstGeoIP        string   `json:"dst_geoip,omitempty"`
+	Application     string   `json:"application,omitempty"` // e.g. "telegram", "netflix", "group:social_media"
 	Log             bool     `json:"log"`
 	LogPrefix       string   `json:"log_prefix,omitempty"`
 	Comment         string   `json:"comment,omitempty"`
@@ -97,6 +98,7 @@ type NATRule struct {
 	DstAddressList string `json:"dst_address_list,omitempty"`
 	SrcGeoIP       string `json:"src_geoip,omitempty"`
 	DstGeoIP       string `json:"dst_geoip,omitempty"`
+	Application    string `json:"application,omitempty"`
 	Comment        string `json:"comment,omitempty"`
 	Disabled       bool   `json:"disabled"`
 	Packets        uint64 `json:"packets"`
@@ -180,6 +182,7 @@ type MangleRule struct {
 	DstAddressList    string   `json:"dst_address_list,omitempty"`
 	SrcGeoIP          string   `json:"src_geoip,omitempty"`
 	DstGeoIP          string   `json:"dst_geoip,omitempty"`
+	Application       string   `json:"application,omitempty"`
 	Comment           string   `json:"comment,omitempty"`
 	Disabled          bool     `json:"disabled"`
 	Packets           uint64   `json:"packets"`

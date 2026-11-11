@@ -28,7 +28,7 @@
       }
     }
   </script>
-  <link rel="stylesheet" href="style.css?v=2.3">
+  <link rel="stylesheet" href="style.css?v=2.4">
 </head>
 <body class="bg-[#0b101e] text-slate-100 h-full overflow-hidden flex flex-col font-sans antialiased selection:bg-brand-500 selection:text-white">
 
@@ -2425,6 +2425,10 @@
               <span>Address Lists</span>
               <span id="fw-badge-addrlist" class="px-1.5 py-0.2 rounded text-[10px] bg-slate-800 text-slate-300">0</span>
             </button>
+            <button id="fw-subtab-btn-applications" onclick="switchFWSubTab('applications')" class="px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2 whitespace-nowrap">
+              <span>Applications</span>
+              <span id="fw-badge-applications" class="px-1.5 py-0.2 rounded text-[10px] bg-slate-800 text-slate-300">0</span>
+            </button>
             <button id="fw-subtab-btn-geo" onclick="switchFWSubTab('geo')" class="px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2 whitespace-nowrap">
               <span>Geo-Location</span>
               <span id="fw-badge-geo" class="px-1.5 py-0.2 rounded text-[10px] bg-slate-800 text-slate-300">0</span>
@@ -2605,6 +2609,71 @@
 
             <div id="addrlist-empty" class="hidden p-10 text-center text-slate-500 text-xs font-sans">
               No address list entries configured. Click "+ Add Item" to define a group of IPs/subnets.
+            </div>
+          </div>
+
+          <!-- ================= TAB: APPLICATIONS & GROUPS ================= -->
+          <div id="fw-subtab-applications" class="hidden bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+            <div class="p-4 border-b border-slate-800 flex items-center justify-between flex-wrap gap-3">
+              <div class="flex items-center gap-3">
+                <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                  <span class="text-base">📱</span>
+                  <span>Application Control &amp; Signatures</span>
+                </h3>
+                <span id="apps-count-badge" class="text-xs font-mono text-slate-400 bg-slate-800 px-2 py-0.5 rounded-full">0 Apps</span>
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <!-- Inner View Switch: Apps vs Groups -->
+                <div class="flex bg-slate-950 p-0.5 rounded-lg border border-slate-800 text-xs">
+                  <button type="button" id="btn-apps-view-apps" onclick="switchAppControlView('apps')" class="px-3 py-1 rounded-md font-semibold bg-emerald-600 text-white transition">Applications</button>
+                  <button type="button" id="btn-apps-view-groups" onclick="switchAppControlView('groups')" class="px-3 py-1 rounded-md font-medium text-slate-400 hover:text-white transition">App Groups</button>
+                </div>
+                <input type="text" id="apps-search-input" oninput="renderApplications()" placeholder="Filter apps, ports..." class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-white font-mono focus:outline-none focus:border-emerald-500">
+                <button type="button" onclick="openAddAppModal()" class="px-3 py-1 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition flex items-center gap-1 shadow-sm">
+                  <span>+ Add App</span>
+                </button>
+                <button type="button" onclick="openAddAppGroupModal()" class="px-3 py-1 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white transition flex items-center gap-1 shadow-sm">
+                  <span>+ Add Group</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- VIEW 1: Applications Table -->
+            <div id="apps-panel-list" class="overflow-x-auto">
+              <table class="w-full text-left text-xs font-mono">
+                <thead class="text-slate-400 bg-slate-950/60 border-b border-slate-800 uppercase tracking-wider text-[10px] font-sans">
+                  <tr>
+                    <th class="py-2.5 px-3">Application</th>
+                    <th class="py-2.5 px-3">Group / Category</th>
+                    <th class="py-2.5 px-3">Ports &amp; Protocol</th>
+                    <th class="py-2.5 px-3">Subnets &amp; ASNs</th>
+                    <th class="py-2.5 px-3">Description</th>
+                    <th class="py-2.5 px-3">Type</th>
+                    <th class="py-2.5 px-3 text-right font-sans">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="apps-table-body" class="divide-y divide-slate-800/80"></tbody>
+              </table>
+            </div>
+
+            <!-- VIEW 2: Application Groups Table -->
+            <div id="apps-panel-groups" class="hidden overflow-x-auto">
+              <table class="w-full text-left text-xs font-mono">
+                <thead class="text-slate-400 bg-slate-950/60 border-b border-slate-800 uppercase tracking-wider text-[10px] font-sans">
+                  <tr>
+                    <th class="py-2.5 px-3">Group Name</th>
+                    <th class="py-2.5 px-3">Identifier</th>
+                    <th class="py-2.5 px-3">Included Applications</th>
+                    <th class="py-2.5 px-3">Description</th>
+                    <th class="py-2.5 px-3 text-right font-sans">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="app-groups-table-body" class="divide-y divide-slate-800/80"></tbody>
+              </table>
+            </div>
+
+            <div id="apps-empty" class="hidden p-10 text-center text-slate-500 text-xs font-sans">
+              No applications or groups found matching your filter.
             </div>
           </div>
 
@@ -7960,6 +8029,22 @@
               </div>
             </div>
 
+            <!-- Application / Group -->
+            <div class="flex items-center text-xs py-1" id="fw-row-app">
+              <label class="w-36 sm:w-44 text-right pr-3.5 text-slate-300 shrink-0 select-none">Application</label>
+              <div class="flex-1 flex items-center gap-1.5 min-w-0">
+                <button type="button" onclick="toggleFwField('app', true)" id="fw-plus-app" class="w-5 h-5 flex items-center justify-center bg-[#172435] hover:bg-[#1e3047] border border-[#2b3e56] rounded text-slate-300 hover:text-sky-300 text-xs font-bold leading-none">+</button>
+                <div id="fw-field-app" class="hidden flex-1 flex items-center gap-1.5 min-w-0">
+                  <label title="Invert match (!)" class="flex items-center gap-1 cursor-pointer pr-1 select-none">
+                    <input type="checkbox" id="fw-inv-app" class="rounded bg-[#101721] border-[#2b3e56] text-amber-500 focus:ring-0 w-3.5 h-3.5">
+                    <span class="font-mono font-bold text-amber-400 text-xs">!</span>
+                  </label>
+                  <select id="fw-val-app" class="bg-[#15202e] border border-[#26374d] rounded px-2.5 py-1 text-xs text-white font-mono focus:outline-none focus:border-sky-500 w-full"></select>
+                  <button type="button" onclick="toggleFwField('app', false)" class="w-5 h-5 flex items-center justify-center text-slate-500 hover:text-rose-400 text-xs font-bold leading-none shrink-0" title="Remove / Clear">-</button>
+                </div>
+              </div>
+            </div>
+
             <!-- Src. Geo Location -->
             <div class="flex items-center text-xs py-1" id="fw-row-srcgeo">
               <label class="w-36 sm:w-44 text-right pr-3.5 text-slate-300 shrink-0 select-none">Src. Geo Location</label>
@@ -8919,6 +9004,22 @@
               </div>
             </div>
 
+            <!-- Application / Group -->
+            <div class="flex items-center text-xs py-1" id="nat-row-app">
+              <label class="w-36 sm:w-44 text-right pr-3.5 text-slate-300 shrink-0 select-none">Application</label>
+              <div class="flex-1 flex items-center gap-1.5 min-w-0">
+                <button type="button" onclick="toggleNATField('app', true)" id="nat-plus-app" class="w-5 h-5 flex items-center justify-center bg-[#172435] hover:bg-[#1e3047] border border-[#2b3e56] rounded text-slate-300 hover:text-sky-300 text-xs font-bold leading-none">+</button>
+                <div id="nat-field-app" class="hidden flex-1 flex items-center gap-1.5 min-w-0">
+                  <label title="Invert match (!)" class="flex items-center gap-1 cursor-pointer pr-1 select-none">
+                    <input type="checkbox" id="nat-inv-app" class="rounded bg-[#101721] border-[#2b3e56] text-amber-500 focus:ring-0 w-3.5 h-3.5">
+                    <span class="font-mono font-bold text-amber-400 text-xs">!</span>
+                  </label>
+                  <select id="nat-val-app" class="bg-[#15202e] border border-[#26374d] rounded px-2.5 py-1 text-xs text-white font-mono focus:outline-none focus:border-sky-500 w-full"></select>
+                  <button type="button" onclick="toggleNATField('app', false)" class="w-5 h-5 flex items-center justify-center text-slate-500 hover:text-rose-400 text-xs font-bold leading-none shrink-0" title="Remove / Clear">-</button>
+                </div>
+              </div>
+            </div>
+
             <!-- Src. Geo Location -->
             <div class="flex items-center text-xs py-1" id="nat-row-srcgeo">
               <label class="w-36 sm:w-44 text-right pr-3.5 text-slate-300 shrink-0 select-none">Src. Geo Location</label>
@@ -9662,6 +9763,22 @@
                   </label>
                   <select id="mangle-val-dstlist" class="bg-[#15202e] border border-[#26374d] rounded px-2.5 py-1 text-xs text-white font-mono focus:outline-none focus:border-sky-500 w-full"></select>
                   <button type="button" onclick="toggleMangleField('dstlist', false)" class="w-5 h-5 flex items-center justify-center text-slate-500 hover:text-rose-400 text-xs font-bold leading-none shrink-0" title="Remove / Clear">-</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Application / Group -->
+            <div class="flex items-center text-xs py-1" id="mangle-row-app">
+              <label class="w-36 sm:w-44 text-right pr-3.5 text-slate-300 shrink-0 select-none">Application</label>
+              <div class="flex-1 flex items-center gap-1.5 min-w-0">
+                <button type="button" onclick="toggleMangleField('app', true)" id="mangle-plus-app" class="w-5 h-5 flex items-center justify-center bg-[#172435] hover:bg-[#1e3047] border border-[#2b3e56] rounded text-slate-300 hover:text-sky-300 text-xs font-bold leading-none">+</button>
+                <div id="mangle-field-app" class="hidden flex-1 flex items-center gap-1.5 min-w-0">
+                  <label title="Invert match (!)" class="flex items-center gap-1 cursor-pointer pr-1 select-none">
+                    <input type="checkbox" id="mangle-inv-app" class="rounded bg-[#101721] border-[#2b3e56] text-amber-500 focus:ring-0 w-3.5 h-3.5">
+                    <span class="font-mono font-bold text-amber-400 text-xs">!</span>
+                  </label>
+                  <select id="mangle-val-app" class="bg-[#15202e] border border-[#26374d] rounded px-2.5 py-1 text-xs text-white font-mono focus:outline-none focus:border-sky-500 w-full"></select>
+                  <button type="button" onclick="toggleMangleField('app', false)" class="w-5 h-5 flex items-center justify-center text-slate-500 hover:text-rose-400 text-xs font-bold leading-none shrink-0" title="Remove / Clear">-</button>
                 </div>
               </div>
             </div>
@@ -10547,6 +10664,113 @@
           <button type="submit" id="addrlist-modal-submit-btn" class="px-5 py-2 rounded-lg font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-500/20">Save Entry</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: CUSTOM APPLICATION ================= -->
+  <div id="modal-app" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/40">
+        <h3 id="app-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <span>📱</span>
+          <span>Add Application</span>
+        </h3>
+        <button onclick="closeAppModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form onsubmit="submitSaveApplication(event)" class="p-6 space-y-4 text-xs">
+        <input type="hidden" id="app-modal-id">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Application Name *</label>
+            <input type="text" id="app-modal-name" placeholder="e.g. Epic Games, Plex" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-emerald-500">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Group / Category *</label>
+            <select id="app-modal-group" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-emerald-500">
+              <option value="social_media">Social Media</option>
+              <option value="streaming">Media Streaming</option>
+              <option value="gaming">Gaming</option>
+              <option value="messaging">Messaging &amp; VoIP</option>
+              <option value="p2p">P2P &amp; File Sharing</option>
+              <option value="remote_access">Remote Access &amp; Proxies</option>
+              <option value="ai">AI &amp; Productivity</option>
+              <option value="custom">Custom Services</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1.5">CIDR Subnets / IP Ranges * (one per line or comma-separated)</label>
+          <textarea id="app-modal-subnets" rows="3" placeholder="185.152.64.0/22, 192.168.100.0/24" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-emerald-500"></textarea>
+          <p class="text-[10px] text-slate-500 mt-1">IP ranges matching this application traffic for kernel ipset matching.</p>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1.5">Ports &amp; Protocol (Optional)</label>
+          <input type="text" id="app-modal-ports" placeholder="e.g. tcp:443, udp:3478, tcp:8080-8090" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-emerald-500">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1.5">Description</label>
+          <input type="text" id="app-modal-desc" placeholder="Brief description of application" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
+        </div>
+        <div class="pt-4 border-t border-slate-800 flex justify-end space-x-3">
+          <button type="button" onclick="closeAppModal()" class="px-4 py-2 rounded-lg text-slate-400 hover:bg-slate-800">Cancel</button>
+          <button type="submit" class="px-5 py-2 rounded-lg font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-500/20">Save Application</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: APPLICATION GROUP ================= -->
+  <div id="modal-app-group" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/40">
+        <h3 id="appgroup-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <span>👥</span>
+          <span>Add Application Group</span>
+        </h3>
+        <button onclick="closeAppGroupModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form onsubmit="submitSaveAppGroup(event)" class="p-6 space-y-4 text-xs">
+        <input type="hidden" id="appgroup-modal-id">
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1.5">Group Name *</label>
+          <input type="text" id="appgroup-modal-name" placeholder="e.g. Restricted Apps, Office Bandwidth Savers" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:outline-none focus:border-indigo-500">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1.5">Description</label>
+          <input type="text" id="appgroup-modal-desc" placeholder="Brief summary of policy target apps" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1.5">Included Applications</label>
+          <div id="appgroup-modal-apps-container" class="max-h-48 overflow-y-auto bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-2">
+            <!-- Dynamically populated app checkboxes -->
+          </div>
+        </div>
+        <div class="pt-4 border-t border-slate-800 flex justify-end space-x-3">
+          <button type="button" onclick="closeAppGroupModal()" class="px-4 py-2 rounded-lg text-slate-400 hover:bg-slate-800">Cancel</button>
+          <button type="submit" class="px-5 py-2 rounded-lg font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-500/20">Save Group</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: VIEW APP SUBNETS ================= -->
+  <div id="modal-view-app-subnets" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/40">
+        <h3 id="view-subnets-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <span>🌐</span>
+          <span>Application Subnets</span>
+        </h3>
+        <button onclick="closeViewSubnetsModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <div class="p-6 space-y-4 text-xs">
+        <p class="text-slate-400 text-xs" id="view-subnets-desc"></p>
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 max-h-60 overflow-y-auto font-mono text-xs text-sky-400" id="view-subnets-list">
+        </div>
+        <div class="flex justify-end pt-2">
+          <button type="button" onclick="closeViewSubnetsModal()" class="px-4 py-2 rounded-lg bg-slate-800 text-white hover:bg-slate-700">Close</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -14764,13 +14988,18 @@
           <p class="text-[10px] text-slate-500 mt-1">Clients whose queries bypass Web Filtering completely and resolve freely via upstream DNS.</p>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <label class="block text-xs font-semibold text-slate-300 mb-1">Enforcement Action</label>
             <select id="wf-settings-action" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500">
+              <option value="blockpage">DebTik Block Page (Landing Page)</option>
               <option value="sinkhole">Sinkhole (Return 0.0.0.0 / ::)</option>
               <option value="nxdomain">NXDOMAIN (Domain Not Found)</option>
             </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Block Page IP (Optional)</label>
+            <input type="text" id="wf-settings-blockpage-ip" placeholder="Auto-detect router IP" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500">
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-300 mb-1">Upstream DNS Resolver</label>
@@ -14806,6 +15035,6 @@
 
 
   <datalist id="fw-addrlist-datalist"></datalist>
-  <script src="app.js?v=37.1"></script>
+  <script src="app.js?v=38.0"></script>
 </body>
 </html>

@@ -4043,7 +4043,7 @@ function renderActionBadge(action) {
 function switchFWSubTab(tab) {
   scrollMainToTop();
   state.fwSubTab = tab;
-  const tabs = ['filter', 'nat', 'mangle', 'addrlist', 'geo', 'connections'];
+  const tabs = ['filter', 'nat', 'mangle', 'addrlist', 'applications', 'geo', 'connections'];
   tabs.forEach(t => {
     const panel = document.getElementById(`fw-subtab-${t}`);
     const btn = document.getElementById(`fw-subtab-btn-${t}`);
@@ -4066,6 +4066,7 @@ function switchFWSubTab(tab) {
     else if (tab === 'nat') addBtn.innerHTML = '<span>+ Add NAT Rule</span>';
     else if (tab === 'mangle') addBtn.innerHTML = '<span>+ Add Mangle Rule</span>';
     else if (tab === 'addrlist') addBtn.innerHTML = '<span>+ Add Address List</span>';
+    else if (tab === 'applications') addBtn.innerHTML = '<span>+ Add App</span>';
     else if (tab === 'geo') addBtn.innerHTML = '<span>⚙️ Schedule Settings</span>';
     else if (tab === 'connections') addBtn.innerHTML = '<span>Refresh Flows</span>';
   }
@@ -4074,6 +4075,7 @@ function switchFWSubTab(tab) {
   else if (tab === 'nat') renderNATRules();
   else if (tab === 'mangle') renderMangleRules();
   else if (tab === 'addrlist') renderAddressLists();
+  else if (tab === 'applications') renderApplications();
   else if (tab === 'geo') loadGeoIP();
   else if (tab === 'connections') loadConnections();
   setTimeout(initTableSorting, 50);
@@ -4084,20 +4086,22 @@ function openCurrentFWModal() {
   else if (state.fwSubTab === 'nat') openAddNATModal();
   else if (state.fwSubTab === 'mangle') openAddMangleModal();
   else if (state.fwSubTab === 'addrlist') openAddAddrListModal();
+  else if (state.fwSubTab === 'applications') openAddAppModal();
   else if (state.fwSubTab === 'geo') openGeoIntervalModal();
   else if (state.fwSubTab === 'connections') loadConnections();
 }
 
 async function loadFirewall(populateDropdowns = true) {
   try {
-    const [summaryRes, filterRes, natRes, mangleRes, addrlistRes, geoStatusRes, geoCountriesRes] = await Promise.all([
+    const [summaryRes, filterRes, natRes, mangleRes, addrlistRes, geoStatusRes, geoCountriesRes, appsRes] = await Promise.all([
       fetch(`${API_BASE}/firewall/summary`),
       fetch(`${API_BASE}/firewall/filter`),
       fetch(`${API_BASE}/firewall/nat`),
       fetch(`${API_BASE}/firewall/mangle`),
       fetch(`${API_BASE}/firewall/address-lists`),
       fetch(`${API_BASE}/firewall/geoip/status`),
-      fetch(`${API_BASE}/firewall/geoip/countries`)
+      fetch(`${API_BASE}/firewall/geoip/countries`),
+      fetch(`${API_BASE}/firewall/applications`)
     ]);
 
     if (summaryRes.ok) state.fwSummary = await summaryRes.json();
@@ -4112,6 +4116,11 @@ async function loadFirewall(populateDropdowns = true) {
     if (addrlistRes.ok) state.addressLists = await addrlistRes.json();
     if (geoStatusRes.ok) state.geoStatus = await geoStatusRes.json();
     if (geoCountriesRes.ok) state.geoCountries = await geoCountriesRes.json();
+    if (appsRes && appsRes.ok) {
+      const appData = await appsRes.json();
+      state.applications = appData.applications || [];
+      state.applicationGroups = appData.groups || [];
+    }
     if (applyError) { const messages=[state.fwSummary?.last_error, state.fwSummary?.connections_error, state.geoStatus?.last_error && 'GeoIP: '+state.geoStatus.last_error].filter(Boolean); applyError.textContent=messages.join(' · '); applyError.classList.toggle('hidden', !messages.length); }
 
     // Badges
@@ -4123,6 +4132,8 @@ async function loadFirewall(populateDropdowns = true) {
     if (bMangle) bMangle.innerText = (state.mangleRules || []).length;
     const bAddr = document.getElementById('fw-badge-addrlist');
     if (bAddr) bAddr.innerText = (state.addressLists || []).length;
+    const bApps = document.getElementById('fw-badge-applications');
+    if (bApps) bApps.innerText = (state.applications || []).length;
     const bGeo = document.getElementById('fw-badge-geo');
     if (bGeo) bGeo.innerText = state.geoStatus?.enabled_count || 0;
 
@@ -4180,6 +4191,9 @@ async function loadFirewall(populateDropdowns = true) {
       renderAddressLists();
     }
     renderGeoCountries();
+    if (state.fwSubTab === 'applications') {
+      renderApplications();
+    }
 
     if (state.fwSubTab === 'connections') {
       loadConnections();
@@ -4229,7 +4243,7 @@ function renderFilterRules() {
       <td class="py-2.5 px-3 text-center">${renderRuleFlag(r.disabled, !!r.comment)}</td>
       <td class="py-2.5 px-3 font-bold text-white">${(r.chain || '').toUpperCase()}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.src_address, r.src_address_list, r.src_geoip)}</td>
-      <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.dst_address, r.dst_address_list, r.dst_geoip)}</td>
+      <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.dst_address, r.dst_address_list, r.dst_geoip, r.application)}</td>
       <td class="py-2.5 px-3 text-cyan-400 uppercase">${r.protocol || 'all'} <span class="text-[9px] text-slate-500">IPv${r.ip_version || 4}</span></td>
       <td class="py-2.5 px-3 text-amber-400">${ports || '-'}</td>
       <td class="py-2.5 px-3 text-emerald-400">${ifaces || '-'}</td>
@@ -4251,7 +4265,7 @@ function renderFilterRules() {
   });
 }
 
-function formatTarget(addr, list, geo) {
+function formatTarget(addr, list, geo, app) {
   const parts = [];
   if (addr) parts.push(`<span>${addr}</span>`);
   if (list) {
@@ -4263,6 +4277,14 @@ function formatTarget(addr, list, geo) {
     const inv = geo.startsWith('!') ? '!' : '';
     const clean = geo.replace(/^!/, '').replace(/^geo:/, '');
     parts.push(`<span class="px-1.5 py-0.5 rounded text-[10px] bg-emerald-950/80 border border-emerald-800/40 text-emerald-300 font-mono" title="Geo-Location: ${geo}">🌍 ${inv}${clean}</span>`);
+  }
+  if (app) {
+    const inv = app.startsWith('!') ? '!' : '';
+    const clean = app.replace(/^!/, '');
+    const isGroup = clean.startsWith('group:');
+    const label = isGroup ? clean.replace('group:', 'grp:') : clean;
+    const icon = isGroup ? '📦' : '📱';
+    parts.push(`<span class="px-1.5 py-0.5 rounded text-[10px] bg-indigo-950/80 border border-indigo-800/40 text-indigo-300 font-mono" title="Application: ${app}">${icon} ${inv}${label}</span>`);
   }
   if (parts.length === 0) return '<span class="text-slate-600">0.0.0.0/0</span>';
   return parts.join(' ');
@@ -4331,6 +4353,52 @@ function populateCommonAddrListDatalist() {
     opt.value = name;
     dl.appendChild(opt);
   });
+}
+
+function populateApplicationSelect(selectId, currentVal = '') {
+  const sel = document.getElementById(selectId);
+  if (!sel) return;
+  sel.innerHTML = '<option value="">(None)</option>';
+
+  const cleanVal = (currentVal || '').replace(/^!/, '');
+
+  // 1. Application Groups
+  const groups = state.applicationGroups || [];
+  if (groups.length > 0) {
+    const grp = document.createElement('optgroup');
+    grp.label = '📦 Application Groups';
+    groups.forEach(g => {
+      const opt = document.createElement('option');
+      opt.value = `group:${g.name}`;
+      opt.innerText = `${g.display_name || g.name} (${(g.app_names || []).length} apps)`;
+      if (opt.value === cleanVal || g.name === cleanVal) opt.selected = true;
+      grp.appendChild(opt);
+    });
+    sel.appendChild(grp);
+  }
+
+  // 2. Individual Applications
+  const apps = state.applications || [];
+  if (apps.length > 0) {
+    const grpApps = document.createElement('optgroup');
+    grpApps.label = '📱 Applications';
+    apps.forEach(a => {
+      const opt = document.createElement('option');
+      opt.value = a.name;
+      opt.innerText = `${a.display_name || a.name}${a.group ? ' [' + a.group + ']' : ''}`;
+      if (opt.value === cleanVal) opt.selected = true;
+      grpApps.appendChild(opt);
+    });
+    sel.appendChild(grpApps);
+  }
+
+  if (cleanVal && !Array.from(sel.options).some(o => o.value === cleanVal)) {
+    const opt = document.createElement('option');
+    opt.value = cleanVal;
+    opt.innerText = cleanVal;
+    opt.selected = true;
+    sel.appendChild(opt);
+  }
 }
 
 function populateGeoIPSelect(selectId, currentVal = '') {
@@ -4698,9 +4766,10 @@ function openAddFilterModal() {
   populateAddressListSelect('fw-val-dstlist');
   populateGeoIPSelect('fw-val-srcgeo');
   populateGeoIPSelect('fw-val-dstgeo');
+  populateApplicationSelect('fw-val-app');
 
   const allFieldKeys = [
-    'src', 'dst', 'srclist', 'dstlist', 'srcgeo', 'dstgeo', 'proto', 'sport', 'dport', 'anyport',
+    'src', 'dst', 'srclist', 'dstlist', 'srcgeo', 'dstgeo', 'app', 'proto', 'sport', 'dport', 'anyport',
     'iniface', 'outiface', 'inifacelist', 'outifacelist', 'pktmark', 'connmark',
     'routingmark', 'conntype', 'cs', 'natstate',
     'layer7', 'content', 'connbytes', 'connrate', 'pcc', 'srcmac',
@@ -4744,6 +4813,7 @@ function openEditFilterModal(id) {
   populateAddressListSelect('fw-val-dstlist', (r.dst_address_list || '').replace(/^!/, ''));
   populateGeoIPSelect('fw-val-srcgeo', r.src_geoip || '');
   populateGeoIPSelect('fw-val-dstgeo', r.dst_geoip || '');
+  populateApplicationSelect('fw-val-app', (r.application || '').replace(/^!/, ''));
 
   setFwFieldVal('src', r.src_address, true);
   setFwFieldVal('dst', r.dst_address, true);
@@ -4751,6 +4821,7 @@ function openEditFilterModal(id) {
   setFwFieldVal('dstlist', r.dst_address_list, true);
   setFwFieldVal('srcgeo', r.src_geoip, true);
   setFwFieldVal('dstgeo', r.dst_geoip, true);
+  setFwFieldVal('app', r.application, true);
   if (r.protocol && r.protocol !== 'all') {
     setFwFieldVal('proto', r.protocol, true);
   } else {
@@ -4965,6 +5036,7 @@ async function applyFilterRule(closeAfter = false) {
   const dstlist = getFwFieldVal('dstlist', true);
   const srcgeo = getFwFieldVal('srcgeo', true);
   const dstgeo = getFwFieldVal('dstgeo', true);
+  const app = getFwFieldVal('app', true);
   const proto = getFwFieldVal('proto', true);
   const sport = getFwFieldVal('sport', true);
   const dport = getFwFieldVal('dport', true);
@@ -5031,6 +5103,7 @@ async function applyFilterRule(closeAfter = false) {
     dst_address_list: dstlist,
     src_geoip: srcgeo,
     dst_geoip: dstgeo,
+    application: app,
     comment,
     disabled: !enabled,
 
@@ -5309,7 +5382,7 @@ function renderNATRules() {
       <td class="py-2.5 px-3 text-center">${renderRuleFlag(r.disabled, !!r.comment)}</td>
       <td class="py-2.5 px-3 font-bold text-amber-400">${escapeHtml(nativeNATChain(raw.chain).toUpperCase())}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.src_address, r.src_address_list, r.src_geoip)}</td>
-      <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.dst_address, r.dst_address_list, r.dst_geoip)}</td>
+      <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.dst_address, r.dst_address_list, r.dst_geoip, r.application)}</td>
       <td class="py-2.5 px-3 text-cyan-400 uppercase">${r.protocol || 'all'}${r.dst_port ? ':' + r.dst_port : ''} <span class="text-[9px] text-slate-500">IPv${r.ip_version || 4}</span></td>
       <td class="py-2.5 px-3 text-emerald-400">${ifaces || '-'}</td>
       <td class="py-2.5 px-3">${renderActionBadge(r.action)}</td>
@@ -5636,9 +5709,10 @@ function openAddNATModal() {
   populateAddressListSelect('nat-val-dstlist');
   populateGeoIPSelect('nat-val-srcgeo');
   populateGeoIPSelect('nat-val-dstgeo');
+  populateApplicationSelect('nat-val-app');
 
   const allFieldKeys = [
-    'src', 'dst', 'srclist', 'dstlist', 'srcgeo', 'dstgeo', 'proto', 'sport', 'dport', 'anyport',
+    'src', 'dst', 'srclist', 'dstlist', 'srcgeo', 'dstgeo', 'app', 'proto', 'sport', 'dport', 'anyport',
     'iniface', 'outiface', 'inifacelist', 'outifacelist', 'pktmark', 'connmark',
     'routingmark', 'conntype',
     'layer7', 'content', 'connbytes', 'connrate', 'pcc', 'srcmac',
@@ -5684,6 +5758,7 @@ function openEditNATModal(id) {
   populateAddressListSelect('nat-val-dstlist', (r.dst_address_list || '').replace(/^!/, ''));
   populateGeoIPSelect('nat-val-srcgeo', r.src_geoip || '');
   populateGeoIPSelect('nat-val-dstgeo', r.dst_geoip || '');
+  populateApplicationSelect('nat-val-app', (r.application || '').replace(/^!/, ''));
 
   setNATFieldVal('src', r.src_address, true);
   setNATFieldVal('dst', r.dst_address, true);
@@ -5691,6 +5766,7 @@ function openEditNATModal(id) {
   setNATFieldVal('dstlist', r.dst_address_list, true);
   setNATFieldVal('srcgeo', r.src_geoip, true);
   setNATFieldVal('dstgeo', r.dst_geoip, true);
+  setNATFieldVal('app', r.application, true);
   if (r.protocol && r.protocol !== 'all') {
     setNATFieldVal('proto', r.protocol, true);
   } else {
@@ -5825,6 +5901,7 @@ async function applyNATRule(closeAfter = false) {
   const dstlist = getNATFieldVal('dstlist', true);
   const srcgeo = getNATFieldVal('srcgeo', true);
   const dstgeo = getNATFieldVal('dstgeo', true);
+  const app = getNATFieldVal('app', true);
   const proto = getNATFieldVal('proto', true);
   const sport = getNATFieldVal('sport', true);
   const dport = getNATFieldVal('dport', true);
@@ -5898,6 +5975,7 @@ async function applyNATRule(closeAfter = false) {
     dst_address_list: dstlist,
     src_geoip: srcgeo,
     dst_geoip: dstgeo,
+    application: app,
     comment,
     disabled: !enabled,
 
@@ -6117,7 +6195,7 @@ function renderMangleRules() {
       <td class="py-2.5 px-3 text-center">${renderRuleFlag(r.disabled, !!r.comment)}</td>
       <td class="py-2.5 px-3 font-bold text-purple-400">${(r.chain || '').toUpperCase()}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.src_address, r.src_address_list, r.src_geoip)}</td>
-      <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.dst_address, r.dst_address_list, r.dst_geoip)}</td>
+      <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.dst_address, r.dst_address_list, r.dst_geoip, r.application)}</td>
       <td class="py-2.5 px-3">${renderActionBadge(r.action)}</td>
       <td class="py-2.5 px-3 font-mono text-xs">${markVal}</td>
       <td class="py-2.5 px-3 text-center">${r.passthrough ? '<span class="text-emerald-400">yes</span>' : '<span class="text-slate-500">no</span>'}</td>
@@ -6428,7 +6506,7 @@ function toggleMangleLogPrefix() {
 }
 
 const allMangleFieldKeys = [
-  'src', 'dst', 'srclist', 'dstlist', 'srcgeo', 'dstgeo', 'proto', 'sport', 'dport', 'anyport',
+  'src', 'dst', 'srclist', 'dstlist', 'srcgeo', 'dstgeo', 'app', 'proto', 'sport', 'dport', 'anyport',
   'iniface', 'outiface', 'inifacelist', 'outifacelist', 'pktmark', 'connmark',
   'routingmark', 'conntype', 'cs', 'natstate',
   'layer7', 'content', 'connbytes', 'connrate', 'pcc', 'srcmac',
@@ -6474,6 +6552,7 @@ function openAddMangleModal() {
   populateAddressListSelect('mangle-val-dstlist');
   populateGeoIPSelect('mangle-val-srcgeo');
   populateGeoIPSelect('mangle-val-dstgeo');
+  populateApplicationSelect('mangle-val-app');
 
   allMangleFieldKeys.forEach(k => toggleMangleField(k, false));
 
@@ -6523,6 +6602,7 @@ function openEditMangleModal(id) {
   populateAddressListSelect('mangle-val-dstlist', (r.dst_address_list || '').replace(/^!/, ''));
   populateGeoIPSelect('mangle-val-srcgeo', r.src_geoip || '');
   populateGeoIPSelect('mangle-val-dstgeo', r.dst_geoip || '');
+  populateApplicationSelect('mangle-val-app', (r.application || '').replace(/^!/, ''));
 
   setMangleFieldVal('src', r.src_address, true);
   setMangleFieldVal('dst', r.dst_address, true);
@@ -6530,6 +6610,7 @@ function openEditMangleModal(id) {
   setMangleFieldVal('dstlist', r.dst_address_list, true);
   setMangleFieldVal('srcgeo', r.src_geoip, true);
   setMangleFieldVal('dstgeo', r.dst_geoip, true);
+  setMangleFieldVal('app', r.application, true);
   if (r.protocol && r.protocol !== 'all') {
     setMangleFieldVal('proto', r.protocol, true);
   } else {
@@ -6686,6 +6767,7 @@ async function applyMangleRule(closeAfter = false) {
   const dstlist = getMangleFieldVal('dstlist', true);
   const srcgeo = getMangleFieldVal('srcgeo', true);
   const dstgeo = getMangleFieldVal('dstgeo', true);
+  const app = getMangleFieldVal('app', true);
   const proto = getMangleFieldVal('proto', true);
   const sport = getMangleFieldVal('sport', true);
   const dport = getMangleFieldVal('dport', true);
@@ -6759,6 +6841,7 @@ async function applyMangleRule(closeAfter = false) {
     dst_address_list: dstlist,
     src_geoip: srcgeo,
     dst_geoip: dstgeo,
+    application: app,
     comment,
     disabled: !enabled,
 
@@ -7092,6 +7175,331 @@ async function deleteAddrList(id) {
   } catch (err) {
     showToast('Error', err.message, 'error');
   }
+}
+
+// ----------------- Application Control Management -----------------
+state.appControlView = 'apps'; // 'apps' or 'groups'
+
+function switchAppControlView(view) {
+  state.appControlView = view;
+  const btnApps = document.getElementById('btn-apps-view-apps');
+  const btnGroups = document.getElementById('btn-apps-view-groups');
+  const panelApps = document.getElementById('apps-panel-list');
+  const panelGroups = document.getElementById('apps-panel-groups');
+
+  if (view === 'apps') {
+    if (btnApps) btnApps.className = 'px-3 py-1 rounded-md font-semibold bg-emerald-600 text-white transition';
+    if (btnGroups) btnGroups.className = 'px-3 py-1 rounded-md font-medium text-slate-400 hover:text-white transition';
+    if (panelApps) panelApps.classList.remove('hidden');
+    if (panelGroups) panelGroups.classList.add('hidden');
+  } else {
+    if (btnApps) btnApps.className = 'px-3 py-1 rounded-md font-medium text-slate-400 hover:text-white transition';
+    if (btnGroups) btnGroups.className = 'px-3 py-1 rounded-md font-semibold bg-indigo-600 text-white transition';
+    if (panelApps) panelApps.classList.add('hidden');
+    if (panelGroups) panelGroups.classList.remove('hidden');
+  }
+  renderApplications();
+}
+
+function renderApplications() {
+  const query = (document.getElementById('apps-search-input')?.value || '').trim().toLowerCase();
+  const empty = document.getElementById('apps-empty');
+  const badge = document.getElementById('apps-count-badge');
+  const fwBadge = document.getElementById('fw-badge-applications');
+
+  const apps = state.applications || [];
+  const groups = state.applicationGroups || [];
+
+  if (badge) badge.innerText = `${apps.length} Apps · ${groups.length} Groups`;
+  if (fwBadge) fwBadge.innerText = apps.length;
+
+  // Render Apps Table
+  const tbodyApps = document.getElementById('apps-table-body');
+  if (tbodyApps) {
+    tbodyApps.innerHTML = '';
+    const filteredApps = apps.filter(a => {
+      if (!query) return true;
+      return (a.name || '').toLowerCase().includes(query) ||
+             (a.display_name || '').toLowerCase().includes(query) ||
+             (a.group || '').toLowerCase().includes(query) ||
+             (a.description || '').toLowerCase().includes(query) ||
+             (a.ports || []).some(p => p.toLowerCase().includes(query));
+    });
+
+    filteredApps.forEach(a => {
+      const tr = document.createElement('tr');
+      tr.className = 'hover:bg-slate-800/40 transition text-xs';
+      
+      const categoryColor = {
+        social_media: 'bg-pink-500/10 text-pink-400 border border-pink-500/20',
+        streaming: 'bg-purple-500/10 text-purple-400 border border-purple-500/20',
+        gaming: 'bg-amber-500/10 text-amber-400 border border-amber-500/20',
+        messaging: 'bg-sky-500/10 text-sky-400 border border-sky-500/20',
+        p2p: 'bg-rose-500/10 text-rose-400 border border-rose-500/20',
+        remote_access: 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20',
+        ai: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
+      }[a.group] || 'bg-slate-800 text-slate-300 border border-slate-700';
+
+      const portsStr = (a.ports && a.ports.length > 0)
+        ? a.ports.map(p => `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-sky-300 font-mono">${escapeHtml(p)}</span>`).join(' ')
+        : '<span class="text-slate-600">Any</span>';
+
+      const subnetsCount = (a.subnets || []).length;
+      const subnetsBtn = `<button type="button" onclick="openViewSubnetsModal('${escapeHtml(a.name)}')" class="px-2 py-0.5 rounded bg-sky-950/80 hover:bg-sky-900 border border-sky-800/50 text-sky-300 text-[10px] font-mono transition">🌐 ${subnetsCount} CIDRs</button>`;
+
+      const typeBadge = a.built_in
+        ? '<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">System</span>'
+        : '<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/30">Custom</span>';
+
+      const actions = a.built_in
+        ? '<span class="text-slate-600 text-xs">-</span>'
+        : `<button onclick="deleteApplication('${a.id || a.name}')" class="text-xs text-slate-500 hover:text-rose-400">Delete</button>`;
+
+      tr.innerHTML = `
+        <td class="py-2.5 px-3">
+          <div class="flex items-center gap-2">
+            <span class="text-sm">📱</span>
+            <div>
+              <div class="font-bold text-white">${escapeHtml(a.display_name || a.name)}</div>
+              <div class="text-[10px] font-mono text-slate-400">${escapeHtml(a.name)}</div>
+            </div>
+          </div>
+        </td>
+        <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold ${categoryColor}">${escapeHtml(a.group || 'general')}</span></td>
+        <td class="py-2.5 px-3">${portsStr}</td>
+        <td class="py-2.5 px-3">${subnetsBtn}</td>
+        <td class="py-2.5 px-3 text-slate-400 font-sans text-xs">${escapeHtml(a.description || '-')}</td>
+        <td class="py-2.5 px-3">${typeBadge}</td>
+        <td class="py-2.5 px-3 text-right">${actions}</td>
+      `;
+      tbodyApps.appendChild(tr);
+    });
+
+    if (state.appControlView === 'apps' && filteredApps.length === 0) {
+      if (empty) empty.classList.remove('hidden');
+    } else if (state.appControlView === 'apps') {
+      if (empty) empty.classList.add('hidden');
+    }
+  }
+
+  // Render App Groups Table
+  const tbodyGroups = document.getElementById('app-groups-table-body');
+  if (tbodyGroups) {
+    tbodyGroups.innerHTML = '';
+    const filteredGroups = groups.filter(g => {
+      if (!query) return true;
+      return (g.name || '').toLowerCase().includes(query) ||
+             (g.display_name || '').toLowerCase().includes(query) ||
+             (g.description || '').toLowerCase().includes(query) ||
+             (g.app_names || []).some(n => n.toLowerCase().includes(query));
+    });
+
+    filteredGroups.forEach(g => {
+      const tr = document.createElement('tr');
+      tr.className = 'hover:bg-slate-800/40 transition text-xs';
+
+      const appChips = (g.app_names || []).map(an => {
+        const appObj = (state.applications || []).find(a => a.name === an);
+        const label = appObj ? (appObj.display_name || appObj.name) : an;
+        return `<span class="px-1.5 py-0.5 rounded bg-indigo-950/80 border border-indigo-800/50 text-indigo-300 text-[10px] font-mono mr-1 mb-1 inline-block">${escapeHtml(label)}</span>`;
+      }).join('');
+
+      const actions = g.built_in
+        ? '<span class="text-slate-600 text-xs">-</span>'
+        : `<button onclick="deleteAppGroup('${g.id || g.name}')" class="text-xs text-slate-500 hover:text-rose-400">Delete</button>`;
+
+      tr.innerHTML = `
+        <td class="py-2.5 px-3 font-bold text-white flex items-center gap-2">
+          <span class="text-sm">📦</span>
+          <span>${escapeHtml(g.display_name || g.name)}</span>
+        </td>
+        <td class="py-2.5 px-3 font-mono text-sky-400">group:${escapeHtml(g.name)}</td>
+        <td class="py-2.5 px-3">${appChips || '<span class="text-slate-600">None</span>'}</td>
+        <td class="py-2.5 px-3 text-slate-400 font-sans text-xs">${escapeHtml(g.description || '-')}</td>
+        <td class="py-2.5 px-3 text-right">${actions}</td>
+      `;
+      tbodyGroups.appendChild(tr);
+    });
+
+    if (state.appControlView === 'groups' && filteredGroups.length === 0) {
+      if (empty) empty.classList.remove('hidden');
+    } else if (state.appControlView === 'groups') {
+      if (empty) empty.classList.add('hidden');
+    }
+  }
+}
+
+function openAddAppModal() {
+  document.getElementById('app-modal-id').value = '';
+  document.getElementById('app-modal-name').value = '';
+  document.getElementById('app-modal-group').value = 'custom';
+  document.getElementById('app-modal-subnets').value = '';
+  document.getElementById('app-modal-ports').value = '';
+  document.getElementById('app-modal-desc').value = '';
+  document.getElementById('modal-app').classList.remove('hidden');
+}
+
+function closeAppModal() {
+  document.getElementById('modal-app').classList.add('hidden');
+}
+
+async function submitSaveApplication(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  const name = document.getElementById('app-modal-name').value.trim();
+  const group = document.getElementById('app-modal-group').value;
+  const subnetsRaw = document.getElementById('app-modal-subnets').value.trim();
+  const portsRaw = document.getElementById('app-modal-ports').value.trim();
+  const desc = document.getElementById('app-modal-desc').value.trim();
+
+  if (!name) { showToast('Error', 'Application name is required', 'error'); return; }
+  const subnets = subnetsRaw.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+  if (subnets.length === 0) { showToast('Error', 'At least one CIDR subnet is required', 'error'); return; }
+  const ports = portsRaw ? portsRaw.split(/[\s,]+/).filter(Boolean) : [];
+
+  const payload = {
+    name: name.toLowerCase().replace(/[^a-z0-9_-]/g, '_'),
+    display_name: name,
+    group: group,
+    subnets: subnets,
+    ports: ports,
+    description: desc
+  };
+
+  try {
+    const res = await fetch(`${API_BASE}/firewall/applications`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      showToast('Saved', `Application "${name}" created and synced to ipset`, 'success');
+      closeAppModal();
+      loadFirewall(false);
+    } else {
+      const err = await res.json();
+      showToast('Error', err.message || 'Failed to save application', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function deleteApplication(id) {
+  if (!confirm('Are you sure you want to delete this custom application?')) return;
+  try {
+    const res = await fetch(`${API_BASE}/firewall/applications/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (res.ok) {
+      showToast('Deleted', 'Application removed', 'info');
+      loadFirewall(false);
+    } else {
+      const err = await res.json();
+      showToast('Error', err.message || 'Failed to delete application', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+function openAddAppGroupModal() {
+  document.getElementById('appgroup-modal-id').value = '';
+  document.getElementById('appgroup-modal-name').value = '';
+  document.getElementById('appgroup-modal-desc').value = '';
+
+  const container = document.getElementById('appgroup-modal-apps-container');
+  if (container) {
+    container.innerHTML = '';
+    const apps = state.applications || [];
+    apps.forEach(a => {
+      const label = document.createElement('label');
+      label.className = 'flex items-center gap-2 cursor-pointer hover:bg-slate-900 p-1 rounded';
+      label.innerHTML = `
+        <input type="checkbox" name="appgroup_app" value="${escapeHtml(a.name)}" class="rounded bg-slate-800 border-slate-700 text-indigo-500 focus:ring-0">
+        <span class="text-xs text-slate-200 font-medium">${escapeHtml(a.display_name || a.name)}</span>
+        <span class="text-[10px] text-slate-500 font-mono">(${escapeHtml(a.group || 'app')})</span>
+      `;
+      container.appendChild(label);
+    });
+  }
+
+  document.getElementById('modal-app-group').classList.remove('hidden');
+}
+
+function closeAppGroupModal() {
+  document.getElementById('modal-app-group').classList.add('hidden');
+}
+
+async function submitSaveAppGroup(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  const name = document.getElementById('appgroup-modal-name').value.trim();
+  const desc = document.getElementById('appgroup-modal-desc').value.trim();
+
+  if (!name) { showToast('Error', 'Group name is required', 'error'); return; }
+
+  const checkedBoxes = Array.from(document.querySelectorAll('#appgroup-modal-apps-container input[name="appgroup_app"]:checked'));
+  const selectedApps = checkedBoxes.map(cb => cb.value);
+
+  const payload = {
+    name: name.toLowerCase().replace(/[^a-z0-9_-]/g, '_'),
+    display_name: name,
+    description: desc,
+    app_names: selectedApps
+  };
+
+  try {
+    const res = await fetch(`${API_BASE}/firewall/application-groups`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      showToast('Saved', `Application group "${name}" created`, 'success');
+      closeAppGroupModal();
+      loadFirewall(false);
+    } else {
+      const err = await res.json();
+      showToast('Error', err.message || 'Failed to save application group', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function deleteAppGroup(id) {
+  if (!confirm('Are you sure you want to delete this application group?')) return;
+  try {
+    const res = await fetch(`${API_BASE}/firewall/application-groups/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (res.ok) {
+      showToast('Deleted', 'Application group removed', 'info');
+      loadFirewall(false);
+    } else {
+      const err = await res.json();
+      showToast('Error', err.message || 'Failed to delete group', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+function openViewSubnetsModal(appName) {
+  const app = (state.applications || []).find(a => a.name === appName);
+  if (!app) return;
+
+  const title = document.getElementById('view-subnets-modal-title');
+  if (title) title.innerHTML = `<span>🌐</span> <span>${escapeHtml(app.display_name || app.name)} Subnets &amp; ASNs</span>`;
+
+  const desc = document.getElementById('view-subnets-desc');
+  if (desc) desc.innerText = `Total ${(app.subnets || []).length} CIDR blocks active in kernel ipset for this application.`;
+
+  const list = document.getElementById('view-subnets-list');
+  if (list) {
+    list.innerHTML = (app.subnets || []).map(s => `<div>${escapeHtml(s)}</div>`).join('');
+  }
+
+  document.getElementById('modal-view-app-subnets').classList.remove('hidden');
+}
+
+function closeViewSubnetsModal() {
+  document.getElementById('modal-view-app-subnets').classList.add('hidden');
 }
 
 // ----------------- Geo-Location IP Management -----------------
@@ -22761,7 +23169,10 @@ function openWebFilterSettingsModal() {
   document.getElementById('wf-settings-interfaces').value = (s.intercept_interfaces || []).join(', ');
   document.getElementById('wf-settings-subnets').value = (s.intercept_subnets || []).join(', ');
   document.getElementById('wf-settings-bypass').value = (s.bypass_ips || []).join(', ');
-  document.getElementById('wf-settings-action').value = s.blocked_action || 'sinkhole';
+  document.getElementById('wf-settings-action').value = s.blocked_action || 'blockpage';
+  if (document.getElementById('wf-settings-blockpage-ip')) {
+    document.getElementById('wf-settings-blockpage-ip').value = s.block_page_ip || '';
+  }
   document.getElementById('wf-settings-upstream').value = s.upstream_dns || '127.0.0.1:53';
   document.getElementById('wf-settings-safesearch').checked = !!s.safesearch_enabled;
   document.getElementById('wf-settings-block-doh').checked = !!s.block_doh_dot;
@@ -22780,6 +23191,7 @@ async function saveWebFilterSettings(e) {
   const subnetsStr = document.getElementById('wf-settings-subnets').value.trim();
   const bypassStr = document.getElementById('wf-settings-bypass').value.trim();
   const blockedAction = document.getElementById('wf-settings-action').value;
+  const blockPageIP = document.getElementById('wf-settings-blockpage-ip') ? document.getElementById('wf-settings-blockpage-ip').value.trim() : '';
   const upstream = document.getElementById('wf-settings-upstream').value.trim() || '127.0.0.1:53';
   const safeSearch = document.getElementById('wf-settings-safesearch').checked;
   const blockDoh = document.getElementById('wf-settings-block-doh').checked;
@@ -22789,6 +23201,7 @@ async function saveWebFilterSettings(e) {
     listen_port: 5354,
     upstream_dns: upstream,
     blocked_action: blockedAction,
+    block_page_ip: blockPageIP,
     safesearch_enabled: safeSearch,
     block_doh_dot: blockDoh,
     intercept_interfaces: ifacesStr ? ifacesStr.split(/[\s,]+/).filter(Boolean) : [],

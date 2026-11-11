@@ -242,7 +242,8 @@ func (s *DNSServer) handleQuery(raw []byte, remoteAddr net.Addr, proto string) [
 	if s.manager.IsBlacklisted(qName) {
 		atomic.AddUint64(&s.manager.queriesBlocked, 1)
 		s.manager.RecordLog(clientIP, qName, "Blacklist", "Custom Rule", "blocked", "blacklist")
-		return s.buildBlockedResponse(msg, q)
+		s.manager.RecordRecentBlock(clientIP, qName, "Blacklist", "Custom Rule", "blacklist")
+		return s.buildBlockedResponse(msg, q, clientIP)
 	}
 
 	// 5. Match Domain in Category Trie
@@ -254,7 +255,8 @@ func (s *DNSServer) handleQuery(raw []byte, remoteAddr net.Addr, proto string) [
 		if s.manager.IsPolicyBlockingCategory(policy, category) {
 			atomic.AddUint64(&s.manager.queriesBlocked, 1)
 			s.manager.RecordLog(clientIP, qName, category, policy.Name, "blocked", "category")
-			return s.buildBlockedResponse(msg, q)
+			s.manager.RecordRecentBlock(clientIP, qName, category, policy.Name, "category")
+			return s.buildBlockedResponse(msg, q, clientIP)
 		}
 	}
 
@@ -324,7 +326,7 @@ func (s *DNSServer) forwardUpstream(raw []byte, proto string) []byte {
 	return respBuf[:n]
 }
 
-func (s *DNSServer) buildBlockedResponse(reqMsg dnsmessage.Message, q dnsmessage.Question) []byte {
+func (s *DNSServer) buildBlockedResponse(reqMsg dnsmessage.Message, q dnsmessage.Question, clientIP string) []byte {
 	action := s.manager.GetBlockedAction()
 
 	var rcode dnsmessage.RCode = dnsmessage.RCodeSuccess
@@ -345,7 +347,18 @@ func (s *DNSServer) buildBlockedResponse(reqMsg dnsmessage.Message, q dnsmessage
 	}
 
 	if action != "nxdomain" {
+		var targetIP net.IP
+		if action == "sinkhole" {
+			targetIP = net.IPv4zero
+		} else { // "blockpage" or default
+			targetIP = s.manager.GetRouterIPForClient(clientIP)
+		}
+
 		if q.Type == dnsmessage.TypeA {
+			var a [4]byte
+			if targetIP != nil && targetIP.To4() != nil {
+				copy(a[:], targetIP.To4())
+			}
 			res.Answers = []dnsmessage.Resource{
 				{
 					Header: dnsmessage.ResourceHeader{
@@ -354,10 +367,14 @@ func (s *DNSServer) buildBlockedResponse(reqMsg dnsmessage.Message, q dnsmessage
 						Class: dnsmessage.ClassINET,
 						TTL:   60,
 					},
-					Body: &dnsmessage.AResource{A: [4]byte{0, 0, 0, 0}},
+					Body: &dnsmessage.AResource{A: a},
 				},
 			}
 		} else if q.Type == dnsmessage.TypeAAAA {
+			var aaaa [16]byte
+			if targetIP != nil && targetIP.To16() != nil && targetIP.To4() == nil {
+				copy(aaaa[:], targetIP.To16())
+			}
 			res.Answers = []dnsmessage.Resource{
 				{
 					Header: dnsmessage.ResourceHeader{
@@ -366,7 +383,7 @@ func (s *DNSServer) buildBlockedResponse(reqMsg dnsmessage.Message, q dnsmessage
 						Class: dnsmessage.ClassINET,
 						TTL:   60,
 					},
-					Body: &dnsmessage.AAAAResource{AAAA: [16]byte{0}},
+					Body: &dnsmessage.AAAAResource{AAAA: aaaa},
 				},
 			}
 		}

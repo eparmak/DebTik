@@ -2,8 +2,11 @@ package api
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"debtik/internal/webfilter"
 )
@@ -161,4 +164,42 @@ func (s *Server) handleUpdateWebFilterFeeds(w http.ResponseWriter, r *http.Reque
 		"status":  "success",
 		"message": "Feed update started in background",
 	})
+}
+
+func (s *Server) handleWebFilterBlockPagePreview(w http.ResponseWriter, r *http.Request) {
+	domain := r.URL.Query().Get("domain")
+	if domain == "" {
+		domain = "restricted-site.com"
+	}
+	cat := r.URL.Query().Get("category")
+	if cat == "" {
+		cat = "Gambling & Adult Content"
+	}
+	pol := r.URL.Query().Get("policy")
+	if pol == "" {
+		pol = "Default Protection"
+	}
+	s.webfilterMgr.ServeBlockPage(w, r, webfilter.BlockInfo{
+		Domain:    domain,
+		Category:  cat,
+		Policy:    pol,
+		Reason:    "Access restricted by network policy",
+		ClientIP:  extractRequestIP(r),
+		Timestamp: time.Now(),
+	})
+}
+
+func extractRequestIP(r *http.Request) string {
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		parts := strings.Split(xff, ",")
+		return strings.TrimSpace(parts[0])
+	}
+	if xr := r.Header.Get("X-Real-IP"); xr != "" {
+		return strings.TrimSpace(xr)
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil {
+		return host
+	}
+	return r.RemoteAddr
 }

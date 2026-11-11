@@ -253,6 +253,75 @@ func (s *Server) handleSetAddressListEntryState(w http.ResponseWriter, r *http.R
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "id": id, "disabled": req.Disabled})
 }
 
+// ======================== Applications ========================
+func (s *Server) handleListApplications(w http.ResponseWriter, r *http.Request) {
+	appMgr := s.fwMgr.Applications()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"applications": appMgr.ListApplications(),
+		"groups":       appMgr.ListGroups(),
+	})
+}
+
+func (s *Server) handleSaveApplication(w http.ResponseWriter, r *http.Request) {
+	var app firewall.Application
+	if err := json.NewDecoder(r.Body).Decode(&app); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON: "+err.Error())
+		return
+	}
+	if app.Name == "" {
+		writeError(w, http.StatusBadRequest, "Application name is required")
+		return
+	}
+	if err := s.fwMgr.Applications().SaveApplication(app); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "application": app})
+}
+
+func (s *Server) handleDeleteApplication(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "Missing application id")
+		return
+	}
+	if err := s.fwMgr.Applications().DeleteApplication(id); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "id": id})
+}
+
+func (s *Server) handleSaveApplicationGroup(w http.ResponseWriter, r *http.Request) {
+	var grp firewall.ApplicationGroup
+	if err := json.NewDecoder(r.Body).Decode(&grp); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON: "+err.Error())
+		return
+	}
+	if grp.Name == "" {
+		writeError(w, http.StatusBadRequest, "Application group name is required")
+		return
+	}
+	if err := s.fwMgr.Applications().SaveGroup(grp); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "group": grp})
+}
+
+func (s *Server) handleDeleteApplicationGroup(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "Missing group id")
+		return
+	}
+	if err := s.fwMgr.Applications().DeleteGroup(id); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "id": id})
+}
+
 // ======================== Geo-Location ========================
 func (s *Server) handleGeoIPStatus(w http.ResponseWriter, r *http.Request) {
 	status := s.fwMgr.GeoIP().GetStatus()

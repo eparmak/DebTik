@@ -160,6 +160,13 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /api/firewall/address-lists/{id}", s.handleDeleteAddressListEntry)
 	s.mux.HandleFunc("POST /api/firewall/address-lists/{id}/state", s.handleSetAddressListEntryState)
 
+	// Applications & Application Groups
+	s.mux.HandleFunc("GET /api/firewall/applications", s.handleListApplications)
+	s.mux.HandleFunc("POST /api/firewall/applications", s.handleSaveApplication)
+	s.mux.HandleFunc("DELETE /api/firewall/applications/{id}", s.handleDeleteApplication)
+	s.mux.HandleFunc("POST /api/firewall/application-groups", s.handleSaveApplicationGroup)
+	s.mux.HandleFunc("DELETE /api/firewall/application-groups/{id}", s.handleDeleteApplicationGroup)
+
 	// Geo-Location
 	s.mux.HandleFunc("GET /api/firewall/geoip/status", s.handleGeoIPStatus)
 	s.mux.HandleFunc("POST /api/firewall/geoip/config", s.handleGeoIPConfig)
@@ -637,6 +644,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /api/webfilter/rules/{id}", s.handleDeleteWebFilterRule)
 	s.mux.HandleFunc("GET /api/webfilter/logs", s.handleGetWebFilterLogs)
 	s.mux.HandleFunc("POST /api/webfilter/feeds/update", s.handleUpdateWebFilterFeeds)
+	s.mux.HandleFunc("GET /api/webfilter/blockpage/preview", s.handleWebFilterBlockPagePreview)
 
 	// Web UI Static Files
 	if s.fsHandler != nil {
@@ -671,6 +679,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if s.proxyMgr.HandleHTTP(w, r) {
 				return
 			}
+		}
+	}
+
+	// 2b. WebFilter Block Page interceptor:
+	// Intercepts blocked domains and "/blocked" requests to display "Access Blocked by Web Filtering"
+	if s.webfilterMgr != nil && s.webfilterMgr.IsEnabled() {
+		clientIP := extractRequestIP(r)
+		if isBlocked, blockInfo := s.webfilterMgr.CheckBlockedHTTP(r.Host, clientIP, path); isBlocked {
+			s.webfilterMgr.ServeBlockPage(w, r, blockInfo)
+			return
 		}
 	}
 

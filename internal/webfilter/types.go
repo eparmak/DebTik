@@ -7,7 +7,8 @@ type WebFilterSettings struct {
 	Enabled             bool     `json:"enabled"`
 	ListenPort          int      `json:"listen_port"`           // Default 5354
 	UpstreamDNS         string   `json:"upstream_dns"`          // Default 127.0.0.1:53
-	BlockedAction       string   `json:"blocked_action"`        // "sinkhole" (0.0.0.0) or "nxdomain"
+	BlockedAction       string   `json:"blocked_action"`        // "blockpage" (DebTik Block Page), "sinkhole" (0.0.0.0), or "nxdomain"
+	BlockPageIP         string   `json:"block_page_ip,omitempty"` // Custom IP redirect for block page (empty = auto-detect)
 	SafeSearch          bool     `json:"safe_search"`           // Enforce SafeSearch for Google, Bing, YouTube, DuckDuckGo
 	BlockDoH            bool     `json:"block_doh"`             // Block outgoing port 853 & DoH canaries
 	InterceptInterfaces []string `json:"intercept_interfaces"`  // Interfaces to redirect to filter (e.g. "HomeNet")
