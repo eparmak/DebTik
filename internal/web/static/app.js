@@ -204,7 +204,16 @@ let state = {
   dhcpOptions: [],
   dhcpServerSummary: null,
   sdwanGroups: [],
-  sdwanTelemetry: null
+  sdwanTelemetry: null,
+  webfilter: {
+    subTab: 'policies',
+    status: null,
+    settings: null,
+    policies: [],
+    rules: [],
+    categories: [],
+    logs: []
+  }
 };
 
 const API_BASE = '/api';
@@ -543,6 +552,7 @@ function navigate(tabName) {
     bridge: { title: 'Bridge Interfaces', sub: 'IEEE 802.1D / 802.1Q VLAN-aware Layer 2 switching, RSTP & hardware forwarding (FDB)' },
     vlans: { title: 'VLAN Virtual Networks', sub: 'IEEE 802.1Q sub-interface segmentation and routing' },
     firewall: { title: 'Network Firewall', sub: 'Stateful packet inspection, NAT, traffic mangle, address lists & connection tracking' },
+    webfilter: { title: 'Web & Content Filtering', sub: 'Category policies, DNS interception, SafeSearch enforcement, domain rules & live query log' },
     routes: { title: 'Routing & Policy', sub: 'Routing tables, static routes (DAS/DAC), and policy routing rules' },
     sdwan: { title: 'Software-Defined WAN (SD-WAN)', sub: 'Multi-link aggregation, traffic load balancing & quality SLA health monitoring' },
     bgp: { title: 'BGP Dynamic Routing', sub: 'BGP multi-instance peering sessions, advertised networks, and routing table (RIB)' },
@@ -603,6 +613,7 @@ function navigate(tabName) {
   }
   if (tabName === 'bridge') loadBridge();
   if (tabName === 'firewall') loadFirewall();
+  if (tabName === 'webfilter') loadWebFilter();
   if (tabName === 'routes') loadRoutes();
   if (tabName === 'sdwan') loadSDWAN();
   if (tabName === 'bgp') {
@@ -22196,5 +22207,629 @@ function renderEigrpTopology() {
     </tr>
   `).join('');
 }
+
+// ==========================================
+// WEB FILTERING & CONTENT CONTROL SUBSYSTEM
+// ==========================================
+
+function switchWfSubTab(tab) {
+  state.webfilter.subTab = tab;
+  const tabs = ['policies', 'rules', 'categories', 'logs'];
+  tabs.forEach(t => {
+    const btn = document.getElementById(`wf-subtab-btn-${t}`);
+    const panel = document.getElementById(`wf-subtab-${t}`);
+    if (btn) {
+      if (t === tab) {
+        btn.className = 'px-4 py-2.5 text-xs font-bold border-b-2 border-cyan-500 text-white transition flex items-center gap-2 whitespace-nowrap';
+      } else {
+        btn.className = 'px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2 whitespace-nowrap';
+      }
+    }
+    if (panel) {
+      if (t === tab) panel.classList.remove('hidden');
+      else panel.classList.add('hidden');
+    }
+  });
+
+  if (tab === 'logs') {
+    fetchWebFilterLogs();
+  }
+}
+
+async function loadWebFilter() {
+  try {
+    const [statusRes, settingsRes, policiesRes, rulesRes] = await Promise.all([
+      fetch(`${API_BASE}/webfilter/status`).then(r => r.ok ? r.json() : null).catch(() => null),
+      fetch(`${API_BASE}/webfilter/settings`).then(r => r.ok ? r.json() : null).catch(() => null),
+      fetch(`${API_BASE}/webfilter/policies`).then(r => r.ok ? r.json() : null).catch(() => null),
+      fetch(`${API_BASE}/webfilter/rules`).then(r => r.ok ? r.json() : null).catch(() => null)
+    ]);
+
+    if (statusRes) state.webfilter.status = statusRes;
+    if (settingsRes) state.webfilter.settings = settingsRes;
+    state.webfilter.policies = Array.isArray(policiesRes) ? policiesRes : [];
+    state.webfilter.rules = Array.isArray(rulesRes) ? rulesRes : [];
+
+    // Update Telemetry Header
+    const st = state.webfilter.status;
+    const pill = document.getElementById('wf-status-pill');
+    if (pill) {
+      if (st && st.running) {
+        pill.innerText = `Active (DNS :${st.listen_port || 5354})`;
+        pill.className = 'text-[10px] px-2 py-0.5 rounded font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold';
+      } else {
+        pill.innerText = 'Disabled';
+        pill.className = 'text-[10px] px-2 py-0.5 rounded font-mono bg-slate-800 text-slate-400 border border-slate-700';
+      }
+    }
+
+    const mDomains = document.getElementById('wf-metric-domains');
+    if (mDomains) mDomains.innerText = (st?.total_domains || 0).toLocaleString();
+    const mQueries = document.getElementById('wf-metric-queries');
+    if (mQueries) mQueries.innerText = (st?.total_queries || 0).toLocaleString();
+    const mBlocked = document.getElementById('wf-metric-blocked');
+    if (mBlocked) mBlocked.innerText = (st?.blocked_queries || 0).toLocaleString();
+
+    const bPolicies = document.getElementById('wf-badge-policies');
+    if (bPolicies) bPolicies.innerText = state.webfilter.policies.length;
+    const bRules = document.getElementById('wf-badge-rules');
+    if (bRules) bRules.innerText = state.webfilter.rules.length;
+
+    renderWebFilterPolicies();
+    renderWebFilterRules();
+    renderWebFilterCategories();
+
+    if (state.webfilter.subTab === 'logs') {
+      fetchWebFilterLogs();
+    }
+  } catch (err) {
+    console.error('Failed to load webfilter:', err);
+  }
+}
+
+function renderWebFilterPolicies() {
+  const tbody = document.getElementById('wf-policies-table-body');
+  const empty = document.getElementById('wf-policies-empty');
+  if (!tbody) return;
+
+  const list = state.webfilter.policies || [];
+  if (list.length === 0) {
+    tbody.innerHTML = '';
+    if (empty) empty.classList.remove('hidden');
+    return;
+  }
+  if (empty) empty.classList.add('hidden');
+
+  const catNames = {
+    adult: '🔞 Adult',
+    gambling: '🎲 Gambling',
+    social_media: '💬 Social',
+    streaming: '🎬 Video',
+    gaming: '🎮 Gaming',
+    malware: '🛡️ Malware',
+    ads_trackers: '🚫 Ads/Trackers'
+  };
+
+  tbody.innerHTML = list.map(p => {
+    const cats = (p.categories || []).map(c => `
+      <span class="inline-block px-1.5 py-0.5 rounded text-[10px] bg-slate-800 border border-slate-700 text-slate-300 font-sans mr-1 mb-1">
+        ${escapeHtml(catNames[c] || c)}
+      </span>
+    `).join('') || '<span class="text-slate-500 italic">None</span>';
+
+    const targets = [];
+    if (p.target_subnets && p.target_subnets.length) {
+      targets.push(...p.target_subnets);
+    }
+    if (p.target_interfaces && p.target_interfaces.length) {
+      targets.push(...p.target_interfaces.map(i => `if:${i}`));
+    }
+    const targetsStr = targets.length ? targets.join(', ') : '<span class="text-emerald-400">All Intercepted Clients (*)</span>';
+
+    let schedStr = '<span class="text-slate-500">Always</span>';
+    if (p.schedule_enabled) {
+      const days = (p.schedule_days || []).map(d => ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d]).join(',');
+      schedStr = `<span class="text-amber-400">${days} ${escapeHtml(p.schedule_start || '00:00')}-${escapeHtml(p.schedule_end || '23:59')}</span>`;
+    }
+
+    const isEnabled = p.enabled !== false;
+
+    return `
+      <tr class="hover:bg-slate-800/40 text-slate-300 transition-colors">
+        <td class="py-2.5 px-3 text-center text-cyan-400 font-bold">${p.priority || 10}</td>
+        <td class="py-2.5 px-3">
+          <div class="font-bold text-white">${escapeHtml(p.name)}</div>
+          ${p.comment ? `<div class="text-[10px] text-slate-400 font-sans">${escapeHtml(p.comment)}</div>` : ''}
+        </td>
+        <td class="py-2.5 px-3 text-xs">${targetsStr}</td>
+        <td class="py-2.5 px-3 max-w-xs">${cats}</td>
+        <td class="py-2.5 px-3 text-xs">${schedStr}</td>
+        <td class="py-2.5 px-3">
+          <button onclick="toggleWebFilterPolicy('${escapeHtml(p.id)}', ${isEnabled})" class="relative inline-flex h-4 w-8 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${isEnabled ? 'bg-emerald-500' : 'bg-slate-700'}" title="${isEnabled ? 'Click to disable' : 'Click to enable'}">
+            <span class="inline-block h-3 w-3 transform rounded-full bg-white shadow transition duration-200 ease-in-out ${isEnabled ? 'translate-x-4' : 'translate-x-0'}"></span>
+          </button>
+        </td>
+        <td class="py-2.5 px-3 text-right space-x-1 font-sans">
+          <button onclick="openEditWebFilterPolicyModal('${escapeHtml(p.id)}')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 transition text-[11px]">Edit</button>
+          <button onclick="deleteWebFilterPolicy('${escapeHtml(p.id)}')" class="px-2 py-1 rounded bg-slate-800 hover:bg-rose-900/50 text-rose-300 transition text-[11px]">Delete</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function renderWebFilterRules() {
+  const tbody = document.getElementById('wf-rules-table-body');
+  const empty = document.getElementById('wf-rules-empty');
+  if (!tbody) return;
+
+  const list = state.webfilter.rules || [];
+  if (list.length === 0) {
+    tbody.innerHTML = '';
+    if (empty) empty.classList.remove('hidden');
+    return;
+  }
+  if (empty) empty.classList.add('hidden');
+
+  tbody.innerHTML = list.map(r => {
+    const isAllow = (r.action || 'block').toLowerCase() === 'allow';
+    const actionBadge = isAllow
+      ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">ALLOW</span>`
+      : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">BLOCK</span>`;
+
+    const isEnabled = r.enabled !== false;
+
+    return `
+      <tr class="hover:bg-slate-800/40 text-slate-300 transition-colors">
+        <td class="py-2.5 px-3">${actionBadge}</td>
+        <td class="py-2.5 px-3 font-bold text-white">${escapeHtml(r.domain)}</td>
+        <td class="py-2.5 px-3 text-slate-400 font-sans text-xs">${escapeHtml(r.comment || '-')}</td>
+        <td class="py-2.5 px-3">
+          <button onclick="toggleWebFilterRule('${escapeHtml(r.id)}', ${isEnabled})" class="relative inline-flex h-4 w-8 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${isEnabled ? 'bg-emerald-500' : 'bg-slate-700'}" title="${isEnabled ? 'Click to disable' : 'Click to enable'}">
+            <span class="inline-block h-3 w-3 transform rounded-full bg-white shadow transition duration-200 ease-in-out ${isEnabled ? 'translate-x-4' : 'translate-x-0'}"></span>
+          </button>
+        </td>
+        <td class="py-2.5 px-3 text-right font-sans">
+          <button onclick="deleteWebFilterRule('${escapeHtml(r.id)}')" class="px-2 py-1 rounded bg-slate-800 hover:bg-rose-900/50 text-rose-300 transition text-[11px]">Delete</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function renderWebFilterCategories() {
+  const container = document.getElementById('wf-categories-grid');
+  if (!container) return;
+
+  const cats = state.webfilter.status?.categories || [
+    { id: 'adult', name: 'Adult & Explicit Content', count: 120, description: 'Pornography, adult domains, and explicit content' },
+    { id: 'gambling', name: 'Gambling & Betting', count: 85, description: 'Online casinos, poker, sports betting, and lotteries' },
+    { id: 'social_media', name: 'Social Media', count: 95, description: 'Facebook, Instagram, TikTok, Twitter/X, Snapchat, Reddit' },
+    { id: 'streaming', name: 'Streaming Video', count: 70, description: 'Netflix, YouTube, Disney+, Twitch, Vimeo' },
+    { id: 'gaming', name: 'Online Gaming', count: 65, description: 'Steam, Epic Games, PlayStation Network, Xbox Live, Roblox' },
+    { id: 'malware', name: 'Malware & Phishing', count: 110, description: 'High-risk security threats, botnets, command-and-control' },
+    { id: 'ads_trackers', name: 'Ads & Tracking', count: 150, description: 'Advertising networks, user telemetry, and behavioral profiling' }
+  ];
+
+  container.innerHTML = cats.map(c => {
+    // Count how many policies use this category
+    const activeInPolicies = (state.webfilter.policies || []).filter(p => (p.categories || []).includes(c.id) && p.enabled !== false).length;
+
+    return `
+      <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 flex flex-col justify-between hover:border-slate-700 transition">
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h4 class="text-xs font-bold text-white uppercase tracking-wider">${escapeHtml(c.name)}</h4>
+            <span class="text-[10px] font-mono bg-cyan-950 text-cyan-300 px-2 py-0.5 rounded border border-cyan-800/40 font-bold">${(c.count || 0).toLocaleString()} Domains</span>
+          </div>
+          <p class="text-[11px] text-slate-400 mb-3">${escapeHtml(c.description || '')}</p>
+        </div>
+        <div class="pt-3 border-t border-slate-800 flex items-center justify-between text-[11px] font-mono">
+          <span class="text-slate-500">ID: ${escapeHtml(c.id)}</span>
+          <span class="${activeInPolicies > 0 ? 'text-emerald-400 font-bold' : 'text-slate-500'}">
+            ${activeInPolicies > 0 ? `Active in ${activeInPolicies} ${activeInPolicies === 1 ? 'Policy' : 'Policies'}` : 'Not Enforced'}
+          </span>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function fetchWebFilterLogs() {
+  try {
+    const res = await fetch(`${API_BASE}/webfilter/logs?limit=250`);
+    if (res.ok) {
+      state.webfilter.logs = await res.json();
+      renderWebFilterLogs();
+    }
+  } catch (err) {
+    console.error('Failed to fetch webfilter logs:', err);
+  }
+}
+
+function renderWebFilterLogs() {
+  const tbody = document.getElementById('wf-logs-table-body');
+  const empty = document.getElementById('wf-logs-empty');
+  const countEl = document.getElementById('wf-logs-count');
+  if (!tbody) return;
+
+  const actionFilter = document.getElementById('wf-logs-filter-action')?.value || '';
+  const searchFilter = (document.getElementById('wf-logs-search')?.value || '').toLowerCase().trim();
+
+  let list = state.webfilter.logs || [];
+  if (actionFilter) {
+    list = list.filter(l => (l.action || '').toLowerCase() === actionFilter.toLowerCase());
+  }
+  if (searchFilter) {
+    list = list.filter(l =>
+      (l.domain || '').toLowerCase().includes(searchFilter) ||
+      (l.client_ip || '').toLowerCase().includes(searchFilter) ||
+      (l.category || '').toLowerCase().includes(searchFilter) ||
+      (l.reason || '').toLowerCase().includes(searchFilter)
+    );
+  }
+
+  if (countEl) countEl.innerText = `${list.length} Events`;
+
+  if (list.length === 0) {
+    tbody.innerHTML = '';
+    if (empty) empty.classList.remove('hidden');
+    return;
+  }
+  if (empty) empty.classList.add('hidden');
+
+  tbody.innerHTML = list.map(l => {
+    const isBlocked = (l.action || '').toLowerCase() === 'blocked';
+    const actionBadge = isBlocked
+      ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">BLOCKED</span>`
+      : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">ALLOWED</span>`;
+
+    const timeStr = l.timestamp ? new Date(l.timestamp).toLocaleTimeString() : '-';
+
+    return `
+      <tr class="hover:bg-slate-800/40 text-slate-300 transition-colors">
+        <td class="py-2 px-3 text-slate-400 whitespace-nowrap">${timeStr}</td>
+        <td class="py-2 px-3 text-cyan-300 font-bold whitespace-nowrap">${escapeHtml(l.client_ip || '-')}</td>
+        <td class="py-2 px-3 text-white font-bold">${escapeHtml(l.domain || '-')}</td>
+        <td class="py-2 px-3 text-amber-400">${escapeHtml(l.category || '-')}</td>
+        <td class="py-2 px-3 text-slate-400">${escapeHtml(l.policy_name || '-')}</td>
+        <td class="py-2 px-3">${actionBadge}</td>
+        <td class="py-2 px-3 text-[11px] text-slate-400 font-sans">${escapeHtml(l.reason || '-')}</td>
+        <td class="py-2 px-3 text-right font-sans">
+          <button onclick="quickWhitelistDomain('${escapeHtml(l.domain)}')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-emerald-900/40 text-emerald-300 border border-emerald-800/40 transition text-[10px]">
+            + Allow
+          </button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function quickWhitelistDomain(domain) {
+  openAddWebFilterRuleModal();
+  const domainInp = document.getElementById('wf-rule-domain');
+  if (domainInp) domainInp.value = domain;
+  const actionSel = document.getElementById('wf-rule-action');
+  if (actionSel) actionSel.value = 'allow';
+  const commentInp = document.getElementById('wf-rule-comment');
+  if (commentInp) commentInp.value = `Whitelisted from Live Logs (${domain})`;
+}
+
+// --- POLICY MODAL CRUD ---
+
+function openAddWebFilterPolicyModal() {
+  document.getElementById('wf-policy-id').value = '';
+  document.getElementById('wf-policy-name').value = '';
+  document.getElementById('wf-policy-priority').value = '10';
+  document.getElementById('wf-policy-enabled').checked = true;
+  document.getElementById('wf-policy-targets').value = '';
+  document.getElementById('wf-policy-interfaces').value = '';
+  document.getElementById('wf-policy-comment').value = '';
+
+  document.querySelectorAll('input[name="wf-cat"]').forEach(cb => { cb.checked = false; });
+  document.getElementById('wf-policy-sched-enabled').checked = false;
+  toggleWebFilterSchedInputs();
+
+  const title = document.getElementById('wf-policy-modal-title');
+  if (title) title.innerHTML = `<span>Add Web Filtering Policy</span>`;
+  document.getElementById('modal-webfilter-policy').classList.remove('hidden');
+}
+
+function openEditWebFilterPolicyModal(id) {
+  const p = (state.webfilter.policies || []).find(item => item.id === id);
+  if (!p) return;
+
+  document.getElementById('wf-policy-id').value = p.id;
+  document.getElementById('wf-policy-name').value = p.name || '';
+  document.getElementById('wf-policy-priority').value = p.priority || 10;
+  document.getElementById('wf-policy-enabled').checked = p.enabled !== false;
+  document.getElementById('wf-policy-targets').value = (p.target_subnets || []).join(', ');
+  document.getElementById('wf-policy-interfaces').value = (p.target_interfaces || []).join(', ');
+  document.getElementById('wf-policy-comment').value = p.comment || '';
+
+  const activeCats = new Set(p.categories || []);
+  document.querySelectorAll('input[name="wf-cat"]').forEach(cb => {
+    cb.checked = activeCats.has(cb.value);
+  });
+
+  document.getElementById('wf-policy-sched-enabled').checked = !!p.schedule_enabled;
+  document.getElementById('wf-policy-start-time').value = p.schedule_start || '08:00';
+  document.getElementById('wf-policy-end-time').value = p.schedule_end || '17:00';
+
+  const daysSet = new Set(p.schedule_days || []);
+  document.querySelectorAll('input[name="wf-sched-day"]').forEach(cb => {
+    cb.checked = daysSet.has(parseInt(cb.value, 10));
+  });
+  toggleWebFilterSchedInputs();
+
+  const title = document.getElementById('wf-policy-modal-title');
+  if (title) title.innerHTML = `<span>Edit Policy: ${escapeHtml(p.name)}</span>`;
+  document.getElementById('modal-webfilter-policy').classList.remove('hidden');
+}
+
+function closeWebFilterPolicyModal() {
+  document.getElementById('modal-webfilter-policy').classList.add('hidden');
+}
+
+function toggleWebFilterSchedInputs() {
+  const enabled = document.getElementById('wf-policy-sched-enabled')?.checked;
+  const box = document.getElementById('wf-policy-sched-box');
+  if (box) {
+    if (enabled) {
+      box.classList.remove('opacity-50', 'pointer-events-none');
+    } else {
+      box.classList.add('opacity-50', 'pointer-events-none');
+    }
+  }
+}
+
+async function saveWebFilterPolicy(e) {
+  e.preventDefault();
+  const id = document.getElementById('wf-policy-id').value.trim();
+  const name = document.getElementById('wf-policy-name').value.trim();
+  const priority = parseInt(document.getElementById('wf-policy-priority').value, 10) || 10;
+  const enabled = document.getElementById('wf-policy-enabled').checked;
+  const targetsStr = document.getElementById('wf-policy-targets').value.trim();
+  const ifacesStr = document.getElementById('wf-policy-interfaces').value.trim();
+  const comment = document.getElementById('wf-policy-comment').value.trim();
+
+  const categories = [];
+  document.querySelectorAll('input[name="wf-cat"]:checked').forEach(cb => categories.push(cb.value));
+
+  const schedEnabled = document.getElementById('wf-policy-sched-enabled').checked;
+  const schedDays = [];
+  document.querySelectorAll('input[name="wf-sched-day"]:checked').forEach(cb => schedDays.push(parseInt(cb.value, 10)));
+  const schedStart = document.getElementById('wf-policy-start-time').value.trim();
+  const schedEnd = document.getElementById('wf-policy-end-time').value.trim();
+
+  const payload = {
+    id: id || undefined,
+    name,
+    priority,
+    enabled,
+    target_subnets: targetsStr ? targetsStr.split(/[\s,]+/).filter(Boolean) : [],
+    target_interfaces: ifacesStr ? ifacesStr.split(/[\s,]+/).filter(Boolean) : [],
+    categories,
+    schedule_enabled: schedEnabled,
+    schedule_days: schedDays,
+    schedule_start: schedStart,
+    schedule_end: schedEnd,
+    comment
+  };
+
+  try {
+    const res = await fetch(`${API_BASE}/webfilter/policies`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      showToast('Error', err.error || 'Failed to save policy', 'error');
+      return;
+    }
+    closeWebFilterPolicyModal();
+    showToast('Saved', `Policy "${name}" saved successfully`, 'success');
+    await loadWebFilter();
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function deleteWebFilterPolicy(id) {
+  if (!confirm('Are you sure you want to delete this filtering policy?')) return;
+  try {
+    const res = await fetch(`${API_BASE}/webfilter/policies/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      showToast('Error', err.error || 'Failed to delete policy', 'error');
+      return;
+    }
+    showToast('Deleted', 'Policy removed', 'success');
+    await loadWebFilter();
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function toggleWebFilterPolicy(id, currentlyEnabled) {
+  const p = (state.webfilter.policies || []).find(item => item.id === id);
+  if (!p) return;
+  p.enabled = !currentlyEnabled;
+  try {
+    await fetch(`${API_BASE}/webfilter/policies`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(p)
+    });
+    renderWebFilterPolicies();
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+// --- CUSTOM RULE CRUD ---
+
+function openAddWebFilterRuleModal() {
+  document.getElementById('wf-rule-id').value = '';
+  document.getElementById('wf-rule-domain').value = '';
+  document.getElementById('wf-rule-action').value = 'block';
+  document.getElementById('wf-rule-target').value = '';
+  document.getElementById('wf-rule-enabled').checked = true;
+  document.getElementById('wf-rule-comment').value = '';
+  document.getElementById('modal-webfilter-rule').classList.remove('hidden');
+}
+
+function closeWebFilterRuleModal() {
+  document.getElementById('modal-webfilter-rule').classList.add('hidden');
+}
+
+async function saveWebFilterRule(e) {
+  e.preventDefault();
+  const id = document.getElementById('wf-rule-id').value.trim();
+  const domain = document.getElementById('wf-rule-domain').value.trim();
+  const action = document.getElementById('wf-rule-action').value;
+  const target = document.getElementById('wf-rule-target').value.trim();
+  const enabled = document.getElementById('wf-rule-enabled').checked;
+  const comment = document.getElementById('wf-rule-comment').value.trim();
+
+  const payload = {
+    id: id || undefined,
+    domain,
+    action,
+    target,
+    enabled,
+    comment
+  };
+
+  try {
+    const res = await fetch(`${API_BASE}/webfilter/rules`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      showToast('Error', err.error || 'Failed to save rule', 'error');
+      return;
+    }
+    closeWebFilterRuleModal();
+    showToast('Rule Saved', `Rule for ${domain} saved`, 'success');
+    await loadWebFilter();
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function deleteWebFilterRule(id) {
+  if (!confirm('Are you sure you want to delete this custom domain rule?')) return;
+  try {
+    const res = await fetch(`${API_BASE}/webfilter/rules/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      showToast('Error', err.error || 'Failed to delete rule', 'error');
+      return;
+    }
+    showToast('Deleted', 'Rule removed', 'success');
+    await loadWebFilter();
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function toggleWebFilterRule(id, currentlyEnabled) {
+  const r = (state.webfilter.rules || []).find(item => item.id === id);
+  if (!r) return;
+  r.enabled = !currentlyEnabled;
+  try {
+    await fetch(`${API_BASE}/webfilter/rules`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(r)
+    });
+    renderWebFilterRules();
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+// --- SETTINGS MODAL ---
+
+function openWebFilterSettingsModal() {
+  const s = state.webfilter.settings || {};
+  document.getElementById('wf-settings-enabled').checked = !!s.enabled;
+  document.getElementById('wf-settings-interfaces').value = (s.intercept_interfaces || []).join(', ');
+  document.getElementById('wf-settings-subnets').value = (s.intercept_subnets || []).join(', ');
+  document.getElementById('wf-settings-bypass').value = (s.bypass_ips || []).join(', ');
+  document.getElementById('wf-settings-action').value = s.blocked_action || 'sinkhole';
+  document.getElementById('wf-settings-upstream').value = s.upstream_dns || '127.0.0.1:53';
+  document.getElementById('wf-settings-safesearch').checked = !!s.safesearch_enabled;
+  document.getElementById('wf-settings-block-doh').checked = !!s.block_doh_dot;
+
+  document.getElementById('modal-webfilter-settings').classList.remove('hidden');
+}
+
+function closeWebFilterSettingsModal() {
+  document.getElementById('modal-webfilter-settings').classList.add('hidden');
+}
+
+async function saveWebFilterSettings(e) {
+  e.preventDefault();
+  const enabled = document.getElementById('wf-settings-enabled').checked;
+  const ifacesStr = document.getElementById('wf-settings-interfaces').value.trim();
+  const subnetsStr = document.getElementById('wf-settings-subnets').value.trim();
+  const bypassStr = document.getElementById('wf-settings-bypass').value.trim();
+  const blockedAction = document.getElementById('wf-settings-action').value;
+  const upstream = document.getElementById('wf-settings-upstream').value.trim() || '127.0.0.1:53';
+  const safeSearch = document.getElementById('wf-settings-safesearch').checked;
+  const blockDoh = document.getElementById('wf-settings-block-doh').checked;
+
+  const payload = {
+    enabled,
+    listen_port: 5354,
+    upstream_dns: upstream,
+    blocked_action: blockedAction,
+    safesearch_enabled: safeSearch,
+    block_doh_dot: blockDoh,
+    intercept_interfaces: ifacesStr ? ifacesStr.split(/[\s,]+/).filter(Boolean) : [],
+    intercept_subnets: subnetsStr ? subnetsStr.split(/[\s,]+/).filter(Boolean) : [],
+    bypass_ips: bypassStr ? bypassStr.split(/[\s,]+/).filter(Boolean) : []
+  };
+
+  try {
+    const res = await fetch(`${API_BASE}/webfilter/settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      showToast('Error', err.error || 'Failed to save settings', 'error');
+      return;
+    }
+    closeWebFilterSettingsModal();
+    showToast('Saved', 'Web Filtering engine configuration updated', 'success');
+    await loadWebFilter();
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function triggerFeedUpdate() {
+  showToast('Updating', 'Synchronizing threat and category feeds...', 'info');
+  try {
+    const res = await fetch(`${API_BASE}/webfilter/feeds/update`, { method: 'POST' });
+    if (!res.ok) {
+      showToast('Error', 'Feed update failed', 'error');
+      return;
+    }
+    const data = await res.json();
+    showToast('Feeds Updated', `${data.total_domains || 0} domains loaded into Trie`, 'success');
+    await loadWebFilter();
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
 
 

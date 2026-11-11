@@ -170,8 +170,11 @@ th.table-sorted-active {
 
 /* Hide all badge counters, dots, and indicators in sidebar navigation */
 nav [id^="badge-"],
-nav .nav-link .badge-counter {
+nav .nav-link .badge-counter,
+#sidebar [id^="badge-"],
+#sidebar .badge-counter {
   display: none !important;
+  visibility: hidden !important;
 }
 
 

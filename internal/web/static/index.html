@@ -315,6 +315,16 @@
               </div>
               <span id="badge-firewall-count" class="hidden"></span>
             </a>
+            <a href="#webfilter" onclick="navigate('webfilter')" id="nav-webfilter"
+               class="nav-link flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
+              <div class="flex items-center space-x-2">
+                <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+                </svg>
+                <span>Web Filtering</span>
+              </div>
+              <span id="badge-webfilter-count" class="hidden"></span>
+            </a>
           </div>
         </div>
 
@@ -2775,6 +2785,161 @@
               <div id="geo-empty" class="hidden p-10 text-center text-slate-500 text-xs font-sans">
                 No countries found matching your search.
               </div>
+            </div>
+          </div>
+        </section>
+
+        
+        <!-- ================= SECTION: WEB FILTERING ================= -->
+        <section id="section-webfilter" class="hidden space-y-6">
+          <div class="bg-gradient-to-r from-cyan-950/40 via-slate-900 to-slate-900 border border-cyan-900/30 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div class="flex items-center gap-2 mb-1">
+                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 tracking-wide uppercase">Content Security</span>
+                <h2 class="text-base font-bold text-white">Web & Content Filtering</h2>
+                <span id="wf-status-pill" class="text-[10px] px-2 py-0.5 rounded font-mono bg-slate-800 text-slate-400 border border-slate-700">Checking...</span>
+              </div>
+              <p class="text-xs text-slate-400">DNS-based category blocking, SafeSearch enforcement, custom domain whitelists/blacklists and real-time query interception.</p>
+              <div class="flex items-center gap-4 mt-2 text-xs font-mono text-slate-400 flex-wrap">
+                <div>Total Domains: <span id="wf-metric-domains" class="text-cyan-400 font-bold">0</span></div>
+                <div>Queries: <span id="wf-metric-queries" class="text-slate-200 font-bold">0</span></div>
+                <div>Blocked: <span id="wf-metric-blocked" class="text-rose-400 font-bold">0</span></div>
+              </div>
+            </div>
+
+            <div class="flex items-center space-x-2 flex-wrap gap-y-2">
+              <button onclick="openWebFilterSettingsModal()" class="text-xs font-semibold px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-900/50 transition flex items-center gap-1.5">
+                <span>⚙ Settings</span>
+              </button>
+              <button onclick="openAddWebFilterPolicyModal()" class="text-xs font-semibold px-3 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white shadow-lg shadow-cyan-500/20 transition">
+                + Add Policy
+              </button>
+              <button onclick="openAddWebFilterRuleModal()" class="text-xs font-semibold px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+                + Add Rule
+              </button>
+              <button onclick="triggerFeedUpdate()" class="text-xs font-semibold px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+                Update Feeds
+              </button>
+              <button onclick="loadWebFilter()" class="text-xs text-slate-400 hover:text-white px-2.5 py-2 bg-slate-800 rounded-lg border border-slate-700 transition">
+                Refresh
+              </button>
+            </div>
+          </div>
+
+          <!-- Web Filter Sub-Tabs -->
+          <div class="flex border-b border-slate-800 space-x-1 overflow-x-auto">
+            <button id="wf-subtab-btn-policies" onclick="switchWfSubTab('policies')" class="px-4 py-2.5 text-xs font-bold border-b-2 border-cyan-500 text-white transition flex items-center gap-2 whitespace-nowrap">
+              <span>Filtering Policies</span>
+              <span id="wf-badge-policies" class="px-1.5 py-0.2 rounded text-[10px] bg-slate-800 text-slate-300 font-mono">0</span>
+            </button>
+            <button id="wf-subtab-btn-rules" onclick="switchWfSubTab('rules')" class="px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2 whitespace-nowrap">
+              <span>Custom Rules (White/Blacklist)</span>
+              <span id="wf-badge-rules" class="px-1.5 py-0.2 rounded text-[10px] bg-slate-800 text-slate-300 font-mono">0</span>
+            </button>
+            <button id="wf-subtab-btn-categories" onclick="switchWfSubTab('categories')" class="px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2 whitespace-nowrap">
+              <span>Categories & Feeds</span>
+              <span id="wf-badge-categories" class="px-1.5 py-0.2 rounded text-[10px] bg-slate-800 text-slate-300 font-mono">7</span>
+            </button>
+            <button id="wf-subtab-btn-logs" onclick="switchWfSubTab('logs')" class="px-4 py-2.5 text-xs font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition flex items-center gap-2 whitespace-nowrap">
+              <span>Live Query & Blocked Log</span>
+            </button>
+          </div>
+
+          <!-- Sub-Tab 1: Policies -->
+          <div id="wf-subtab-policies" class="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+            <div class="p-4 border-b border-slate-800 flex items-center justify-between flex-wrap gap-3">
+              <h3 class="text-sm font-bold text-white">Client & Interface Filtering Policies</h3>
+              <span class="text-xs text-slate-400 font-sans">Lower priority numbers take precedence</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs font-mono">
+                <thead class="text-slate-400 bg-slate-950/60 border-b border-slate-800 uppercase tracking-wider text-[10px] font-sans">
+                  <tr>
+                    <th class="py-2.5 px-3 w-16 text-center">Pri</th>
+                    <th class="py-2.5 px-3">Policy Name</th>
+                    <th class="py-2.5 px-3">Applied Targets</th>
+                    <th class="py-2.5 px-3">Blocked Categories</th>
+                    <th class="py-2.5 px-3">Schedule</th>
+                    <th class="py-2.5 px-3">Status</th>
+                    <th class="py-2.5 px-3 text-right font-sans">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="wf-policies-table-body" class="divide-y divide-slate-800/80"></tbody>
+              </table>
+            </div>
+            <div id="wf-policies-empty" class="hidden p-10 text-center text-slate-500 text-xs font-sans">
+              No filtering policies configured. Click "+ Add Policy" to create your first content filtering profile.
+            </div>
+          </div>
+
+          <!-- Sub-Tab 2: Custom Rules -->
+          <div id="wf-subtab-rules" class="hidden bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+            <div class="p-4 border-b border-slate-800 flex items-center justify-between flex-wrap gap-3">
+              <h3 class="text-sm font-bold text-white">Custom Domain Whitelist & Blacklist</h3>
+              <span class="text-xs text-slate-400 font-sans">Wildcard matching applies to all subdomains</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs font-mono">
+                <thead class="text-slate-400 bg-slate-950/60 border-b border-slate-800 uppercase tracking-wider text-[10px] font-sans">
+                  <tr>
+                    <th class="py-2.5 px-3 w-24">Type</th>
+                    <th class="py-2.5 px-3">Domain</th>
+                    <th class="py-2.5 px-3">Comment</th>
+                    <th class="py-2.5 px-3">Status</th>
+                    <th class="py-2.5 px-3 text-right font-sans">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="wf-rules-table-body" class="divide-y divide-slate-800/80"></tbody>
+              </table>
+            </div>
+            <div id="wf-rules-empty" class="hidden p-10 text-center text-slate-500 text-xs font-sans">
+              No custom whitelist/blacklist rules. Click "+ Add Rule" to explicitly allow or block specific domains.
+            </div>
+          </div>
+
+          <!-- Sub-Tab 3: Categories & Feeds -->
+          <div id="wf-subtab-categories" class="hidden space-y-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" id="wf-categories-grid">
+              <!-- Dynamically populated category cards -->
+            </div>
+          </div>
+
+          <!-- Sub-Tab 4: Live Query Log -->
+          <div id="wf-subtab-logs" class="hidden bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden">
+            <div class="p-4 border-b border-slate-800 flex items-center justify-between flex-wrap gap-3">
+              <div class="flex items-center gap-3">
+                <h3 class="text-sm font-bold text-white">Live Query & Blocked Events</h3>
+                <span class="text-xs text-slate-400 font-mono" id="wf-logs-count">0 Events</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <select id="wf-logs-filter-action" onchange="renderWebFilterLogs()" class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-white font-mono">
+                  <option value="">All Events</option>
+                  <option value="blocked">Blocked Only</option>
+                  <option value="allowed">Allowed Only</option>
+                </select>
+                <input type="text" id="wf-logs-search" oninput="renderWebFilterLogs()" placeholder="Search domain / IP..." class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-white placeholder-slate-500 font-mono w-44">
+                <button onclick="fetchWebFilterLogs()" class="text-xs text-cyan-400 hover:text-cyan-300 font-semibold px-2 py-1 bg-slate-800 rounded border border-slate-700">Refresh</button>
+              </div>
+            </div>
+            <div class="overflow-x-auto max-h-[550px] overflow-y-auto">
+              <table class="w-full text-left text-xs font-mono">
+                <thead class="text-slate-400 bg-slate-950/80 border-b border-slate-800 uppercase tracking-wider text-[10px] font-sans sticky top-0 z-10 backdrop-blur-sm">
+                  <tr>
+                    <th class="py-2.5 px-3">Time</th>
+                    <th class="py-2.5 px-3">Client IP</th>
+                    <th class="py-2.5 px-3">Domain</th>
+                    <th class="py-2.5 px-3">Category</th>
+                    <th class="py-2.5 px-3">Policy</th>
+                    <th class="py-2.5 px-3">Action</th>
+                    <th class="py-2.5 px-3">Reason</th>
+                    <th class="py-2.5 px-3 text-right font-sans">Quick Action</th>
+                  </tr>
+                </thead>
+                <tbody id="wf-logs-table-body" class="divide-y divide-slate-800/60"></tbody>
+              </table>
+            </div>
+            <div id="wf-logs-empty" class="hidden p-10 text-center text-slate-500 text-xs font-sans">
+              No DNS query events recorded yet. Queries from filtered interfaces will appear here in real-time.
             </div>
           </div>
         </section>
@@ -14413,6 +14578,258 @@
       </div>
     </div>
   </div>
+
+  <!-- ================= MODAL: WEBFILTER POLICY ================= -->
+  <div id="modal-webfilter-policy" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/50">
+        <h3 id="wf-policy-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+          <span>Web Filtering Policy</span>
+        </h3>
+        <button type="button" onclick="closeWebFilterPolicyModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form id="wf-policy-form" onsubmit="saveWebFilterPolicy(event)" class="p-5 space-y-4 overflow-y-auto flex-1">
+        <input type="hidden" id="wf-policy-id">
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Policy Name *</label>
+            <input type="text" id="wf-policy-name" required placeholder="e.g. Office Workstations, Kids, Guest WiFi" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Priority</label>
+            <input type="number" id="wf-policy-priority" value="10" min="1" max="1000" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500">
+            <p class="text-[10px] text-slate-500 mt-1">Lower executes first</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <input type="checkbox" id="wf-policy-enabled" checked class="w-4 h-4 rounded bg-slate-950 border-slate-800 text-emerald-500 focus:ring-0">
+          <label for="wf-policy-enabled" class="text-xs font-semibold text-slate-300">Policy Enabled</label>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Target Client IPs / CIDRs</label>
+            <input type="text" id="wf-policy-targets" placeholder="e.g. 192.168.10.0/24, 192.168.1.50 (* for all)" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500">
+            <p class="text-[10px] text-slate-500 mt-1">Comma-separated IPs/subnets. Empty or * applies to all.</p>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Target Interfaces</label>
+            <input type="text" id="wf-policy-interfaces" placeholder="e.g. eth1, vlan10 (optional)" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500">
+            <p class="text-[10px] text-slate-500 mt-1">Comma-separated router interfaces. Empty matches all.</p>
+          </div>
+        </div>
+
+        <div class="border border-slate-800/80 rounded-xl p-3 bg-slate-950/40 space-y-2">
+          <span class="text-xs font-semibold text-rose-400 block mb-1">Blocked Categories</span>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-300">
+            <label class="flex items-center gap-2 p-1.5 rounded hover:bg-slate-800/50 cursor-pointer">
+              <input type="checkbox" name="wf-cat" value="adult" class="rounded bg-slate-900 border-slate-700 text-rose-500 focus:ring-0">
+              <span>🔞 Adult & Pornography</span>
+            </label>
+            <label class="flex items-center gap-2 p-1.5 rounded hover:bg-slate-800/50 cursor-pointer">
+              <input type="checkbox" name="wf-cat" value="gambling" class="rounded bg-slate-900 border-slate-700 text-amber-500 focus:ring-0">
+              <span>🎲 Gambling & Betting</span>
+            </label>
+            <label class="flex items-center gap-2 p-1.5 rounded hover:bg-slate-800/50 cursor-pointer">
+              <input type="checkbox" name="wf-cat" value="social_media" class="rounded bg-slate-900 border-slate-700 text-sky-500 focus:ring-0">
+              <span>💬 Social Media (FB, TikTok, Insta...)</span>
+            </label>
+            <label class="flex items-center gap-2 p-1.5 rounded hover:bg-slate-800/50 cursor-pointer">
+              <input type="checkbox" name="wf-cat" value="streaming" class="rounded bg-slate-900 border-slate-700 text-purple-500 focus:ring-0">
+              <span>🎬 Streaming Video (Netflix, YT...)</span>
+            </label>
+            <label class="flex items-center gap-2 p-1.5 rounded hover:bg-slate-800/50 cursor-pointer">
+              <input type="checkbox" name="wf-cat" value="gaming" class="rounded bg-slate-900 border-slate-700 text-indigo-500 focus:ring-0">
+              <span>🎮 Online Gaming (Steam, Roblox...)</span>
+            </label>
+            <label class="flex items-center gap-2 p-1.5 rounded hover:bg-slate-800/50 cursor-pointer">
+              <input type="checkbox" name="wf-cat" value="malware" class="rounded bg-slate-900 border-slate-700 text-red-500 focus:ring-0">
+              <span>🛡️ Malware, Phishing & Botnets</span>
+            </label>
+            <label class="flex items-center gap-2 p-1.5 rounded hover:bg-slate-800/50 cursor-pointer sm:col-span-2">
+              <input type="checkbox" name="wf-cat" value="ads_trackers" class="rounded bg-slate-900 border-slate-700 text-emerald-500 focus:ring-0">
+              <span>🚫 Advertising & Telemetry Trackers</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Schedule Section -->
+        <div class="border border-slate-800/80 rounded-xl p-3 bg-slate-950/40 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-300">Time & Day Schedule (Optional)</span>
+            <label class="flex items-center gap-1.5 text-xs text-slate-400 cursor-pointer">
+              <input type="checkbox" id="wf-policy-sched-enabled" onchange="toggleWebFilterSchedInputs()" class="rounded bg-slate-900 border-slate-700 text-emerald-500 focus:ring-0">
+              <span>Enforce Schedule</span>
+            </label>
+          </div>
+          <div id="wf-policy-sched-box" class="space-y-2 opacity-50 pointer-events-none transition-opacity">
+            <div class="text-[11px] text-slate-400">Active Days:</div>
+            <div class="flex flex-wrap gap-2 text-xs">
+              <label class="flex items-center gap-1"><input type="checkbox" name="wf-sched-day" value="1" checked> Mon</label>
+              <label class="flex items-center gap-1"><input type="checkbox" name="wf-sched-day" value="2" checked> Tue</label>
+              <label class="flex items-center gap-1"><input type="checkbox" name="wf-sched-day" value="3" checked> Wed</label>
+              <label class="flex items-center gap-1"><input type="checkbox" name="wf-sched-day" value="4" checked> Thu</label>
+              <label class="flex items-center gap-1"><input type="checkbox" name="wf-sched-day" value="5" checked> Fri</label>
+              <label class="flex items-center gap-1"><input type="checkbox" name="wf-sched-day" value="6"> Sat</label>
+              <label class="flex items-center gap-1"><input type="checkbox" name="wf-sched-day" value="0"> Sun</label>
+            </div>
+            <div class="grid grid-cols-2 gap-3 pt-1">
+              <div>
+                <label class="block text-[10px] text-slate-400 mb-0.5">Start Time (HH:MM)</label>
+                <input type="text" id="wf-policy-start-time" placeholder="08:00" class="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1 text-xs text-white font-mono">
+              </div>
+              <div>
+                <label class="block text-[10px] text-slate-400 mb-0.5">End Time (HH:MM)</label>
+                <input type="text" id="wf-policy-end-time" placeholder="17:00" class="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1 text-xs text-white font-mono">
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Comment</label>
+          <input type="text" id="wf-policy-comment" placeholder="Optional notes about this policy" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500">
+        </div>
+
+        <div class="px-5 py-3 -mx-5 -mb-5 bg-slate-950/50 border-t border-slate-800 flex items-center justify-end gap-2">
+          <button type="button" onclick="closeWebFilterPolicyModal()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 transition">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/20 transition">Save Policy</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: WEBFILTER CUSTOM RULE ================= -->
+  <div id="modal-webfilter-rule" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/50">
+        <h3 id="wf-rule-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+          <span>Custom Filter Rule</span>
+        </h3>
+        <button type="button" onclick="closeWebFilterRuleModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form id="wf-rule-form" onsubmit="saveWebFilterRule(event)" class="p-5 space-y-4 overflow-y-auto flex-1">
+        <input type="hidden" id="wf-rule-id">
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Target Domain *</label>
+          <input type="text" id="wf-rule-domain" required placeholder="e.g. example.com or *.sub.domain.com" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500">
+          <p class="text-[10px] text-slate-500 mt-1">Automatically matches domain and all its subdomains (e.g. facebook.com blocks *.facebook.com).</p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Rule Action *</label>
+            <select id="wf-rule-action" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-semibold focus:outline-none focus:border-emerald-500">
+              <option value="allow" class="text-emerald-400">ALLOW (Whitelist / Bypass)</option>
+              <option value="block" class="text-rose-400">BLOCK (Blacklist / Drop)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Client Scope (Optional)</label>
+            <input type="text" id="wf-rule-target" placeholder="* (All) or e.g. 192.168.1.100" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500">
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <input type="checkbox" id="wf-rule-enabled" checked class="w-4 h-4 rounded bg-slate-950 border-slate-800 text-emerald-500 focus:ring-0">
+          <label for="wf-rule-enabled" class="text-xs font-semibold text-slate-300">Rule Enabled</label>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Comment</label>
+          <input type="text" id="wf-rule-comment" placeholder="Reason or description" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500">
+        </div>
+
+        <div class="px-5 py-3 -mx-5 -mb-5 bg-slate-950/50 border-t border-slate-800 flex items-center justify-end gap-2">
+          <button type="button" onclick="closeWebFilterRuleModal()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 transition">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/20 transition">Save Rule</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: WEBFILTER SETTINGS ================= -->
+  <div id="modal-webfilter-settings" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/50">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+          <span>Web Filtering Engine Settings</span>
+        </h3>
+        <button type="button" onclick="closeWebFilterSettingsModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form id="wf-settings-form" onsubmit="saveWebFilterSettings(event)" class="p-5 space-y-4 overflow-y-auto flex-1">
+        <div class="flex items-center justify-between p-3 rounded-xl bg-slate-950/60 border border-slate-800">
+          <div>
+            <div class="text-xs font-semibold text-white">Enable Web Filtering Subsystem</div>
+            <div class="text-[11px] text-slate-400">Activates selective DNS interception & category trie engine</div>
+          </div>
+          <input type="checkbox" id="wf-settings-enabled" class="w-4 h-4 rounded bg-slate-900 border-slate-700 text-emerald-500 focus:ring-0">
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Intercepted Interfaces (Selective Interception)</label>
+          <input type="text" id="wf-settings-interfaces" placeholder="e.g. eth1, eth2, vlan10 (leave empty for all LAN)" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500">
+          <p class="text-[10px] text-slate-500 mt-1">Only DNS traffic arriving on these interfaces will be redirected to the filtering engine.</p>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Intercepted Subnets / CIDRs</label>
+          <input type="text" id="wf-settings-subnets" placeholder="e.g. 192.168.10.0/24, 192.168.20.0/24" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500">
+          <p class="text-[10px] text-slate-500 mt-1">Optional source subnets to intercept. Other subnets will bypass directly to upstream DNS.</p>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Bypass Client IPs (Exempt from Filtering)</label>
+          <input type="text" id="wf-settings-bypass" placeholder="e.g. 192.168.1.5, 192.168.1.10 (Servers, Admins)" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500">
+          <p class="text-[10px] text-slate-500 mt-1">Clients whose queries bypass Web Filtering completely and resolve freely via upstream DNS.</p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Enforcement Action</label>
+            <select id="wf-settings-action" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500">
+              <option value="sinkhole">Sinkhole (Return 0.0.0.0 / ::)</option>
+              <option value="nxdomain">NXDOMAIN (Domain Not Found)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Upstream DNS Resolver</label>
+            <input type="text" id="wf-settings-upstream" value="127.0.0.1:53" placeholder="127.0.0.1:53" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500">
+          </div>
+        </div>
+
+        <div class="space-y-2 pt-1 border-t border-slate-800/80">
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" id="wf-settings-safesearch" class="w-4 h-4 rounded bg-slate-950 border-slate-800 text-emerald-500 focus:ring-0">
+            <div>
+              <span class="text-xs font-semibold text-slate-300 block">Enforce SafeSearch</span>
+              <span class="text-[10px] text-slate-500 block">Overrides Google, YouTube, Bing, DuckDuckGo to strict safe mode VIPs</span>
+            </div>
+          </label>
+
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" id="wf-settings-block-doh" class="w-4 h-4 rounded bg-slate-950 border-slate-800 text-emerald-500 focus:ring-0">
+            <div>
+              <span class="text-xs font-semibold text-slate-300 block">Block DoH & DoT Evasion</span>
+              <span class="text-[10px] text-slate-500 block">Rejects port 853 and blocks browser DoH canary domains so clients cannot bypass filtering</span>
+            </div>
+          </label>
+        </div>
+
+        <div class="px-5 py-3 -mx-5 -mb-5 bg-slate-950/50 border-t border-slate-800 flex items-center justify-end gap-2">
+          <button type="button" onclick="closeWebFilterSettingsModal()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 transition">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/20 transition">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
 
   <datalist id="fw-addrlist-datalist"></datalist>
   <script src="app.js?v=37.0"></script>

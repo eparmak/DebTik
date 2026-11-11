@@ -1,0 +1,131 @@
+package webfilter
+
+import (
+	"strings"
+	"sync"
+)
+
+type trieNode struct {
+	children map[string]*trieNode
+	category string
+	isEnd    bool
+}
+
+func newTrieNode() *trieNode {
+	return &trieNode{
+		children: make(map[string]*trieNode),
+	}
+}
+
+// DomainTrie provides ultra-fast reverse-label matching for domain names and subdomains
+type DomainTrie struct {
+	mu    sync.RWMutex
+	root  *trieNode
+	count int
+}
+
+func NewDomainTrie() *DomainTrie {
+	return &DomainTrie{
+		root: newTrieNode(),
+	}
+}
+
+// normalizeDomain strips protocols, trailing dots, wildcards, ports, and converts to lowercase
+func normalizeDomain(d string) string {
+	d = strings.ToLower(strings.TrimSpace(d))
+	d = strings.TrimPrefix(d, "http://")
+	d = strings.TrimPrefix(d, "https://")
+	if idx := strings.Index(d, "/"); idx != -1 {
+		d = d[:idx]
+	}
+	if idx := strings.Index(d, ":"); idx != -1 {
+		d = d[:idx]
+	}
+	d = strings.TrimPrefix(d, "*.")
+	d = strings.TrimPrefix(d, ".")
+	d = strings.TrimSuffix(d, ".")
+	return d
+}
+
+// Insert adds a domain to the trie with an associated category
+func (t *DomainTrie) Insert(domain string, category string) {
+	d := normalizeDomain(domain)
+	if d == "" {
+		return
+	}
+
+	parts := strings.Split(d, ".")
+	if len(parts) == 0 {
+		return
+	}
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	cur := t.root
+	// Traverse from TLD to subdomains (reverse order)
+	for i := len(parts) - 1; i >= 0; i-- {
+		part := parts[i]
+		child, exists := cur.children[part]
+		if !exists {
+			child = newTrieNode()
+			cur.children[part] = child
+		}
+		cur = child
+	}
+
+	if !cur.isEnd {
+		cur.isEnd = true
+		cur.category = category
+		t.count++
+	} else if cur.category == "" {
+		cur.category = category
+	}
+}
+
+// Match checks if domain or any of its parent domains match in the trie
+func (t *DomainTrie) Match(domain string) (bool, string) {
+	d := normalizeDomain(domain)
+	if d == "" {
+		return false, ""
+	}
+
+	parts := strings.Split(d, ".")
+	if len(parts) == 0 {
+		return false, ""
+	}
+
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+
+	cur := t.root
+	for i := len(parts) - 1; i >= 0; i-- {
+		part := parts[i]
+		child, exists := cur.children[part]
+		if !exists {
+			return false, ""
+		}
+		cur = child
+		// If an ancestor domain matches (e.g. tiktok.com matched while checking sub.tiktok.com), return match!
+		if cur.isEnd {
+			return true, cur.category
+		}
+	}
+
+	return cur.isEnd, cur.category
+}
+
+// Clear resets the trie
+func (t *DomainTrie) Clear() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.root = newTrieNode()
+	t.count = 0
+}
+
+// Count returns the number of unique domain rules
+func (t *DomainTrie) Count() int {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.count
+}

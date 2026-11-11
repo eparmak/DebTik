@@ -27,6 +27,7 @@ import (
 	"debtik/internal/tools"
 	"debtik/internal/vpn"
 	"debtik/internal/vrrp"
+	"debtik/internal/webfilter"
 )
 
 type Server struct {
@@ -52,6 +53,7 @@ type Server struct {
 	proxyMgr      *reverseproxy.Manager
 	backupMgr     *backup.Manager
 	sdwanMgr      *sdwan.Manager
+	webfilterMgr  *webfilter.Manager
 	mux           *http.ServeMux
 	fsHandler     http.Handler
 }
@@ -86,6 +88,7 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 		proxyMgr:      proxyMgr,
 		backupMgr:     backupMgr,
 		sdwanMgr:      sdwanMgr,
+		webfilterMgr:  webfilter.NewManager(),
 		mux:           http.NewServeMux(),
 		fsHandler:     fsHandler,
 	}
@@ -621,6 +624,19 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("PUT /api/users/{username}", s.handleUpdateUser)
 	s.mux.HandleFunc("DELETE /api/users/{username}", s.handleDeleteUser)
 	s.mux.HandleFunc("POST /api/users/{username}/password", s.handleAdminResetPassword)
+
+	// Web Filtering
+	s.mux.HandleFunc("GET /api/webfilter/status", s.handleGetWebFilterStatus)
+	s.mux.HandleFunc("GET /api/webfilter/settings", s.handleGetWebFilterSettings)
+	s.mux.HandleFunc("POST /api/webfilter/settings", s.handleSaveWebFilterSettings)
+	s.mux.HandleFunc("GET /api/webfilter/policies", s.handleListWebFilterPolicies)
+	s.mux.HandleFunc("POST /api/webfilter/policies", s.handleSaveWebFilterPolicy)
+	s.mux.HandleFunc("DELETE /api/webfilter/policies/{id}", s.handleDeleteWebFilterPolicy)
+	s.mux.HandleFunc("GET /api/webfilter/rules", s.handleListWebFilterRules)
+	s.mux.HandleFunc("POST /api/webfilter/rules", s.handleSaveWebFilterRule)
+	s.mux.HandleFunc("DELETE /api/webfilter/rules/{id}", s.handleDeleteWebFilterRule)
+	s.mux.HandleFunc("GET /api/webfilter/logs", s.handleGetWebFilterLogs)
+	s.mux.HandleFunc("POST /api/webfilter/feeds/update", s.handleUpdateWebFilterFeeds)
 
 	// Web UI Static Files
 	if s.fsHandler != nil {
