@@ -84,6 +84,7 @@ func (m *Manager) saveLocked() error {
 		copyInst.Running = false
 		copyInst.Handshakes = 0
 		copyInst.Backend = ""
+		copyInst.EndpointDevice = ""
 		copyInst.ConfiguredMTU = 0
 		copyInst.DropBreakdown = nil
 		copyInst.HasPSK = false

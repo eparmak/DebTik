@@ -923,7 +923,13 @@ function renderDashboard() {
   const matrix = document.getElementById('port-matrix');
   if (!matrix) return;
 
-  const ifaces = (state.interfaces || []).filter(i => !i.name.startsWith('aehub') && !(i.name.startsWith('ppp') && !i.name.startsWith('pppoe-')));
+  const ifaces = (state.interfaces || []).filter(i => 
+    !i.name.startsWith('aehub') && 
+    !(i.name.startsWith('ppp') && !i.name.startsWith('pppoe-')) &&
+    !i.name.endsWith('_ep') &&
+    !i.name.includes('_ep') &&
+    !i.name.startsWith('ep_')
+  );
   const sig = ifaces.map(i => `${i.name}:${i.state}:${(i.ipv4 || []).join(',')}:${i.type}:${i.is_vlan}`).join(';');
   if (matrix.dataset.sig === sig) {
     return; // Structure & link states haven't changed! Do not rebuild or flicker!
@@ -1368,7 +1374,13 @@ function renderInterfacesList() {
   const summary = document.getElementById('ifaces-list-summary');
   const query = (document.getElementById('iface-search')?.value || '').trim().toLowerCase();
 
-  const allIfaces = (state.interfaces || []).filter(i => !i.name.startsWith('aehub') && !(i.name.startsWith('ppp') && !i.name.startsWith('pppoe-')));
+  const allIfaces = (state.interfaces || []).filter(i => 
+    !i.name.startsWith('aehub') && 
+    !(i.name.startsWith('ppp') && !i.name.startsWith('pppoe-')) &&
+    !i.name.endsWith('_ep') &&
+    !i.name.includes('_ep') &&
+    !i.name.startsWith('ep_')
+  );
   const allVlans = state.vlans || [];
 
   const parentIfaces = allIfaces.filter(i => !i.is_vlan);
@@ -8901,6 +8913,7 @@ function renderAeroTUN() {
       <td class="py-2.5 px-3 text-center">${renderMikroTikFlag(t.connected, t.disabled)}</td>
       <td class="py-2.5 px-3 font-bold text-white font-mono flex items-center gap-1.5">
         <span>${escapeHtml(t.name)}</span>
+        ${t.endpoint_device ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-mono bg-cyan-950 text-cyan-300 border border-cyan-800/60" title="Companion Kernel Endpoint: ${escapeHtml(t.endpoint_device)}">${escapeHtml(t.endpoint_device)}</span>` : (t.backend === 'veth' ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-mono bg-cyan-950 text-cyan-300 border border-cyan-800/60" title="Companion Kernel Endpoint">${escapeHtml(t.name.length > 12 ? t.name.slice(0, 12) + '_ep' : t.name + '_ep')}</span>` : '')}
         ${t.default_route ? '<span class="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">DEF</span>' : ''}
         <span class="text-slate-400 text-[10px]">v${t.protocol_version || 2}</span>
       </td>

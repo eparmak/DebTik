@@ -146,4 +146,5 @@ func powershell(script string) ([]byte, error) {
 func packetTruncated(_ int) bool                          { return false }
 func configureDevicePeer(_ VirtualDevice, _ net.IP) error { return nil }
 func deviceBackend(_ VirtualDevice) string                { return "wintun" }
+func deviceEndpoint(_ VirtualDevice) string               { return "" }
 func deviceMTUNames(dev VirtualDevice) []string           { return []string{dev.Name()} }

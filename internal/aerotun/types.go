@@ -16,6 +16,7 @@ const (
 // TunnelInstance represents a configured AeroTUN interface and its live status
 type TunnelInstance struct {
 	Backend        string         `json:"backend,omitempty"`
+	EndpointDevice string         `json:"endpoint_device,omitempty"`
 	ConfiguredMTU  int            `json:"configured_mtu,omitempty"`
 	DropBreakdown  *DropBreakdown `json:"drop_breakdown,omitempty"`
 	Handshakes     uint64         `json:"handshakes,omitempty"`

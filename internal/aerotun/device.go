@@ -36,6 +36,12 @@ func deviceBackend(dev VirtualDevice) string {
 	}
 	return "veth"
 }
+func deviceEndpoint(dev VirtualDevice) string {
+	if v, ok := dev.(*vethTun); ok {
+		return v.epName
+	}
+	return ""
+}
 func deviceMTUNames(dev VirtualDevice) []string {
 	names := []string{dev.Name()}
 	if v, ok := dev.(*vethTun); ok {

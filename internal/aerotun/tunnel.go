@@ -439,6 +439,7 @@ func (t *TunnelRunner) GetTelemetry() TunnelInstance {
 	t.mu.RLock()
 	inst := t.cfg
 	inst.Backend = deviceBackend(t.dev)
+	inst.EndpointDevice = deviceEndpoint(t.dev)
 	if t.secure != nil {
 		inst.Handshakes = t.secure.handshakes.Load()
 	}
