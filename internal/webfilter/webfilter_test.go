@@ -1,6 +1,7 @@
 package webfilter
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -82,6 +83,10 @@ func TestPolicySchedule(t *testing.T) {
 }
 
 func TestPolicyCategorySavingAndAliasing(t *testing.T) {
+	origConfig := ConfigFile
+	ConfigFile = filepath.Join(t.TempDir(), "config.json")
+	defer func() { ConfigFile = origConfig }()
+
 	m := &Manager{}
 
 	// Policy submitted with "categories" (frontend alias)

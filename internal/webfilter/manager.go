@@ -13,8 +13,11 @@ import (
 )
 
 const (
+	MaxLogs = 1000
+)
+
+var (
 	ConfigFile = "/etc/debtik/webfilter/config.json"
-	MaxLogs    = 1000
 )
 
 type ConfigData struct {
