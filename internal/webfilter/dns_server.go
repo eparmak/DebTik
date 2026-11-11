@@ -224,6 +224,25 @@ func (s *DNSServer) handleQuery(raw []byte, remoteAddr net.Addr, proto string) [
 		return s.forwardUpstream(raw, proto)
 	}
 
+	// 1b. Mozilla & Chromium Canary Domain check for DoH (RFC standard)
+	// Returning NXDOMAIN instructs browsers to disable opportunistic DoH so that parental control / web filtering functions properly.
+	if qName == "use-application-dns.net" {
+		res := dnsmessage.Message{
+			Header: dnsmessage.Header{
+				ID:                 msg.Header.ID,
+				Response:           true,
+				Authoritative:      true,
+				RecursionDesired:   msg.Header.RecursionDesired,
+				RecursionAvailable: true,
+				RCode:              dnsmessage.RCodeNameError,
+			},
+			Questions: []dnsmessage.Question{q},
+		}
+		if packed, err := res.Pack(); err == nil {
+			return packed
+		}
+	}
+
 	// 2. SafeSearch Check
 	if s.manager.IsSafeSearchEnabled() {
 		if ipTarget, isSafe := getSafeSearchTarget(qName, qType); isSafe {

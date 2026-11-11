@@ -171,6 +171,9 @@ func (m *Manager) applyLocked() (result error) {
 	}
 
 	// Static DNS Records
+	sb.WriteString("\n# DoH canary domain disablement for browsers (instructs browsers to use network DNS)\n")
+	sb.WriteString("server=/use-application-dns.net/\n")
+
 	sb.WriteString("\n# Local Static DNS Records (/ip dns static)\n")
 	for _, rec := range m.settings.StaticRecords {
 		if rec.Disabled {

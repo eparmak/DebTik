@@ -107,6 +107,18 @@ func (m *Manager) load() {
 		if cfg.Settings.BlockedAction == "" || cfg.Settings.BlockedAction == "sinkhole" {
 			cfg.Settings.BlockedAction = "blockpage"
 		}
+		if cfg.Settings.SafeSearchEnabled && !cfg.Settings.SafeSearch {
+			cfg.Settings.SafeSearch = true
+		}
+		if cfg.Settings.SafeSearch && !cfg.Settings.SafeSearchEnabled {
+			cfg.Settings.SafeSearchEnabled = true
+		}
+		if cfg.Settings.BlockDoHDot && !cfg.Settings.BlockDoH {
+			cfg.Settings.BlockDoH = true
+		}
+		if cfg.Settings.BlockDoH && !cfg.Settings.BlockDoHDot {
+			cfg.Settings.BlockDoHDot = true
+		}
 		m.settings = cfg.Settings
 		if cfg.Policies != nil {
 			for i := range cfg.Policies {
@@ -452,7 +464,10 @@ func (m *Manager) GetLogs(limit int, actionFilter string) []LogEntry {
 func (m *Manager) GetSettings() WebFilterSettings {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.settings
+	s := m.settings
+	s.SafeSearchEnabled = s.SafeSearch
+	s.BlockDoHDot = s.BlockDoH
+	return s
 }
 
 func (m *Manager) SaveSettings(s WebFilterSettings) error {
@@ -462,6 +477,18 @@ func (m *Manager) SaveSettings(s WebFilterSettings) error {
 	}
 	if s.UpstreamDNS == "" {
 		s.UpstreamDNS = "127.0.0.1:53"
+	}
+	if s.SafeSearchEnabled && !s.SafeSearch {
+		s.SafeSearch = true
+	}
+	if s.SafeSearch && !s.SafeSearchEnabled {
+		s.SafeSearchEnabled = true
+	}
+	if s.BlockDoHDot && !s.BlockDoH {
+		s.BlockDoH = true
+	}
+	if s.BlockDoH && !s.BlockDoHDot {
+		s.BlockDoHDot = true
 	}
 	m.settings = s
 	m.mu.Unlock()

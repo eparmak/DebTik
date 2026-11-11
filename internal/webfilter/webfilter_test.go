@@ -116,3 +116,45 @@ func TestPolicyCategorySavingAndAliasing(t *testing.T) {
 		t.Fatalf("expected policy to block social_media")
 	}
 }
+
+func TestSettingsAliasing(t *testing.T) {
+	origConfig := ConfigFile
+	ConfigFile = filepath.Join(t.TempDir(), "config.json")
+	defer func() { ConfigFile = origConfig }()
+
+	m := &Manager{}
+
+	s := WebFilterSettings{
+		Enabled:           true,
+		SafeSearchEnabled: true,
+		BlockDoHDot:       true,
+	}
+
+	if err := m.SaveSettings(s); err != nil {
+		t.Fatalf("failed to save settings: %v", err)
+	}
+
+	saved := m.GetSettings()
+	if !saved.SafeSearch || !saved.SafeSearchEnabled {
+		t.Fatalf("expected SafeSearch to be true and synchronized")
+	}
+	if !saved.BlockDoH || !saved.BlockDoHDot {
+		t.Fatalf("expected BlockDoH to be true and synchronized")
+	}
+}
+
+func TestAdultCategoryMatchesYouPorn(t *testing.T) {
+	trie := NewDomainTrie()
+	trie.Insert("youporn.com", "adult")
+
+	// Domain and subdomains
+	if matched, cat := trie.Match("youporn.com"); !matched || cat != "adult" {
+		t.Fatalf("expected youporn.com to match adult, got %v (%s)", matched, cat)
+	}
+	if matched, cat := trie.Match("www.youporn.com"); !matched || cat != "adult" {
+		t.Fatalf("expected www.youporn.com to match adult, got %v (%s)", matched, cat)
+	}
+	if matched, cat := trie.Match("m.youporn.com"); !matched || cat != "adult" {
+		t.Fatalf("expected m.youporn.com to match adult, got %v (%s)", matched, cat)
+	}
+}

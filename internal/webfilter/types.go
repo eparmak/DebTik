@@ -9,8 +9,10 @@ type WebFilterSettings struct {
 	UpstreamDNS         string   `json:"upstream_dns"`          // Default 127.0.0.1:53
 	BlockedAction       string   `json:"blocked_action"`        // "blockpage" (DebTik Block Page), "sinkhole" (0.0.0.0), or "nxdomain"
 	BlockPageIP         string   `json:"block_page_ip,omitempty"` // Custom IP redirect for block page (empty = auto-detect)
-	SafeSearch          bool     `json:"safe_search"`           // Enforce SafeSearch for Google, Bing, YouTube, DuckDuckGo
-	BlockDoH            bool     `json:"block_doh"`             // Block outgoing port 853 & DoH canaries
+	SafeSearch          bool     `json:"safe_search"`                      // Enforce SafeSearch for Google, Bing, YouTube, DuckDuckGo
+	SafeSearchEnabled   bool     `json:"safesearch_enabled,omitempty"`     // Frontend alias for SafeSearch
+	BlockDoH            bool     `json:"block_doh"`                        // Block outgoing port 853 & DoH canaries
+	BlockDoHDot         bool     `json:"block_doh_dot,omitempty"`          // Frontend alias for BlockDoH
 	InterceptInterfaces []string `json:"intercept_interfaces"`  // Interfaces to redirect to filter (e.g. "HomeNet")
 	InterceptSubnets    []string `json:"intercept_subnets"`     // Subnets to redirect (e.g. "192.168.130.0/24")
 	BypassIPs           []string `json:"bypass_ips"`            // IPs that bypass web filter

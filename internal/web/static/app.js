@@ -23247,8 +23247,8 @@ function openWebFilterSettingsModal() {
     document.getElementById('wf-settings-blockpage-ip').value = s.block_page_ip || '';
   }
   document.getElementById('wf-settings-upstream').value = s.upstream_dns || '127.0.0.1:53';
-  document.getElementById('wf-settings-safesearch').checked = !!s.safesearch_enabled;
-  document.getElementById('wf-settings-block-doh').checked = !!s.block_doh_dot;
+  document.getElementById('wf-settings-safesearch').checked = !!(s.safesearch_enabled || s.safe_search);
+  document.getElementById('wf-settings-block-doh').checked = !!(s.block_doh_dot || s.block_doh);
 
   document.getElementById('modal-webfilter-settings').classList.remove('hidden');
 }
@@ -23275,7 +23275,9 @@ async function saveWebFilterSettings(e) {
     upstream_dns: upstream,
     blocked_action: blockedAction,
     block_page_ip: blockPageIP,
+    safe_search: safeSearch,
     safesearch_enabled: safeSearch,
+    block_doh: blockDoh,
     block_doh_dot: blockDoh,
     intercept_interfaces: ifacesStr ? ifacesStr.split(/[\s,]+/).filter(Boolean) : [],
     intercept_subnets: subnetsStr ? subnetsStr.split(/[\s,]+/).filter(Boolean) : [],
