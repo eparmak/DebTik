@@ -28,7 +28,7 @@
       }
     }
   </script>
-  <link rel="stylesheet" href="style.css?v=2.1">
+  <link rel="stylesheet" href="style.css?v=2.2">
 </head>
 <body class="bg-[#0b101e] text-slate-100 h-full overflow-hidden flex flex-col font-sans antialiased selection:bg-brand-500 selection:text-white">
 
@@ -192,7 +192,7 @@
                 <a href="#interfaces" onclick="navigate('interfaces')" id="nav-interfaces"
                    class="nav-link flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
                   <span>List</span>
-                  <span id="badge-ifaces-count" class="text-[10px] bg-slate-800 text-slate-300 px-1.5 py-0.2 rounded-full font-mono">0</span>
+                  <span id="badge-ifaces-count" class="hidden"></span>
                 </a>
                 <a href="#bridge" onclick="navigate('bridge')" id="nav-interfaces-bridge"
                    class="nav-link flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
@@ -210,7 +210,7 @@
                 </svg>
                 <span>SD-WAN</span>
               </div>
-              <span id="badge-sdwan-count" class="text-[10px] bg-amber-950 text-amber-400 border border-amber-800/50 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-sdwan-count" class="hidden"></span>
             </a>
 
             <!-- Networking -> PPPoE -->
@@ -233,7 +233,7 @@
                 </svg>
                 <span>Routes & Policy</span>
               </div>
-              <span id="badge-routes-count" class="text-[10px] bg-slate-800 text-slate-300 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-routes-count" class="hidden"></span>
             </a>
 
             <!-- Networking -> DHCP -->
@@ -254,12 +254,12 @@
                 <a href="#dhcp-client" onclick="navigate('dhcp-client')" id="nav-dhcp-client"
                    class="nav-link flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
                   <span>Client</span>
-                  <span id="badge-dhcp-client-count" class="text-[10px] bg-slate-800 text-slate-300 px-1.5 py-0.2 rounded-full font-mono">0</span>
+                  <span id="badge-dhcp-client-count" class="hidden"></span>
                 </a>
                 <a href="#dhcp-server" onclick="navigate('dhcp-server')" id="nav-dhcp-server"
                    class="nav-link flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
                   <span>Server</span>
-                  <span id="badge-dhcp-server-count" class="text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
+                  <span id="badge-dhcp-server-count" class="hidden"></span>
                 </a>
               </div>
             </div>
@@ -273,7 +273,7 @@
                 </svg>
                 <span>Bridge</span>
               </div>
-              <span id="badge-bridge-count" class="text-[10px] bg-sky-950 text-sky-300 border border-sky-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-bridge-count" class="hidden"></span>
             </a>
 
             <!-- Networking -> VRRP -->
@@ -285,7 +285,7 @@
                 </svg>
                 <span>VRRP</span>
               </div>
-              <span id="badge-vrrp-count" class="text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-vrrp-count" class="hidden"></span>
             </a>
           </div>
         </div>
@@ -313,7 +313,7 @@
                 </svg>
                 <span>Rules</span>
               </div>
-              <span id="badge-firewall-count" class="text-[10px] bg-emerald-950 text-emerald-400 border border-emerald-800/50 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-firewall-count" class="hidden"></span>
             </a>
           </div>
         </div>
@@ -341,7 +341,7 @@
                 </svg>
                 <span>BGP</span>
               </div>
-              <span id="badge-bgp-count" class="text-[10px] bg-purple-950 text-purple-300 border border-purple-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-bgp-count" class="hidden"></span>
             </a>
 
             <a href="#ospf" onclick="navigate('ospf')" id="nav-ospf"
@@ -352,7 +352,7 @@
                 </svg>
                 <span>OSPF</span>
               </div>
-              <span id="badge-ospf-count" class="text-[10px] bg-indigo-950 text-indigo-300 border border-indigo-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-ospf-count" class="hidden"></span>
             </a>
 
             <a href="#rip" onclick="navigate('rip')" id="nav-rip"
@@ -363,7 +363,7 @@
                 </svg>
                 <span>RIP</span>
               </div>
-              <span id="badge-rip-count" class="text-[10px] bg-rose-950 text-rose-300 border border-rose-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-rip-count" class="hidden"></span>
             </a>
 
             <a href="#bfd" onclick="navigate('bfd')" id="nav-bfd"
@@ -374,7 +374,7 @@
                 </svg>
                 <span>BFD</span>
               </div>
-              <span id="badge-bfd-count" class="text-[10px] bg-amber-950 text-amber-300 border border-amber-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-bfd-count" class="hidden"></span>
             </a>
 
             <a href="#babel" onclick="navigate('babel')" id="nav-babel"
@@ -385,7 +385,7 @@
                 </svg>
                 <span>Babel</span>
               </div>
-              <span id="badge-babel-count" class="text-[10px] bg-teal-950 text-teal-300 border border-teal-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-babel-count" class="hidden"></span>
             </a>
 
             <a href="#radv" onclick="navigate('radv')" id="nav-radv"
@@ -396,7 +396,7 @@
                 </svg>
                 <span>IPv6 RAdv</span>
               </div>
-              <span id="badge-radv-count" class="text-[10px] bg-blue-950 text-blue-300 border border-blue-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-radv-count" class="hidden"></span>
             </a>
 
             <a href="#eigrp" onclick="navigate('eigrp')" id="nav-eigrp"
@@ -407,7 +407,7 @@
                 </svg>
                 <span>EIGRP</span>
               </div>
-              <span id="badge-eigrp-count" class="text-[10px] bg-purple-950 text-purple-300 border border-purple-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-eigrp-count" class="hidden"></span>
             </a>
 
             <a href="#routing-filters" onclick="navigate('routing-filters')" id="nav-routing-filters"
@@ -418,7 +418,7 @@
                 </svg>
                 <span>Filters</span>
               </div>
-              <span id="badge-filters-count" class="text-[10px] bg-slate-800 text-slate-300 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-filters-count" class="hidden"></span>
             </a>
           </div>
         </div>
@@ -486,7 +486,7 @@
                 </svg>
                 <span>PPP (Servers & Users)</span>
               </div>
-              <span id="badge-ppp-sessions" class="text-[10px] bg-violet-950 text-violet-300 border border-violet-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-ppp-sessions" class="hidden"></span>
             </a>
 
             <a href="#eoip" onclick="navigate('eoip')" id="nav-eoip"
@@ -497,7 +497,7 @@
                 </svg>
                 <span>EoIP</span>
               </div>
-              <span id="badge-eoip-count" class="text-[10px] bg-slate-800 text-slate-300 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-eoip-count" class="hidden"></span>
             </a>
 
             <a href="#vxlan" onclick="navigate('vxlan')" id="nav-vxlan"
@@ -508,7 +508,7 @@
                 </svg>
                 <span>VXLAN</span>
               </div>
-              <span id="badge-vxlan-count" class="text-[10px] bg-slate-800 text-slate-300 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-vxlan-count" class="hidden"></span>
             </a>
 
             <a href="#aerotun" onclick="navigate('aerotun')" id="nav-aerotun"
@@ -519,16 +519,19 @@
                 </svg>
                 <span>AeroTUN</span>
               </div>
-              <span id="badge-aerotun-count" class="text-[10px] bg-slate-800 text-slate-300 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-aerotun-count" class="hidden"></span>
             </a>
 
             <a href="#aerohub" onclick="navigate('aerohub')" id="nav-aerohub"
                class="nav-link flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
               <div class="flex items-center space-x-2">
-                <span class="text-violet-400 font-bold">◉</span>
+                <svg class="w-3.5 h-3.5 text-violet-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <circle cx="12" cy="12" r="3" stroke-width="2"></circle>
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v6m0 6v6M3 12h6m6 0h6" />
+                </svg>
                 <span>AeroHUB</span>
               </div>
-              <span id="badge-aerohub-count" class="text-[10px] bg-slate-800 text-slate-300 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-aerohub-count" class="hidden"></span>
             </a>
           </div>
         </div>
@@ -568,7 +571,7 @@
                 </svg>
                 <span>Bandwidth Test</span>
               </div>
-              <span id="badge-bwtest-server" class="text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800/40 px-1.5 py-0.2 rounded-full font-mono">2000</span>
+              <span id="badge-bwtest-server" class="hidden"></span>
             </a>
 
             <a href="#certificates" onclick="navigate('certificates')" id="nav-certificates"
@@ -579,7 +582,7 @@
                 </svg>
                 <span>Certificate & SSL</span>
               </div>
-              <span id="badge-certs-count" class="text-[10px] bg-amber-950 text-amber-300 border border-amber-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-certs-count" class="hidden"></span>
             </a>
 
             <a href="#reverse_proxy" onclick="navigate('reverse_proxy')" id="nav-reverse_proxy"
@@ -590,7 +593,7 @@
                 </svg>
                 <span>Reverse Proxy</span>
               </div>
-              <span id="badge-proxy-count" class="text-[10px] bg-violet-950 text-violet-300 border border-violet-800/40 px-1.5 py-0.2 rounded-full font-mono">0</span>
+              <span id="badge-proxy-count" class="hidden"></span>
             </a>
           </div>
         </div>
@@ -620,7 +623,7 @@
                 </svg>
                 <span>Settings</span>
               </div>
-              <span class="text-[10px] bg-cyan-950 text-cyan-400 border border-cyan-800/60 px-1.5 py-0.2 rounded font-mono">DNS</span>
+              
             </a>
 
             <a href="#users" onclick="navigate('users')" id="nav-users"
@@ -631,7 +634,7 @@
                 </svg>
                 <span>Users & Security</span>
               </div>
-              <span id="badge-users-count" class="text-[10px] bg-rose-950 text-rose-300 border border-rose-800/40 px-1.5 py-0.2 rounded-full font-mono">1</span>
+              <span id="badge-users-count" class="hidden"></span>
             </a>
 
             <a href="#updates" onclick="navigate('updates')" id="nav-updates"
@@ -662,7 +665,7 @@
                 </svg>
                 <span>Logs</span>
               </div>
-              <span class="text-[10px] bg-blue-950 text-blue-300 border border-blue-800/40 px-1.5 py-0.2 rounded-full font-mono">LOG</span>
+              
             </a>
           </div>
         </div>

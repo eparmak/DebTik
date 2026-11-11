@@ -168,4 +168,11 @@ th.table-sorted-active {
   transform: rotate(90deg);
 }
 
+/* Hide all badge counters, dots, and indicators in sidebar navigation */
+nav [id^="badge-"],
+nav .nav-link .badge-counter {
+  display: none !important;
+}
+
+
 
