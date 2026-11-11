@@ -4280,11 +4280,15 @@ function formatTarget(addr, list, geo, app) {
   }
   if (app) {
     const inv = app.startsWith('!') ? '!' : '';
-    const clean = app.replace(/^!/, '');
-    const isGroup = clean.startsWith('group:');
-    const label = isGroup ? clean.replace('group:', 'grp:') : clean;
-    const icon = isGroup ? '📦' : '📱';
-    parts.push(`<span class="px-1.5 py-0.5 rounded text-[10px] bg-indigo-950/80 border border-indigo-800/40 text-indigo-300 font-mono" title="Application: ${app}">${icon} ${inv}${label}</span>`);
+    const cleanStr = app.replace(/^!/, '');
+    const items = cleanStr.split(/[\s,]+/).filter(Boolean);
+    items.forEach(it => {
+      const isGroup = it.startsWith('group:');
+      const label = isGroup ? it.replace('group:', 'grp:') : it;
+      const icon = isGroup ? '📦' : '📱';
+      const color = isGroup ? 'bg-purple-950/80 border border-purple-800/40 text-purple-300' : 'bg-indigo-950/80 border border-indigo-800/40 text-indigo-300';
+      parts.push(`<span class="px-1.5 py-0.5 rounded text-[10px] ${color} font-mono" title="Application / Group: ${it}">${icon} ${inv}${label}</span>`);
+    });
   }
   if (parts.length === 0) return '<span class="text-slate-600">0.0.0.0/0</span>';
   return parts.join(' ');
@@ -4358,9 +4362,7 @@ function populateCommonAddrListDatalist() {
 function populateApplicationSelect(selectId, currentVal = '') {
   const sel = document.getElementById(selectId);
   if (!sel) return;
-  sel.innerHTML = '<option value="">(None)</option>';
-
-  const cleanVal = (currentVal || '').replace(/^!/, '');
+  sel.innerHTML = '<option value="">+ Add application or group...</option>';
 
   // 1. Application Groups
   const groups = state.applicationGroups || [];
@@ -4371,7 +4373,6 @@ function populateApplicationSelect(selectId, currentVal = '') {
       const opt = document.createElement('option');
       opt.value = `group:${g.name}`;
       opt.innerText = `${g.display_name || g.name} (${(g.app_names || []).length} apps)`;
-      if (opt.value === cleanVal || g.name === cleanVal) opt.selected = true;
       grp.appendChild(opt);
     });
     sel.appendChild(grp);
@@ -4386,19 +4387,74 @@ function populateApplicationSelect(selectId, currentVal = '') {
       const opt = document.createElement('option');
       opt.value = a.name;
       opt.innerText = `${a.display_name || a.name}${a.group ? ' [' + a.group + ']' : ''}`;
-      if (opt.value === cleanVal) opt.selected = true;
       grpApps.appendChild(opt);
     });
     sel.appendChild(grpApps);
   }
+}
 
-  if (cleanVal && !Array.from(sel.options).some(o => o.value === cleanVal)) {
-    const opt = document.createElement('option');
-    opt.value = cleanVal;
-    opt.innerText = cleanVal;
-    opt.selected = true;
-    sel.appendChild(opt);
+function renderAppRuleTags(prefix, value) {
+  const container = document.getElementById(`${prefix}-tags-app`);
+  const valInput = document.getElementById(`${prefix}-val-app`);
+  if (!container || !valInput) return;
+
+  const rawVal = (value !== undefined && value !== null) ? String(value) : (valInput.value || '');
+  const clean = rawVal.replace(/^!/, '').trim();
+  const items = clean ? clean.split(/[\s,]+/).filter(Boolean) : [];
+
+  valInput.value = items.join(',');
+
+  container.innerHTML = '';
+  if (items.length === 0) {
+    container.innerHTML = '<span class="text-[10px] text-slate-500 italic">No apps selected</span>';
+    return;
   }
+
+  items.forEach(it => {
+    const isGroup = it.startsWith('group:');
+    let label = it;
+    if (isGroup) {
+      const gName = it.replace('group:', '');
+      const grpObj = (state.applicationGroups || []).find(g => g.name === gName);
+      label = grpObj ? `📦 ${grpObj.display_name || grpObj.name}` : `📦 grp:${gName}`;
+    } else {
+      const appObj = (state.applications || []).find(a => a.name === it);
+      label = appObj ? `📱 ${appObj.display_name || appObj.name}` : `📱 ${it}`;
+    }
+
+    const tag = document.createElement('span');
+    tag.className = isGroup
+      ? 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-mono bg-purple-950/90 border border-purple-700/60 text-purple-200'
+      : 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-mono bg-indigo-950/90 border border-indigo-700/60 text-indigo-200';
+
+    tag.innerHTML = `<span>${escapeHtml(label)}</span><button type="button" onclick="removeAppFromRule('${prefix}', '${escapeHtml(it)}')" class="text-slate-400 hover:text-rose-400 font-bold ml-1 text-xs leading-none" title="Remove">&times;</button>`;
+    container.appendChild(tag);
+  });
+}
+
+function addAppToRule(prefix, it) {
+  if (!it) return;
+  const valInput = document.getElementById(`${prefix}-val-app`);
+  if (!valInput) return;
+
+  let current = (valInput.value || '').trim();
+  let items = current ? current.split(/[\s,]+/).filter(Boolean) : [];
+  if (!items.includes(it)) {
+    items.push(it);
+  }
+  valInput.value = items.join(',');
+  renderAppRuleTags(prefix, valInput.value);
+}
+
+function removeAppFromRule(prefix, it) {
+  const valInput = document.getElementById(`${prefix}-val-app`);
+  if (!valInput) return;
+
+  let current = (valInput.value || '').trim();
+  let items = current ? current.split(/[\s,]+/).filter(Boolean) : [];
+  items = items.filter(x => x !== it);
+  valInput.value = items.join(',');
+  renderAppRuleTags(prefix, valInput.value);
 }
 
 function populateGeoIPSelect(selectId, currentVal = '') {
@@ -4487,6 +4543,7 @@ function toggleFwField(fieldKey, expand) {
     }
     const invInput = document.getElementById(`fw-inv-${fieldKey}`);
     if (invInput) invInput.checked = false;
+    if (fieldKey === 'app') renderAppRuleTags('fw', '');
 
     if (fieldKey === 'cs') {
       ['filter-modal-cs-established', 'filter-modal-cs-related', 'filter-modal-cs-new', 'filter-modal-cs-invalid', 'filter-modal-cs-untracked'].forEach(id => {
@@ -4523,6 +4580,7 @@ function setFwFieldVal(fieldKey, value, hasInvert = false) {
     }
     const valEl = document.getElementById(`fw-val-${fieldKey}`);
     if (valEl) { if (valEl.tagName === 'SELECT' && !Array.from(valEl.options).some(o => o.value === strVal)) { const option=document.createElement('option'); option.value=strVal; option.textContent=strVal+' (saved)'; valEl.appendChild(option); } valEl.value = strVal; }
+    if (fieldKey === 'app') renderAppRuleTags('fw', strVal);
   } else {
     toggleFwField(fieldKey, false);
   }
@@ -4766,7 +4824,8 @@ function openAddFilterModal() {
   populateAddressListSelect('fw-val-dstlist');
   populateGeoIPSelect('fw-val-srcgeo');
   populateGeoIPSelect('fw-val-dstgeo');
-  populateApplicationSelect('fw-val-app');
+  populateApplicationSelect('fw-select-app');
+  renderAppRuleTags('fw', '');
 
   const allFieldKeys = [
     'src', 'dst', 'srclist', 'dstlist', 'srcgeo', 'dstgeo', 'app', 'proto', 'sport', 'dport', 'anyport',
@@ -4813,7 +4872,7 @@ function openEditFilterModal(id) {
   populateAddressListSelect('fw-val-dstlist', (r.dst_address_list || '').replace(/^!/, ''));
   populateGeoIPSelect('fw-val-srcgeo', r.src_geoip || '');
   populateGeoIPSelect('fw-val-dstgeo', r.dst_geoip || '');
-  populateApplicationSelect('fw-val-app', (r.application || '').replace(/^!/, ''));
+  populateApplicationSelect('fw-select-app');
 
   setFwFieldVal('src', r.src_address, true);
   setFwFieldVal('dst', r.dst_address, true);
@@ -5452,6 +5511,7 @@ function toggleNATField(fieldKey, expand) {
     }
     const invInput = document.getElementById(`nat-inv-${fieldKey}`);
     if (invInput) invInput.checked = false;
+    if (fieldKey === 'app') renderAppRuleTags('nat', '');
 
     if (fieldKey === 'days') {
       ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].forEach(d => {
@@ -5476,6 +5536,7 @@ function setNATFieldVal(fieldKey, value, hasInvert = false) {
     }
     const valEl = document.getElementById(`nat-val-${fieldKey}`);
     if (valEl) { if (valEl.tagName === 'SELECT' && !Array.from(valEl.options).some(o => o.value === strVal)) { const option=document.createElement('option'); option.value=strVal; option.textContent=strVal+' (saved)'; valEl.appendChild(option); } valEl.value = strVal; }
+    if (fieldKey === 'app') renderAppRuleTags('nat', strVal);
   } else {
     toggleNATField(fieldKey, false);
   }
@@ -5709,7 +5770,8 @@ function openAddNATModal() {
   populateAddressListSelect('nat-val-dstlist');
   populateGeoIPSelect('nat-val-srcgeo');
   populateGeoIPSelect('nat-val-dstgeo');
-  populateApplicationSelect('nat-val-app');
+  populateApplicationSelect('nat-select-app');
+  renderAppRuleTags('nat', '');
 
   const allFieldKeys = [
     'src', 'dst', 'srclist', 'dstlist', 'srcgeo', 'dstgeo', 'app', 'proto', 'sport', 'dport', 'anyport',
@@ -5758,7 +5820,7 @@ function openEditNATModal(id) {
   populateAddressListSelect('nat-val-dstlist', (r.dst_address_list || '').replace(/^!/, ''));
   populateGeoIPSelect('nat-val-srcgeo', r.src_geoip || '');
   populateGeoIPSelect('nat-val-dstgeo', r.dst_geoip || '');
-  populateApplicationSelect('nat-val-app', (r.application || '').replace(/^!/, ''));
+  populateApplicationSelect('nat-select-app');
 
   setNATFieldVal('src', r.src_address, true);
   setNATFieldVal('dst', r.dst_address, true);
@@ -6263,6 +6325,7 @@ function toggleMangleField(fieldKey, expand) {
     }
     const invInput = document.getElementById(`mangle-inv-${fieldKey}`);
     if (invInput) invInput.checked = false;
+    if (fieldKey === 'app') renderAppRuleTags('mangle', '');
 
     if (fieldKey === 'cs') {
       ['mangle-modal-cs-established', 'mangle-modal-cs-related', 'mangle-modal-cs-new', 'mangle-modal-cs-invalid', 'mangle-modal-cs-untracked'].forEach(id => {
@@ -6293,6 +6356,7 @@ function setMangleFieldVal(fieldKey, value, hasInvert = false) {
     }
     const valEl = document.getElementById(`mangle-val-${fieldKey}`);
     if (valEl) { if (valEl.tagName === 'SELECT' && !Array.from(valEl.options).some(o => o.value === strVal)) { const option=document.createElement('option'); option.value=strVal; option.textContent=strVal+' (saved)'; valEl.appendChild(option); } valEl.value = strVal; }
+    if (fieldKey === 'app') renderAppRuleTags('mangle', strVal);
   } else {
     toggleMangleField(fieldKey, false);
   }
@@ -6552,7 +6616,8 @@ function openAddMangleModal() {
   populateAddressListSelect('mangle-val-dstlist');
   populateGeoIPSelect('mangle-val-srcgeo');
   populateGeoIPSelect('mangle-val-dstgeo');
-  populateApplicationSelect('mangle-val-app');
+  populateApplicationSelect('mangle-select-app');
+  renderAppRuleTags('mangle', '');
 
   allMangleFieldKeys.forEach(k => toggleMangleField(k, false));
 
@@ -6602,7 +6667,7 @@ function openEditMangleModal(id) {
   populateAddressListSelect('mangle-val-dstlist', (r.dst_address_list || '').replace(/^!/, ''));
   populateGeoIPSelect('mangle-val-srcgeo', r.src_geoip || '');
   populateGeoIPSelect('mangle-val-dstgeo', r.dst_geoip || '');
-  populateApplicationSelect('mangle-val-app', (r.application || '').replace(/^!/, ''));
+  populateApplicationSelect('mangle-select-app');
 
   setMangleFieldVal('src', r.src_address, true);
   setMangleFieldVal('dst', r.dst_address, true);

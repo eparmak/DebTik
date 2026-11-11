@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -303,12 +304,38 @@ var BuiltinApplicationGroups = []ApplicationGroup{
 	},
 }
 
-// GetAppIPSetName generates a consistent Linux IPSet name for an application or group
-func GetAppIPSetName(identifier string) string {
+// NormalizeAppIdentifier normalizes single or comma-separated application/group identifiers into a canonical sorted comma-separated string
+func NormalizeAppIdentifier(identifier string) string {
 	identifier = strings.TrimPrefix(identifier, "!")
-	identifier = strings.TrimPrefix(identifier, "app:")
-	identifier = strings.TrimPrefix(identifier, "app_")
-	return "dt_ap_" + listToken(identifier)
+	parts := strings.FieldsFunc(identifier, func(r rune) bool {
+		return r == ',' || r == ' ' || r == ';'
+	})
+	if len(parts) == 0 {
+		return ""
+	}
+	var cleaned []string
+	seen := make(map[string]bool)
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		p = strings.TrimPrefix(p, "!")
+		p = strings.TrimPrefix(p, "app:")
+		p = strings.TrimPrefix(p, "app_")
+		if p != "" && !seen[p] {
+			seen[p] = true
+			cleaned = append(cleaned, p)
+		}
+	}
+	sort.Strings(cleaned)
+	return strings.Join(cleaned, ",")
+}
+
+// GetAppIPSetName generates a consistent Linux IPSet name for an application, group, or combination
+func GetAppIPSetName(identifier string) string {
+	norm := NormalizeAppIdentifier(identifier)
+	if norm == "" {
+		return "dt_ap_none"
+	}
+	return "dt_ap_" + listToken(norm)
 }
 
 // ApplicationManager handles persistence and ipset synchronization for application control
@@ -495,55 +522,80 @@ func (m *ApplicationManager) DeleteGroup(id string) error {
 	return m.syncIPSetsLocked()
 }
 
-// ResolveSubnetsForIdentifier gathers all CIDR subnets for a given application ID or group ID
-func (m *ApplicationManager) ResolveSubnetsForIdentifier(id string) []string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
+// resolveSubnetsLocked gathers all CIDR subnets for a given application ID, group ID, or comma-separated list
+func (m *ApplicationManager) resolveSubnetsLocked(id string) []string {
 	cleanID := strings.TrimPrefix(id, "!")
-	cleanID = strings.TrimPrefix(cleanID, "app:")
+	items := strings.FieldsFunc(cleanID, func(r rune) bool {
+		return r == ',' || r == ' ' || r == ';'
+	})
+	if len(items) == 0 {
+		return nil
+	}
 
-	// Check if identifier is an Application Group
-	if strings.HasPrefix(cleanID, "group:") {
-		for _, grp := range m.groups {
-			if grp.ID == cleanID {
-				var combined []string
-				seen := make(map[string]bool)
-				for _, appID := range grp.AppIDs {
-					for _, app := range m.applications {
-						if app.ID == appID {
-							for _, sub := range app.Subnets {
-								if !seen[sub] {
-									seen[sub] = true
-									combined = append(combined, sub)
+	var combined []string
+	seen := make(map[string]bool)
+
+	for _, rawItem := range items {
+		item := strings.TrimSpace(rawItem)
+		item = strings.TrimPrefix(item, "!")
+		item = strings.TrimPrefix(item, "app:")
+		item = strings.TrimPrefix(item, "app_")
+		if item == "" {
+			continue
+		}
+
+		// Check if identifier is an Application Group
+		if strings.HasPrefix(item, "group:") {
+			for _, grp := range m.groups {
+				if grp.ID == item || "group:"+grp.Name == item || grp.Name == strings.TrimPrefix(item, "group:") {
+					for _, appID := range grp.AppIDs {
+						for _, app := range m.applications {
+							if app.ID == appID || app.Name == appID {
+								for _, sub := range app.Subnets {
+									if !seen[sub] {
+										seen[sub] = true
+										combined = append(combined, sub)
+									}
 								}
 							}
 						}
 					}
 				}
-				return combined
+			}
+			continue
+		}
+
+		// Single Application
+		for _, app := range m.applications {
+			if app.ID == item || strings.ToLower(app.Name) == strings.ToLower(item) {
+				for _, sub := range app.Subnets {
+					if !seen[sub] {
+						seen[sub] = true
+						combined = append(combined, sub)
+					}
+				}
 			}
 		}
 	}
 
-	// Single Application
-	for _, app := range m.applications {
-		if app.ID == cleanID {
-			return app.Subnets
-		}
-	}
+	return combined
+}
 
-	return nil
+// ResolveSubnetsForIdentifier gathers all CIDR subnets for a given application ID or group ID
+func (m *ApplicationManager) ResolveSubnetsForIdentifier(id string) []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.resolveSubnetsLocked(id)
 }
 
 // SyncIPSets ensures kernel ipset structures exist for all defined applications and groups
-func (m *ApplicationManager) SyncIPSets() error {
+func (m *ApplicationManager) SyncIPSets(referencedAppStrings ...string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.syncIPSetsLocked()
+	return m.syncIPSetsLocked(referencedAppStrings...)
 }
 
-func (m *ApplicationManager) syncIPSetsLocked() error {
+func (m *ApplicationManager) syncIPSetsLocked(referencedAppStrings ...string) error {
 	// 1. Sync individual applications
 	for _, app := range m.applications {
 		setName := GetAppIPSetName(app.ID)
@@ -586,6 +638,24 @@ func (m *ApplicationManager) syncIPSetsLocked() error {
 		}
 	}
 
+	// 3. Sync referenced multi-app or composite rule sets
+	for _, ref := range referencedAppStrings {
+		ref = strings.TrimSpace(ref)
+		if ref == "" {
+			continue
+		}
+		setName := GetAppIPSetName(ref)
+		subnets := m.resolveSubnetsLocked(ref)
+		if len(subnets) > 0 {
+			if err := replaceSet(setName, "inet", subnets); err != nil {
+				_ = exec.Command("ipset", "create", setName, "hash:net", "-exist").Run()
+				for _, sub := range subnets {
+					_ = exec.Command("ipset", "add", setName, sub, "-exist").Run()
+				}
+			}
+		}
+	}
+
 	return nil
 }
 
@@ -595,17 +665,39 @@ func (m *ApplicationManager) ValidateApplicationIdentifier(id string) bool {
 	defer m.mu.RUnlock()
 
 	cleanID := strings.TrimPrefix(id, "!")
-	cleanID = strings.TrimPrefix(cleanID, "app:")
+	items := strings.FieldsFunc(cleanID, func(r rune) bool {
+		return r == ',' || r == ' ' || r == ';'
+	})
+	if len(items) == 0 {
+		return false
+	}
 
-	for _, app := range m.applications {
-		if app.ID == cleanID {
-			return true
+	for _, rawItem := range items {
+		item := strings.TrimSpace(rawItem)
+		item = strings.TrimPrefix(item, "!")
+		item = strings.TrimPrefix(item, "app:")
+		item = strings.TrimPrefix(item, "app_")
+		if item == "" {
+			continue
+		}
+		found := false
+		for _, app := range m.applications {
+			if app.ID == item || strings.ToLower(app.Name) == strings.ToLower(item) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			for _, grp := range m.groups {
+				if grp.ID == item || "group:"+grp.Name == item || grp.Name == strings.TrimPrefix(item, "group:") {
+					found = true
+					break
+				}
+			}
+		}
+		if !found {
+			return false
 		}
 	}
-	for _, grp := range m.groups {
-		if grp.ID == cleanID {
-			return true
-		}
-	}
-	return false
+	return true
 }

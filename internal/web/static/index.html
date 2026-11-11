@@ -8030,17 +8030,21 @@
             </div>
 
             <!-- Application / Group -->
-            <div class="flex items-center text-xs py-1" id="fw-row-app">
-              <label class="w-36 sm:w-44 text-right pr-3.5 text-slate-300 shrink-0 select-none">Application</label>
-              <div class="flex-1 flex items-center gap-1.5 min-w-0">
+            <div class="flex items-start text-xs py-1" id="fw-row-app">
+              <label class="w-36 sm:w-44 text-right pr-3.5 pt-1 text-slate-300 shrink-0 select-none">Application(s)</label>
+              <div class="flex-1 flex items-start gap-1.5 min-w-0">
                 <button type="button" onclick="toggleFwField('app', true)" id="fw-plus-app" class="w-5 h-5 flex items-center justify-center bg-[#172435] hover:bg-[#1e3047] border border-[#2b3e56] rounded text-slate-300 hover:text-sky-300 text-xs font-bold leading-none">+</button>
-                <div id="fw-field-app" class="hidden flex-1 flex items-center gap-1.5 min-w-0">
-                  <label title="Invert match (!)" class="flex items-center gap-1 cursor-pointer pr-1 select-none">
-                    <input type="checkbox" id="fw-inv-app" class="rounded bg-[#101721] border-[#2b3e56] text-amber-500 focus:ring-0 w-3.5 h-3.5">
-                    <span class="font-mono font-bold text-amber-400 text-xs">!</span>
-                  </label>
-                  <select id="fw-val-app" class="bg-[#15202e] border border-[#26374d] rounded px-2.5 py-1 text-xs text-white font-mono focus:outline-none focus:border-sky-500 w-full"></select>
-                  <button type="button" onclick="toggleFwField('app', false)" class="w-5 h-5 flex items-center justify-center text-slate-500 hover:text-rose-400 text-xs font-bold leading-none shrink-0" title="Remove / Clear">-</button>
+                <div id="fw-field-app" class="hidden flex-1 flex flex-col gap-1.5 min-w-0">
+                  <div class="flex items-center gap-1.5 w-full">
+                    <label title="Invert match (!)" class="flex items-center gap-1 cursor-pointer pr-1 select-none">
+                      <input type="checkbox" id="fw-inv-app" class="rounded bg-[#101721] border-[#2b3e56] text-amber-500 focus:ring-0 w-3.5 h-3.5">
+                      <span class="font-mono font-bold text-amber-400 text-xs">!</span>
+                    </label>
+                    <select id="fw-select-app" onchange="addAppToRule('fw', this.value); this.value='';" class="bg-[#15202e] border border-[#26374d] rounded px-2.5 py-1 text-xs text-white font-mono focus:outline-none focus:border-sky-500 flex-1"></select>
+                    <button type="button" onclick="toggleFwField('app', false)" class="w-5 h-5 flex items-center justify-center text-slate-500 hover:text-rose-400 text-xs font-bold leading-none shrink-0" title="Remove / Clear">-</button>
+                  </div>
+                  <div id="fw-tags-app" class="flex flex-wrap items-center gap-1 min-h-[22px]"></div>
+                  <input type="text" id="fw-val-app" class="hidden">
                 </div>
               </div>
             </div>
@@ -9005,17 +9009,21 @@
             </div>
 
             <!-- Application / Group -->
-            <div class="flex items-center text-xs py-1" id="nat-row-app">
-              <label class="w-36 sm:w-44 text-right pr-3.5 text-slate-300 shrink-0 select-none">Application</label>
-              <div class="flex-1 flex items-center gap-1.5 min-w-0">
+            <div class="flex items-start text-xs py-1" id="nat-row-app">
+              <label class="w-36 sm:w-44 text-right pr-3.5 pt-1 text-slate-300 shrink-0 select-none">Application(s)</label>
+              <div class="flex-1 flex items-start gap-1.5 min-w-0">
                 <button type="button" onclick="toggleNATField('app', true)" id="nat-plus-app" class="w-5 h-5 flex items-center justify-center bg-[#172435] hover:bg-[#1e3047] border border-[#2b3e56] rounded text-slate-300 hover:text-sky-300 text-xs font-bold leading-none">+</button>
-                <div id="nat-field-app" class="hidden flex-1 flex items-center gap-1.5 min-w-0">
-                  <label title="Invert match (!)" class="flex items-center gap-1 cursor-pointer pr-1 select-none">
-                    <input type="checkbox" id="nat-inv-app" class="rounded bg-[#101721] border-[#2b3e56] text-amber-500 focus:ring-0 w-3.5 h-3.5">
-                    <span class="font-mono font-bold text-amber-400 text-xs">!</span>
-                  </label>
-                  <select id="nat-val-app" class="bg-[#15202e] border border-[#26374d] rounded px-2.5 py-1 text-xs text-white font-mono focus:outline-none focus:border-sky-500 w-full"></select>
-                  <button type="button" onclick="toggleNATField('app', false)" class="w-5 h-5 flex items-center justify-center text-slate-500 hover:text-rose-400 text-xs font-bold leading-none shrink-0" title="Remove / Clear">-</button>
+                <div id="nat-field-app" class="hidden flex-1 flex flex-col gap-1.5 min-w-0">
+                  <div class="flex items-center gap-1.5 w-full">
+                    <label title="Invert match (!)" class="flex items-center gap-1 cursor-pointer pr-1 select-none">
+                      <input type="checkbox" id="nat-inv-app" class="rounded bg-[#101721] border-[#2b3e56] text-amber-500 focus:ring-0 w-3.5 h-3.5">
+                      <span class="font-mono font-bold text-amber-400 text-xs">!</span>
+                    </label>
+                    <select id="nat-select-app" onchange="addAppToRule('nat', this.value); this.value='';" class="bg-[#15202e] border border-[#26374d] rounded px-2.5 py-1 text-xs text-white font-mono focus:outline-none focus:border-sky-500 flex-1"></select>
+                    <button type="button" onclick="toggleNATField('app', false)" class="w-5 h-5 flex items-center justify-center text-slate-500 hover:text-rose-400 text-xs font-bold leading-none shrink-0" title="Remove / Clear">-</button>
+                  </div>
+                  <div id="nat-tags-app" class="flex flex-wrap items-center gap-1 min-h-[22px]"></div>
+                  <input type="text" id="nat-val-app" class="hidden">
                 </div>
               </div>
             </div>
@@ -9768,17 +9776,21 @@
             </div>
 
             <!-- Application / Group -->
-            <div class="flex items-center text-xs py-1" id="mangle-row-app">
-              <label class="w-36 sm:w-44 text-right pr-3.5 text-slate-300 shrink-0 select-none">Application</label>
-              <div class="flex-1 flex items-center gap-1.5 min-w-0">
+            <div class="flex items-start text-xs py-1" id="mangle-row-app">
+              <label class="w-36 sm:w-44 text-right pr-3.5 pt-1 text-slate-300 shrink-0 select-none">Application(s)</label>
+              <div class="flex-1 flex items-start gap-1.5 min-w-0">
                 <button type="button" onclick="toggleMangleField('app', true)" id="mangle-plus-app" class="w-5 h-5 flex items-center justify-center bg-[#172435] hover:bg-[#1e3047] border border-[#2b3e56] rounded text-slate-300 hover:text-sky-300 text-xs font-bold leading-none">+</button>
-                <div id="mangle-field-app" class="hidden flex-1 flex items-center gap-1.5 min-w-0">
-                  <label title="Invert match (!)" class="flex items-center gap-1 cursor-pointer pr-1 select-none">
-                    <input type="checkbox" id="mangle-inv-app" class="rounded bg-[#101721] border-[#2b3e56] text-amber-500 focus:ring-0 w-3.5 h-3.5">
-                    <span class="font-mono font-bold text-amber-400 text-xs">!</span>
-                  </label>
-                  <select id="mangle-val-app" class="bg-[#15202e] border border-[#26374d] rounded px-2.5 py-1 text-xs text-white font-mono focus:outline-none focus:border-sky-500 w-full"></select>
-                  <button type="button" onclick="toggleMangleField('app', false)" class="w-5 h-5 flex items-center justify-center text-slate-500 hover:text-rose-400 text-xs font-bold leading-none shrink-0" title="Remove / Clear">-</button>
+                <div id="mangle-field-app" class="hidden flex-1 flex flex-col gap-1.5 min-w-0">
+                  <div class="flex items-center gap-1.5 w-full">
+                    <label title="Invert match (!)" class="flex items-center gap-1 cursor-pointer pr-1 select-none">
+                      <input type="checkbox" id="mangle-inv-app" class="rounded bg-[#101721] border-[#2b3e56] text-amber-500 focus:ring-0 w-3.5 h-3.5">
+                      <span class="font-mono font-bold text-amber-400 text-xs">!</span>
+                    </label>
+                    <select id="mangle-select-app" onchange="addAppToRule('mangle', this.value); this.value='';" class="bg-[#15202e] border border-[#26374d] rounded px-2.5 py-1 text-xs text-white font-mono focus:outline-none focus:border-sky-500 flex-1"></select>
+                    <button type="button" onclick="toggleMangleField('app', false)" class="w-5 h-5 flex items-center justify-center text-slate-500 hover:text-rose-400 text-xs font-bold leading-none shrink-0" title="Remove / Clear">-</button>
+                  </div>
+                  <div id="mangle-tags-app" class="flex flex-wrap items-center gap-1 min-h-[22px]"></div>
+                  <input type="text" id="mangle-val-app" class="hidden">
                 </div>
               </div>
             </div>
@@ -15035,6 +15047,6 @@
 
 
   <datalist id="fw-addrlist-datalist"></datalist>
-  <script src="app.js?v=38.0"></script>
+  <script src="app.js?v=38.1"></script>
 </body>
 </html>

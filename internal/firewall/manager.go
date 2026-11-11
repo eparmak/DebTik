@@ -316,8 +316,26 @@ func (m *FirewallManager) Apply() (result error) {
 		return err
 	}
 
+	// Collect referenced applications/groups from rules
+	var refApps []string
+	for _, r := range m.filterRules {
+		if r.Application != "" {
+			refApps = append(refApps, r.Application)
+		}
+	}
+	for _, r := range m.natRules {
+		if r.Application != "" {
+			refApps = append(refApps, r.Application)
+		}
+	}
+	for _, r := range m.mangleRules {
+		if r.Application != "" {
+			refApps = append(refApps, r.Application)
+		}
+	}
+
 	// Sync application control ipsets
-	_ = GetApplicationManager().SyncIPSets()
+	_ = GetApplicationManager().SyncIPSets(refApps...)
 
 	if err := ApplyDualStack(m.filterRules, m.natRules, m.mangleRules); err != nil {
 		return err
