@@ -80,3 +80,34 @@ func TestPolicySchedule(t *testing.T) {
 		t.Fatalf("expected social_media not to be blocked on inactive day")
 	}
 }
+
+func TestPolicyCategorySavingAndAliasing(t *testing.T) {
+	m := &Manager{}
+
+	// Policy submitted with "categories" (frontend alias)
+	p := Policy{
+		ID:         "test-pol-1",
+		Name:       "Test Office Policy",
+		Categories: []string{"adult", "gambling", "social_media"},
+	}
+
+	if err := m.SavePolicy(p); err != nil {
+		t.Fatalf("failed to save policy: %v", err)
+	}
+
+	pols := m.ListPolicies()
+	if len(pols) == 0 {
+		t.Fatalf("expected at least 1 policy")
+	}
+
+	saved := pols[0]
+	if len(saved.BlockedCategories) != 3 {
+		t.Fatalf("expected 3 blocked_categories, got %v", saved.BlockedCategories)
+	}
+	if len(saved.Categories) != 3 {
+		t.Fatalf("expected 3 categories (alias), got %v", saved.Categories)
+	}
+	if !m.IsPolicyBlockingCategory(&saved, "social_media") {
+		t.Fatalf("expected policy to block social_media")
+	}
+}

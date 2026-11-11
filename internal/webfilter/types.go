@@ -25,12 +25,15 @@ type Policy struct {
 	Name              string   `json:"name"`
 	Priority          int      `json:"priority"`
 	Enabled           bool     `json:"enabled"`
-	Targets           []string `json:"targets"`            // Interfaces, subnets, or client IPs
-	BlockedCategories []string `json:"blocked_categories"` // Category IDs, e.g. ["adult", "gambling"]
+	Targets           []string `json:"targets"`                      // Interfaces, subnets, or client IPs
+	TargetSubnets     []string `json:"target_subnets,omitempty"`     // Subnets or client IPs
+	TargetInterfaces  []string `json:"target_interfaces,omitempty"`  // Interfaces
+	BlockedCategories []string `json:"blocked_categories"`           // Category IDs, e.g. ["adult", "gambling"]
+	Categories        []string `json:"categories,omitempty"`         // Frontend alias for BlockedCategories
 	ScheduleEnabled   bool     `json:"schedule_enabled"`
-	ScheduleDays      []int    `json:"schedule_days"`      // 0=Sun, 1=Mon, ..., 6=Sat
-	ScheduleStart     string   `json:"schedule_start"`     // "08:00"
-	ScheduleEnd       string   `json:"schedule_end"`       // "16:00"
+	ScheduleDays      []int    `json:"schedule_days"`                // 0=Sun, 1=Mon, ..., 6=Sat
+	ScheduleStart     string   `json:"schedule_start"`               // "08:00"
+	ScheduleEnd       string   `json:"schedule_end"`                 // "16:00"
 	Comment           string   `json:"comment,omitempty"`
 }
 

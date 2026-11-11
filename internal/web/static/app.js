@@ -22784,7 +22784,8 @@ function renderWebFilterPolicies() {
   };
 
   tbody.innerHTML = list.map(p => {
-    const cats = (p.categories || []).map(c => `
+    const catsList = (p.blocked_categories && p.blocked_categories.length) ? p.blocked_categories : (p.categories || []);
+    const cats = catsList.map(c => `
       <span class="inline-block px-1.5 py-0.5 rounded text-[10px] bg-slate-800 border border-slate-700 text-slate-300 font-sans mr-1 mb-1">
         ${escapeHtml(catNames[c] || c)}
       </span>
@@ -22886,7 +22887,10 @@ function renderWebFilterCategories() {
 
   container.innerHTML = cats.map(c => {
     // Count how many policies use this category
-    const activeInPolicies = (state.webfilter.policies || []).filter(p => (p.categories || []).includes(c.id) && p.enabled !== false).length;
+    const activeInPolicies = (state.webfilter.policies || []).filter(p => {
+      const pCats = (p.blocked_categories && p.blocked_categories.length) ? p.blocked_categories : (p.categories || []);
+      return pCats.includes(c.id) && p.enabled !== false;
+    }).length;
 
     return `
       <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 flex flex-col justify-between hover:border-slate-700 transition">
@@ -23016,11 +23020,13 @@ function openEditWebFilterPolicyModal(id) {
   document.getElementById('wf-policy-name').value = p.name || '';
   document.getElementById('wf-policy-priority').value = p.priority || 10;
   document.getElementById('wf-policy-enabled').checked = p.enabled !== false;
-  document.getElementById('wf-policy-targets').value = (p.target_subnets || []).join(', ');
+  const targetSubnets = p.target_subnets && p.target_subnets.length ? p.target_subnets : (p.targets || []);
+  document.getElementById('wf-policy-targets').value = targetSubnets.join(', ');
   document.getElementById('wf-policy-interfaces').value = (p.target_interfaces || []).join(', ');
   document.getElementById('wf-policy-comment').value = p.comment || '';
 
-  const activeCats = new Set(p.categories || []);
+  const catsList = (p.blocked_categories && p.blocked_categories.length) ? p.blocked_categories : (p.categories || []);
+  const activeCats = new Set(catsList);
   document.querySelectorAll('input[name="wf-cat"]').forEach(cb => {
     cb.checked = activeCats.has(cb.value);
   });
@@ -23080,9 +23086,11 @@ async function saveWebFilterPolicy(e) {
     name,
     priority,
     enabled,
+    targets: targetsStr ? targetsStr.split(/[\s,]+/).filter(Boolean) : (ifacesStr ? ifacesStr.split(/[\s,]+/).filter(Boolean) : ['*']),
     target_subnets: targetsStr ? targetsStr.split(/[\s,]+/).filter(Boolean) : [],
     target_interfaces: ifacesStr ? ifacesStr.split(/[\s,]+/).filter(Boolean) : [],
     categories,
+    blocked_categories: categories,
     schedule_enabled: schedEnabled,
     schedule_days: schedDays,
     schedule_start: schedStart,

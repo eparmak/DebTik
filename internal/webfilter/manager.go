@@ -106,6 +106,18 @@ func (m *Manager) load() {
 		}
 		m.settings = cfg.Settings
 		if cfg.Policies != nil {
+			for i := range cfg.Policies {
+				p := &cfg.Policies[i]
+				if len(p.Categories) == 0 && len(p.BlockedCategories) > 0 {
+					p.Categories = p.BlockedCategories
+				}
+				if len(p.BlockedCategories) == 0 && len(p.Categories) > 0 {
+					p.BlockedCategories = p.Categories
+				}
+				if len(p.TargetSubnets) == 0 && len(p.Targets) > 0 {
+					p.TargetSubnets = p.Targets
+				}
+			}
 			m.policies = cfg.Policies
 		}
 		if cfg.CustomRules != nil {
@@ -139,14 +151,20 @@ func (m *Manager) Apply() error {
 	}
 
 	if !m.settings.Enabled {
-		m.server.Stop()
+		if m.server != nil {
+			m.server.Stop()
+		}
 		RemoveFirewallRules()
 		log.Printf("[WebFilter] Service disabled and firewall rules removed")
 		return nil
 	}
 
 	// 1. Reload all category domains into Trie
-	m.trie.Clear()
+	if m.trie == nil {
+		m.trie = NewDomainTrie()
+	} else {
+		m.trie.Clear()
+	}
 	totalLoaded := 0
 	for _, cat := range BuiltinCategories {
 		domains, err := LoadCategoryDomains(cat.ID)
@@ -160,12 +178,14 @@ func (m *Manager) Apply() error {
 	log.Printf("[WebFilter] Loaded %d categorized domains into Trie", totalLoaded)
 
 	// 2. Start DNS Filter Server
-	port := m.settings.ListenPort
-	if port <= 0 {
-		port = 5354
-	}
-	if err := m.server.Start(port); err != nil {
-		return fmt.Errorf("starting DNS filter server: %w", err)
+	if m.server != nil {
+		port := m.settings.ListenPort
+		if port <= 0 {
+			port = 5354
+		}
+		if err := m.server.Start(port); err != nil {
+			return fmt.Errorf("starting DNS filter server: %w", err)
+		}
 	}
 
 	// 3. Apply Firewall Redirection Rules
@@ -450,7 +470,18 @@ func (m *Manager) ListPolicies() []Policy {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	res := make([]Policy, len(m.policies))
-	copy(res, m.policies)
+	for i, p := range m.policies {
+		if len(p.Categories) == 0 && len(p.BlockedCategories) > 0 {
+			p.Categories = p.BlockedCategories
+		}
+		if len(p.BlockedCategories) == 0 && len(p.Categories) > 0 {
+			p.BlockedCategories = p.Categories
+		}
+		if len(p.TargetSubnets) == 0 && len(p.Targets) > 0 {
+			p.TargetSubnets = p.Targets
+		}
+		res[i] = p
+	}
 	return res
 }
 
@@ -458,6 +489,31 @@ func (m *Manager) SavePolicy(p Policy) error {
 	m.mu.Lock()
 	if p.ID == "" {
 		p.ID = fmt.Sprintf("wf-pol-%d", time.Now().UnixNano())
+	}
+	if len(p.BlockedCategories) == 0 && len(p.Categories) > 0 {
+		p.BlockedCategories = p.Categories
+	} else if len(p.Categories) == 0 && len(p.BlockedCategories) > 0 {
+		p.Categories = p.BlockedCategories
+	}
+	if len(p.Targets) == 0 {
+		for _, sub := range p.TargetSubnets {
+			sub = strings.TrimSpace(sub)
+			if sub != "" {
+				p.Targets = append(p.Targets, sub)
+			}
+		}
+		for _, iface := range p.TargetInterfaces {
+			iface = strings.TrimSpace(iface)
+			if iface != "" {
+				p.Targets = append(p.Targets, iface)
+			}
+		}
+	}
+	if len(p.Targets) == 0 {
+		p.Targets = []string{"*"}
+	}
+	if len(p.TargetSubnets) == 0 {
+		p.TargetSubnets = p.Targets
 	}
 	found := false
 	for i, existing := range m.policies {
