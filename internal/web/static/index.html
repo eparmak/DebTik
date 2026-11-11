@@ -28,7 +28,7 @@
       }
     }
   </script>
-  <link rel="stylesheet" href="style.css?v=2.2">
+  <link rel="stylesheet" href="style.css?v=2.3">
 </head>
 <body class="bg-[#0b101e] text-slate-100 h-full overflow-hidden flex flex-col font-sans antialiased selection:bg-brand-500 selection:text-white">
 
@@ -192,7 +192,6 @@
                 <a href="#interfaces" onclick="navigate('interfaces')" id="nav-interfaces"
                    class="nav-link flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
                   <span>List</span>
-                  <span id="badge-ifaces-count" class="hidden"></span>
                 </a>
                 <a href="#bridge" onclick="navigate('bridge')" id="nav-interfaces-bridge"
                    class="nav-link flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
@@ -210,7 +209,6 @@
                 </svg>
                 <span>SD-WAN</span>
               </div>
-              <span id="badge-sdwan-count" class="hidden"></span>
             </a>
 
             <!-- Networking -> PPPoE -->
@@ -233,7 +231,6 @@
                 </svg>
                 <span>Routes & Policy</span>
               </div>
-              <span id="badge-routes-count" class="hidden"></span>
             </a>
 
             <!-- Networking -> DHCP -->
@@ -254,12 +251,10 @@
                 <a href="#dhcp-client" onclick="navigate('dhcp-client')" id="nav-dhcp-client"
                    class="nav-link flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
                   <span>Client</span>
-                  <span id="badge-dhcp-client-count" class="hidden"></span>
                 </a>
                 <a href="#dhcp-server" onclick="navigate('dhcp-server')" id="nav-dhcp-server"
                    class="nav-link flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
                   <span>Server</span>
-                  <span id="badge-dhcp-server-count" class="hidden"></span>
                 </a>
               </div>
             </div>
@@ -273,7 +268,6 @@
                 </svg>
                 <span>Bridge</span>
               </div>
-              <span id="badge-bridge-count" class="hidden"></span>
             </a>
 
             <!-- Networking -> VRRP -->
@@ -285,7 +279,6 @@
                 </svg>
                 <span>VRRP</span>
               </div>
-              <span id="badge-vrrp-count" class="hidden"></span>
             </a>
           </div>
         </div>
@@ -313,7 +306,6 @@
                 </svg>
                 <span>Rules</span>
               </div>
-              <span id="badge-firewall-count" class="hidden"></span>
             </a>
             <a href="#webfilter" onclick="navigate('webfilter')" id="nav-webfilter"
                class="nav-link flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
@@ -323,7 +315,6 @@
                 </svg>
                 <span>Web Filtering</span>
               </div>
-              <span id="badge-webfilter-count" class="hidden"></span>
             </a>
           </div>
         </div>
@@ -351,7 +342,6 @@
                 </svg>
                 <span>BGP</span>
               </div>
-              <span id="badge-bgp-count" class="hidden"></span>
             </a>
 
             <a href="#ospf" onclick="navigate('ospf')" id="nav-ospf"
@@ -362,7 +352,6 @@
                 </svg>
                 <span>OSPF</span>
               </div>
-              <span id="badge-ospf-count" class="hidden"></span>
             </a>
 
             <a href="#rip" onclick="navigate('rip')" id="nav-rip"
@@ -373,7 +362,6 @@
                 </svg>
                 <span>RIP</span>
               </div>
-              <span id="badge-rip-count" class="hidden"></span>
             </a>
 
             <a href="#bfd" onclick="navigate('bfd')" id="nav-bfd"
@@ -384,7 +372,6 @@
                 </svg>
                 <span>BFD</span>
               </div>
-              <span id="badge-bfd-count" class="hidden"></span>
             </a>
 
             <a href="#babel" onclick="navigate('babel')" id="nav-babel"
@@ -395,7 +382,6 @@
                 </svg>
                 <span>Babel</span>
               </div>
-              <span id="badge-babel-count" class="hidden"></span>
             </a>
 
             <a href="#radv" onclick="navigate('radv')" id="nav-radv"
@@ -406,7 +392,6 @@
                 </svg>
                 <span>IPv6 RAdv</span>
               </div>
-              <span id="badge-radv-count" class="hidden"></span>
             </a>
 
             <a href="#eigrp" onclick="navigate('eigrp')" id="nav-eigrp"
@@ -417,7 +402,6 @@
                 </svg>
                 <span>EIGRP</span>
               </div>
-              <span id="badge-eigrp-count" class="hidden"></span>
             </a>
 
             <a href="#routing-filters" onclick="navigate('routing-filters')" id="nav-routing-filters"
@@ -428,7 +412,6 @@
                 </svg>
                 <span>Filters</span>
               </div>
-              <span id="badge-filters-count" class="hidden"></span>
             </a>
           </div>
         </div>
@@ -496,7 +479,6 @@
                 </svg>
                 <span>PPP (Servers & Users)</span>
               </div>
-              <span id="badge-ppp-sessions" class="hidden"></span>
             </a>
 
             <a href="#eoip" onclick="navigate('eoip')" id="nav-eoip"
@@ -507,7 +489,6 @@
                 </svg>
                 <span>EoIP</span>
               </div>
-              <span id="badge-eoip-count" class="hidden"></span>
             </a>
 
             <a href="#vxlan" onclick="navigate('vxlan')" id="nav-vxlan"
@@ -518,7 +499,6 @@
                 </svg>
                 <span>VXLAN</span>
               </div>
-              <span id="badge-vxlan-count" class="hidden"></span>
             </a>
 
             <a href="#aerotun" onclick="navigate('aerotun')" id="nav-aerotun"
@@ -529,7 +509,6 @@
                 </svg>
                 <span>AeroTUN</span>
               </div>
-              <span id="badge-aerotun-count" class="hidden"></span>
             </a>
 
             <a href="#aerohub" onclick="navigate('aerohub')" id="nav-aerohub"
@@ -541,7 +520,6 @@
                 </svg>
                 <span>AeroHUB</span>
               </div>
-              <span id="badge-aerohub-count" class="hidden"></span>
             </a>
           </div>
         </div>
@@ -581,7 +559,6 @@
                 </svg>
                 <span>Bandwidth Test</span>
               </div>
-              <span id="badge-bwtest-server" class="hidden"></span>
             </a>
 
             <a href="#certificates" onclick="navigate('certificates')" id="nav-certificates"
@@ -592,7 +569,6 @@
                 </svg>
                 <span>Certificate & SSL</span>
               </div>
-              <span id="badge-certs-count" class="hidden"></span>
             </a>
 
             <a href="#reverse_proxy" onclick="navigate('reverse_proxy')" id="nav-reverse_proxy"
@@ -603,7 +579,6 @@
                 </svg>
                 <span>Reverse Proxy</span>
               </div>
-              <span id="badge-proxy-count" class="hidden"></span>
             </a>
           </div>
         </div>
@@ -644,7 +619,6 @@
                 </svg>
                 <span>Users & Security</span>
               </div>
-              <span id="badge-users-count" class="hidden"></span>
             </a>
 
             <a href="#updates" onclick="navigate('updates')" id="nav-updates"
@@ -14832,6 +14806,6 @@
 
 
   <datalist id="fw-addrlist-datalist"></datalist>
-  <script src="app.js?v=37.0"></script>
+  <script src="app.js?v=37.1"></script>
 </body>
 </html>
