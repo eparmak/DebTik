@@ -7286,8 +7286,10 @@ function renderApplications() {
     const filteredApps = apps.filter(a => {
       if (!query) return true;
       return (a.name || '').toLowerCase().includes(query) ||
+             (a.id || '').toLowerCase().includes(query) ||
              (a.display_name || '').toLowerCase().includes(query) ||
              (a.group || '').toLowerCase().includes(query) ||
+             (a.category || '').toLowerCase().includes(query) ||
              (a.description || '').toLowerCase().includes(query) ||
              (a.ports || []).some(p => p.toLowerCase().includes(query));
     });
@@ -7296,42 +7298,49 @@ function renderApplications() {
       const tr = document.createElement('tr');
       tr.className = 'hover:bg-slate-800/40 transition text-xs';
       
-      const categoryColor = {
-        social_media: 'bg-pink-500/10 text-pink-400 border border-pink-500/20',
-        streaming: 'bg-purple-500/10 text-purple-400 border border-purple-500/20',
-        gaming: 'bg-amber-500/10 text-amber-400 border border-amber-500/20',
-        messaging: 'bg-sky-500/10 text-sky-400 border border-sky-500/20',
-        p2p: 'bg-rose-500/10 text-rose-400 border border-rose-500/20',
-        remote_access: 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20',
-        ai: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
-      }[a.group] || 'bg-slate-800 text-slate-300 border border-slate-700';
+      const categoryMeta = {
+        social_media: { color: 'bg-pink-500/10 text-pink-400 border border-pink-500/20', icon: '📱' },
+        streaming: { color: 'bg-purple-500/10 text-purple-400 border border-purple-500/20', icon: '🎬' },
+        gaming: { color: 'bg-amber-500/10 text-amber-400 border border-amber-500/20', icon: '🎮' },
+        messaging: { color: 'bg-sky-500/10 text-sky-400 border border-sky-500/20', icon: '💬' },
+        p2p: { color: 'bg-rose-500/10 text-rose-400 border border-rose-500/20', icon: '🧲' },
+        remote_access: { color: 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20', icon: '🖥️' },
+        ai: { color: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20', icon: '🤖' },
+        vpn_proxy: { color: 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/20', icon: '🛡️' },
+        cloud_storage: { color: 'bg-blue-500/10 text-blue-400 border border-blue-500/20', icon: '☁️' },
+        crypto: { color: 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20', icon: '🪙' },
+        network_services: { color: 'bg-teal-500/10 text-teal-400 border border-teal-500/20', icon: '🌐' },
+      }[a.group] || { color: 'bg-slate-800 text-slate-300 border border-slate-700', icon: '📱' };
 
       const portsStr = (a.ports && a.ports.length > 0)
         ? a.ports.map(p => `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-sky-300 font-mono">${escapeHtml(p)}</span>`).join(' ')
         : '<span class="text-slate-600">Any</span>';
 
       const subnetsCount = (a.subnets || []).length;
-      const subnetsBtn = `<button type="button" onclick="openViewSubnetsModal('${escapeHtml(a.name)}')" class="px-2 py-0.5 rounded bg-sky-950/80 hover:bg-sky-900 border border-sky-800/50 text-sky-300 text-[10px] font-mono transition">🌐 ${subnetsCount} CIDRs</button>`;
+      const subnetsBtn = subnetsCount > 0
+        ? `<button type="button" onclick="openViewSubnetsModal('${escapeHtml(a.id || a.name)}')" class="px-2 py-0.5 rounded bg-sky-950/80 hover:bg-sky-900 border border-sky-800/50 text-sky-300 text-[10px] font-mono transition">🌐 ${subnetsCount} CIDRs</button>`
+        : `<span class="text-slate-600 text-[10px] font-mono">Port/Protocol</span>`;
 
-      const typeBadge = a.built_in
-        ? '<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">System</span>'
-        : '<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/30">Custom</span>';
+      const isSystem = !a.custom;
+      const typeBadge = isSystem
+        ? '<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 font-mono">System</span>'
+        : '<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/30 font-mono">Custom</span>';
 
-      const actions = a.built_in
-        ? '<span class="text-slate-600 text-xs">-</span>'
+      const actions = isSystem
+        ? '<span class="text-slate-600 text-xs font-mono">-</span>'
         : `<button onclick="deleteApplication('${a.id || a.name}')" class="text-xs text-slate-500 hover:text-rose-400">Delete</button>`;
 
       tr.innerHTML = `
         <td class="py-2.5 px-3">
           <div class="flex items-center gap-2">
-            <span class="text-sm">📱</span>
+            <span class="text-base">${categoryMeta.icon}</span>
             <div>
-              <div class="font-bold text-white">${escapeHtml(a.display_name || a.name)}</div>
-              <div class="text-[10px] font-mono text-slate-400">${escapeHtml(a.name)}</div>
+              <div class="font-bold text-white">${escapeHtml(a.name || a.id)}</div>
+              <div class="text-[10px] font-mono text-cyan-400">${escapeHtml(a.id || a.name)}</div>
             </div>
           </div>
         </td>
-        <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold ${categoryColor}">${escapeHtml(a.group || 'general')}</span></td>
+        <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold ${categoryMeta.color}">${escapeHtml(a.category || a.group || 'general')}</span></td>
         <td class="py-2.5 px-3">${portsStr}</td>
         <td class="py-2.5 px-3">${subnetsBtn}</td>
         <td class="py-2.5 px-3 text-slate-400 font-sans text-xs">${escapeHtml(a.description || '-')}</td>
@@ -7355,31 +7364,33 @@ function renderApplications() {
     const filteredGroups = groups.filter(g => {
       if (!query) return true;
       return (g.name || '').toLowerCase().includes(query) ||
+             (g.id || '').toLowerCase().includes(query) ||
              (g.display_name || '').toLowerCase().includes(query) ||
              (g.description || '').toLowerCase().includes(query) ||
-             (g.app_names || []).some(n => n.toLowerCase().includes(query));
+             ((g.app_ids || g.app_names || []).some(n => n.toLowerCase().includes(query)));
     });
 
     filteredGroups.forEach(g => {
       const tr = document.createElement('tr');
       tr.className = 'hover:bg-slate-800/40 transition text-xs';
 
-      const appChips = (g.app_names || []).map(an => {
-        const appObj = (state.applications || []).find(a => a.name === an);
-        const label = appObj ? (appObj.display_name || appObj.name) : an;
+      const appChips = (g.app_ids || g.app_names || []).map(an => {
+        const appObj = (state.applications || []).find(a => a.id === an || a.name === an);
+        const label = appObj ? appObj.name : an;
         return `<span class="px-1.5 py-0.5 rounded bg-indigo-950/80 border border-indigo-800/50 text-indigo-300 text-[10px] font-mono mr-1 mb-1 inline-block">${escapeHtml(label)}</span>`;
       }).join('');
 
-      const actions = g.built_in
-        ? '<span class="text-slate-600 text-xs">-</span>'
+      const isSystem = !g.custom;
+      const actions = isSystem
+        ? '<span class="text-slate-600 text-xs font-mono">System</span>'
         : `<button onclick="deleteAppGroup('${g.id || g.name}')" class="text-xs text-slate-500 hover:text-rose-400">Delete</button>`;
 
       tr.innerHTML = `
         <td class="py-2.5 px-3 font-bold text-white flex items-center gap-2">
-          <span class="text-sm">📦</span>
-          <span>${escapeHtml(g.display_name || g.name)}</span>
+          <span class="text-base">📦</span>
+          <span>${escapeHtml(g.name || g.id)}</span>
         </td>
-        <td class="py-2.5 px-3 font-mono text-sky-400">group:${escapeHtml(g.name)}</td>
+        <td class="py-2.5 px-3 font-mono text-cyan-400">${escapeHtml(g.id || ('group:' + g.name))}</td>
         <td class="py-2.5 px-3">${appChips || '<span class="text-slate-600">None</span>'}</td>
         <td class="py-2.5 px-3 text-slate-400 font-sans text-xs">${escapeHtml(g.description || '-')}</td>
         <td class="py-2.5 px-3 text-right">${actions}</td>
@@ -7546,19 +7557,20 @@ async function deleteAppGroup(id) {
   }
 }
 
-function openViewSubnetsModal(appName) {
-  const app = (state.applications || []).find(a => a.name === appName);
+function openViewSubnetsModal(appIdentifier) {
+  const app = (state.applications || []).find(a => a.id === appIdentifier || a.name === appIdentifier);
   if (!app) return;
 
   const title = document.getElementById('view-subnets-modal-title');
-  if (title) title.innerHTML = `<span>🌐</span> <span>${escapeHtml(app.display_name || app.name)} Subnets &amp; ASNs</span>`;
+  if (title) title.innerHTML = `<span>🌐</span> <span>${escapeHtml(app.name || app.id)} Subnets &amp; ASNs</span>`;
 
   const desc = document.getElementById('view-subnets-desc');
-  if (desc) desc.innerText = `Total ${(app.subnets || []).length} CIDR blocks active in kernel ipset for this application.`;
+  const asnsStr = (app.asns && app.asns.length > 0) ? ` · ASNs: ${app.asns.map(a => 'AS' + a).join(', ')}` : '';
+  if (desc) desc.innerText = `Total ${(app.subnets || []).length} CIDR blocks active in kernel ipset for this application${asnsStr}.`;
 
   const list = document.getElementById('view-subnets-list');
   if (list) {
-    list.innerHTML = (app.subnets || []).map(s => `<div>${escapeHtml(s)}</div>`).join('');
+    list.innerHTML = (app.subnets || []).map(s => `<div class="font-mono text-xs text-sky-300 bg-slate-950/60 border border-slate-800/60 rounded px-2.5 py-1">${escapeHtml(s)}</div>`).join('');
   }
 
   document.getElementById('modal-view-app-subnets').classList.remove('hidden');
