@@ -182,7 +182,6 @@ func (sm *ServerManager) applyDnsmasqConfigLocked() (result error) {
 		activeServerCount++
 		tag := sanitizeTag(srv.Name)
 		sb.WriteString(fmt.Sprintf("# --- DHCP Server: %s on %s ---\n", srv.Name, srv.Interface))
-		sb.WriteString(fmt.Sprintf("interface=%s\n", srv.Interface))
 
 		leaseTime := srv.LeaseTime
 		if leaseTime == "" {

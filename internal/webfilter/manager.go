@@ -135,6 +135,21 @@ func (m *Manager) load() {
 			}
 			m.policies = cfg.Policies
 		}
+		if len(m.policies) == 0 {
+			m.policies = []Policy{
+				{
+					ID:                "policy-default",
+					Name:              "Default Protection",
+					Priority:          10,
+					Enabled:           true,
+					Targets:           []string{"*"},
+					BlockedCategories: []string{"adult", "gambling", "malware"},
+					Categories:        []string{"adult", "gambling", "malware"},
+					TargetSubnets:     []string{"*"},
+					Comment:           "Default policy blocking malware, pornography, and gambling",
+				},
+			}
+		}
 		if cfg.CustomRules != nil {
 			m.customRules = cfg.CustomRules
 		}
