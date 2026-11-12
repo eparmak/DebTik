@@ -951,24 +951,32 @@ func (m *Manager) UpdateFeeds() (map[string]int, error) {
 		"malware": {
 			"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.medium.txt",
 			"https://phishing.army/download/phishing_army_blocklist_extended.txt",
+			"https://raw.githubusercontent.com/blocklistproject/Lists/master/phishing.txt",
 		},
 		"adult": {
 			"https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn/hosts",
+			"https://raw.githubusercontent.com/blocklistproject/Lists/master/porn.txt",
 		},
 		"gambling": {
 			"https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/gambling/hosts",
+			"https://raw.githubusercontent.com/blocklistproject/Lists/master/gambling.txt",
+			"https://raw.githubusercontent.com/olbat/ut1-blacklists/master/blacklists/gambling/domains",
 		},
 		"ads_trackers": {
 			"https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
+			"https://raw.githubusercontent.com/blocklistproject/Lists/master/tracking.txt",
 		},
 		"social_media": {
 			"https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/social/hosts",
+			"https://raw.githubusercontent.com/olbat/ut1-blacklists/master/blacklists/social_networks/domains",
 		},
 		"gaming": {
+			"https://raw.githubusercontent.com/olbat/ut1-blacklists/master/blacklists/games/domains",
 			"https://raw.githubusercontent.com/neilio/online-games-blocklist/main/online-games-blocklist.txt",
 		},
 		"streaming": {
-			// Rich starter domains loaded automatically in DownloadFeeds
+			"https://raw.githubusercontent.com/olbat/ut1-blacklists/master/blacklists/audio-video/domains",
+			"https://raw.githubusercontent.com/tammo2701/StreamNoAds/main/adblock-streaming-services",
 		},
 	}
 
