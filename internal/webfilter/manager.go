@@ -433,31 +433,36 @@ func (m *Manager) RecordLog(clientIP, domain, category, policy, action, reason s
 	defer m.logMu.Unlock()
 
 	entry := LogEntry{
-		ID:        fmt.Sprintf("log-%d", time.Now().UnixNano()),
-		Timestamp: time.Now(),
-		ClientIP:  clientIP,
-		Domain:    domain,
-		Category:  category,
-		Policy:    policy,
-		Action:    action,
-		Reason:    reason,
+		ID:         fmt.Sprintf("log-%d", time.Now().UnixNano()),
+		Timestamp:  time.Now(),
+		ClientIP:   clientIP,
+		Domain:     domain,
+		Category:   category,
+		Policy:     policy,
+		PolicyName: policy,
+		Action:     action,
+		Reason:     reason,
 	}
 
 	if len(m.logs) >= MaxLogs {
 		m.logs = m.logs[1:]
 	}
 	m.logs = append(m.logs, entry)
+
+	if action == "blocked" {
+		log.Printf("[WebFilter] BLOCKED: %s from %s (cat: %s, policy: %s, reason: %s)", domain, clientIP, category, policy, reason)
+	}
 }
 
 func (m *Manager) GetLogs(limit int, actionFilter string) []LogEntry {
 	m.logMu.RLock()
 	defer m.logMu.RUnlock()
 
-	if limit <= 0 || limit > len(m.logs) {
+	if limit <= 0 {
 		limit = 100
 	}
 
-	var filtered []LogEntry
+	filtered := make([]LogEntry, 0)
 	// Traverse in reverse (newest first)
 	for i := len(m.logs) - 1; i >= 0; i-- {
 		e := m.logs[i]

@@ -60,14 +60,15 @@ type CategoryInfo struct {
 
 // LogEntry records a DNS query event
 type LogEntry struct {
-	ID        string    `json:"id"`
-	Timestamp time.Time `json:"timestamp"`
-	ClientIP  string    `json:"client_ip"`
-	Domain    string    `json:"domain"`
-	Category  string    `json:"category,omitempty"`
-	Policy    string    `json:"policy,omitempty"`
-	Action    string    `json:"action"`            // "blocked" or "allowed"
-	Reason    string    `json:"reason"`            // "category", "blacklist", "whitelist", "safesearch", "normal"
+	ID         string    `json:"id"`
+	Timestamp  time.Time `json:"timestamp"`
+	ClientIP   string    `json:"client_ip"`
+	Domain     string    `json:"domain"`
+	Category   string    `json:"category,omitempty"`
+	Policy     string    `json:"policy,omitempty"`
+	PolicyName string    `json:"policy_name,omitempty"` // Frontend alias
+	Action     string    `json:"action"`                // "blocked" or "allowed"
+	Reason     string    `json:"reason"`                // "category", "blacklist", "whitelist", "safesearch", "normal"
 }
 
 // WebFilterStatus provides live operational telemetry

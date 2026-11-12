@@ -507,6 +507,7 @@ function navigate(tabName) {
   stopFwStatPolling();
   stopNATStatPolling();
   stopMangleStatPolling();
+  stopWebFilterLogsPolling();
   state.activeTab = tabName;
   renderViewDataHealth();
   window.location.hash = tabName;
@@ -22711,7 +22712,9 @@ function switchWfSubTab(tab) {
   });
 
   if (tab === 'logs') {
-    fetchWebFilterLogs();
+    startWebFilterLogsPolling();
+  } else {
+    stopWebFilterLogsPolling();
   }
 }
 
@@ -22759,7 +22762,7 @@ async function loadWebFilter() {
     renderWebFilterCategories();
 
     if (state.webfilter.subTab === 'logs') {
-      fetchWebFilterLogs();
+      startWebFilterLogsPolling();
     }
   } catch (err) {
     console.error('Failed to load webfilter:', err);
@@ -22918,15 +22921,42 @@ function renderWebFilterCategories() {
   }).join('');
 }
 
+let wfLogsPollingInterval = null;
+let wfLogsIsFetching = false;
+
+function startWebFilterLogsPolling() {
+  stopWebFilterLogsPolling();
+  fetchWebFilterLogs();
+  wfLogsPollingInterval = setInterval(() => {
+    if (state.activeTab === 'webfilter' && state.webfilter?.subTab === 'logs' && !document.hidden) {
+      fetchWebFilterLogs();
+    } else if (state.activeTab !== 'webfilter' || state.webfilter?.subTab !== 'logs') {
+      stopWebFilterLogsPolling();
+    }
+  }, 1500);
+}
+
+function stopWebFilterLogsPolling() {
+  if (wfLogsPollingInterval) {
+    clearInterval(wfLogsPollingInterval);
+    wfLogsPollingInterval = null;
+  }
+}
+
 async function fetchWebFilterLogs() {
+  if (wfLogsIsFetching) return;
+  wfLogsIsFetching = true;
   try {
     const res = await fetch(`${API_BASE}/webfilter/logs?limit=250`);
     if (res.ok) {
-      state.webfilter.logs = await res.json();
+      const data = await res.json();
+      state.webfilter.logs = Array.isArray(data) ? data : [];
       renderWebFilterLogs();
     }
   } catch (err) {
     console.error('Failed to fetch webfilter logs:', err);
+  } finally {
+    wfLogsIsFetching = false;
   }
 }
 
@@ -22948,6 +22978,7 @@ function renderWebFilterLogs() {
       (l.domain || '').toLowerCase().includes(searchFilter) ||
       (l.client_ip || '').toLowerCase().includes(searchFilter) ||
       (l.category || '').toLowerCase().includes(searchFilter) ||
+      (l.policy_name || l.policy || '').toLowerCase().includes(searchFilter) ||
       (l.reason || '').toLowerCase().includes(searchFilter)
     );
   }
@@ -22968,6 +22999,7 @@ function renderWebFilterLogs() {
       : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">ALLOWED</span>`;
 
     const timeStr = l.timestamp ? new Date(l.timestamp).toLocaleTimeString() : '-';
+    const policyDisplay = l.policy_name || l.policy || '-';
 
     return `
       <tr class="hover:bg-slate-800/40 text-slate-300 transition-colors">
@@ -22975,7 +23007,7 @@ function renderWebFilterLogs() {
         <td class="py-2 px-3 text-cyan-300 font-bold whitespace-nowrap">${escapeHtml(l.client_ip || '-')}</td>
         <td class="py-2 px-3 text-white font-bold">${escapeHtml(l.domain || '-')}</td>
         <td class="py-2 px-3 text-amber-400">${escapeHtml(l.category || '-')}</td>
-        <td class="py-2 px-3 text-slate-400">${escapeHtml(l.policy_name || '-')}</td>
+        <td class="py-2 px-3 text-slate-400">${escapeHtml(policyDisplay)}</td>
         <td class="py-2 px-3">${actionBadge}</td>
         <td class="py-2 px-3 text-[11px] text-slate-400 font-sans">${escapeHtml(l.reason || '-')}</td>
         <td class="py-2 px-3 text-right font-sans">
