@@ -1,6 +1,7 @@
 package webfilter
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -21,9 +22,10 @@ var (
 )
 
 type ConfigData struct {
-	Settings    WebFilterSettings `json:"settings"`
-	Policies    []Policy          `json:"policies"`
-	CustomRules []CustomRule      `json:"custom_rules"`
+	Settings     WebFilterSettings `json:"settings"`
+	Policies     []Policy          `json:"policies"`
+	CustomRules  []CustomRule      `json:"custom_rules"`
+	CustomGroups []CustomGroup     `json:"custom_groups,omitempty"`
 }
 
 type Manager struct {
@@ -31,6 +33,7 @@ type Manager struct {
 	settings       WebFilterSettings
 	policies       []Policy
 	customRules    []CustomRule
+	customGroups   []CustomGroup
 	trie           *DomainTrie
 	server         *DNSServer
 	recentBlocks   *RecentBlockCache
@@ -71,6 +74,7 @@ func NewManager() *Manager {
 			},
 		},
 		customRules: []CustomRule{},
+		customGroups: []CustomGroup{},
 		logs:        make([]LogEntry, 0, MaxLogs),
 		blockedLogs: make([]LogEntry, 0, MaxLogs),
 	}
@@ -155,6 +159,9 @@ func (m *Manager) load() {
 		if cfg.CustomRules != nil {
 			m.customRules = cfg.CustomRules
 		}
+		if cfg.CustomGroups != nil {
+			m.customGroups = cfg.CustomGroups
+		}
 	}
 }
 
@@ -162,9 +169,10 @@ func (m *Manager) saveLocked() error {
 	_ = os.MkdirAll(filepath.Dir(ConfigFile), 0755)
 
 	cfg := ConfigData{
-		Settings:    m.settings,
-		Policies:    m.policies,
-		CustomRules: m.customRules,
+		Settings:     m.settings,
+		Policies:     m.policies,
+		CustomRules:  m.customRules,
+		CustomGroups: m.customGroups,
 	}
 
 	data, err := json.MarshalIndent(cfg, "", "  ")
@@ -207,6 +215,19 @@ func (m *Manager) Apply() error {
 			totalLoaded += len(domains)
 		}
 	}
+
+	// Load custom groups into Trie
+	for _, grp := range m.customGroups {
+		domains, err := LoadCategoryDomains(grp.ID)
+		if err != nil || len(domains) == 0 {
+			domains = grp.Domains
+		}
+		for _, d := range domains {
+			m.trie.Insert(d, grp.ID)
+		}
+		totalLoaded += len(domains)
+	}
+
 	log.Printf("[WebFilter] Loaded %d categorized domains into Trie", totalLoaded)
 
 	// 2. Start DNS Filter Server
@@ -246,6 +267,24 @@ func (m *Manager) GetStatus() WebFilterStatus {
 			categories[i].DomainCount = len(domains)
 			totalDomains += len(domains)
 		}
+	}
+
+	// Append custom groups as categories
+	for _, grp := range m.customGroups {
+		cnt := len(grp.Domains)
+		domains, err := LoadCategoryDomains(grp.ID)
+		if err == nil && len(domains) > 0 {
+			cnt = len(domains)
+		}
+		totalDomains += cnt
+		categories = append(categories, CategoryInfo{
+			ID:          grp.ID,
+			Name:        grp.Name,
+			Description: grp.Description,
+			Icon:        grp.Icon,
+			DomainCount: cnt,
+			Custom:      true,
+		})
 	}
 
 	activePolicies := 0
@@ -656,22 +695,290 @@ func (m *Manager) DeleteCustomRule(id string) error {
 	return m.Apply()
 }
 
+// -------------------------------------------------------------
+// Custom Domain Groups / User Lists
+// -------------------------------------------------------------
+
+func (m *Manager) ListCustomGroups() []CustomGroup {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	groups := make([]CustomGroup, len(m.customGroups))
+	copy(groups, m.customGroups)
+	return groups
+}
+
+func (m *Manager) GetCustomGroup(id string) (*CustomGroup, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, g := range m.customGroups {
+		if g.ID == id {
+			return &g, nil
+		}
+	}
+	return nil, fmt.Errorf("group not found: %s", id)
+}
+
+func (m *Manager) SaveCustomGroup(g CustomGroup) (*CustomGroup, error) {
+	m.mu.Lock()
+	if g.ID == "" {
+		g.ID = fmt.Sprintf("grp-%d", time.Now().Unix())
+	}
+	if g.Icon == "" {
+		g.Icon = "📁"
+	}
+	if g.CreatedAt == "" {
+		g.CreatedAt = time.Now().Format(time.RFC3339)
+	}
+	g.UpdatedAt = time.Now().Format(time.RFC3339)
+
+	// Clean & deduplicate domains
+	cleanDomains := make([]string, 0, len(g.Domains))
+	seen := make(map[string]struct{})
+	for _, raw := range g.Domains {
+		d := normalizeDomain(raw)
+		if d != "" && !strings.Contains(d, " ") && strings.Contains(d, ".") {
+			if _, exists := seen[d]; !exists {
+				seen[d] = struct{}{}
+				cleanDomains = append(cleanDomains, d)
+			}
+		}
+	}
+	g.Domains = cleanDomains
+
+	// Write to category file
+	_ = os.MkdirAll(CategoriesDir, 0755)
+	filePath := filepath.Join(CategoriesDir, g.ID+".txt")
+	content := strings.Join(g.Domains, "\n")
+	if len(g.Domains) > 0 {
+		content += "\n"
+	}
+	if err := os.WriteFile(filePath, []byte(content), 0644); err != nil {
+		m.mu.Unlock()
+		return nil, fmt.Errorf("writing group domains file: %w", err)
+	}
+
+	found := false
+	for i, existing := range m.customGroups {
+		if existing.ID == g.ID {
+			m.customGroups[i] = g
+			found = true
+			break
+		}
+	}
+	if !found {
+		m.customGroups = append(m.customGroups, g)
+	}
+	m.mu.Unlock()
+
+	if err := m.Apply(); err != nil {
+		return nil, err
+	}
+	return &g, nil
+}
+
+func (m *Manager) DeleteCustomGroup(id string) error {
+	m.mu.Lock()
+	newGroups := make([]CustomGroup, 0, len(m.customGroups))
+	for _, g := range m.customGroups {
+		if g.ID != id {
+			newGroups = append(newGroups, g)
+		}
+	}
+	m.customGroups = newGroups
+
+	// Remove id from any policy
+	for i := range m.policies {
+		p := &m.policies[i]
+		newCats := make([]string, 0, len(p.BlockedCategories))
+		for _, cat := range p.BlockedCategories {
+			if cat != id {
+				newCats = append(newCats, cat)
+			}
+		}
+		p.BlockedCategories = newCats
+		p.Categories = newCats
+	}
+
+	// Remove file
+	_ = os.Remove(filepath.Join(CategoriesDir, id+".txt"))
+	m.mu.Unlock()
+
+	return m.Apply()
+}
+
+func (m *Manager) GetCategoryDisplayName(catID string) string {
+	for _, c := range BuiltinCategories {
+		if c.ID == catID {
+			return c.Name
+		}
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, g := range m.customGroups {
+		if g.ID == catID {
+			return g.Name
+		}
+	}
+	return catID
+}
+
+func (m *Manager) SearchDomains(query string, limit int) []DomainSearchResult {
+	query = strings.ToLower(strings.TrimSpace(query))
+	if query == "" {
+		return nil
+	}
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+
+	catNameMap := make(map[string]string)
+	for _, c := range BuiltinCategories {
+		catNameMap[c.ID] = c.Name
+	}
+	m.mu.RLock()
+	for _, g := range m.customGroups {
+		catNameMap[g.ID] = g.Name
+	}
+	m.mu.RUnlock()
+
+	var results []DomainSearchResult
+	seen := make(map[string]struct{})
+
+	entries, err := os.ReadDir(CategoriesDir)
+	if err != nil {
+		return results
+	}
+
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".txt") {
+			continue
+		}
+		catID := strings.TrimSuffix(entry.Name(), ".txt")
+		catName := catNameMap[catID]
+		if catName == "" {
+			catName = catID
+		}
+
+		filePath := filepath.Join(CategoriesDir, entry.Name())
+		f, err := os.Open(filePath)
+		if err != nil {
+			continue
+		}
+
+		scanner := bufio.NewScanner(f)
+		buf := make([]byte, 1024*1024)
+		scanner.Buffer(buf, 10*1024*1024)
+
+		for scanner.Scan() {
+			line := strings.TrimSpace(scanner.Text())
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			fields := strings.Fields(line)
+			if len(fields) > 1 && (fields[0] == "0.0.0.0" || fields[0] == "127.0.0.1") {
+				line = fields[1]
+			}
+			d := normalizeDomain(line)
+			if strings.Contains(d, query) {
+				if _, ok := seen[d]; !ok {
+					seen[d] = struct{}{}
+					results = append(results, DomainSearchResult{
+						Domain:       d,
+						Category:     catID,
+						CategoryName: catName,
+					})
+					if len(results) >= limit {
+						f.Close()
+						return results
+					}
+				}
+			}
+		}
+		f.Close()
+	}
+
+	return results
+}
+
+func (m *Manager) GetCategoryDomainsPaginated(catID string, page, limit int, search string) ([]string, int, error) {
+	domains, err := LoadCategoryDomains(catID)
+	if err != nil {
+		m.mu.RLock()
+		for _, g := range m.customGroups {
+			if g.ID == catID {
+				domains = g.Domains
+				err = nil
+				break
+			}
+		}
+		m.mu.RUnlock()
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+
+	search = strings.ToLower(strings.TrimSpace(search))
+	filtered := make([]string, 0, len(domains))
+	for _, d := range domains {
+		if search == "" || strings.Contains(strings.ToLower(d), search) {
+			filtered = append(filtered, d)
+		}
+	}
+
+	total := len(filtered)
+	if limit <= 0 {
+		limit = 100
+	}
+	if page <= 0 {
+		page = 1
+	}
+
+	start := (page - 1) * limit
+	if start >= total {
+		return []string{}, total, nil
+	}
+	end := start + limit
+	if end > total {
+		end = total
+	}
+
+	return filtered[start:end], total, nil
+}
+
 func (m *Manager) UpdateFeeds() (map[string]int, error) {
-	// Remote feeds mapping (Community high quality feeds)
-	feeds := map[string]string{
-		"adult":        "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn/hosts",
-		"gambling":     "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/gambling/hosts",
-		"malware":      "https://urlhaus.abuse.ch/downloads/hostfile/",
-		"ads_trackers": "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
+	// Remote feeds mapping (Community high quality, active feeds)
+	feeds := map[string][]string{
+		"malware": {
+			"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.medium.txt",
+			"https://phishing.army/download/phishing_army_blocklist_extended.txt",
+		},
+		"adult": {
+			"https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn/hosts",
+		},
+		"gambling": {
+			"https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/gambling/hosts",
+		},
+		"ads_trackers": {
+			"https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
+		},
+		"social_media": {
+			"https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/social/hosts",
+		},
+		"gaming": {
+			"https://raw.githubusercontent.com/neilio/online-games-blocklist/main/online-games-blocklist.txt",
+		},
+		"streaming": {
+			// Rich starter domains loaded automatically in DownloadFeeds
+		},
 	}
 
 	results := make(map[string]int)
-	for catID, url := range feeds {
-		count, err := DownloadFeed(catID, url)
+	for catID, urls := range feeds {
+		count, err := DownloadFeeds(catID, urls)
 		if err == nil {
 			results[catID] = count
 		} else {
-			log.Printf("[WebFilter] Error downloading feed for %s: %v", catID, err)
+			log.Printf("[WebFilter] Error downloading feeds for %s: %v", catID, err)
 		}
 	}
 

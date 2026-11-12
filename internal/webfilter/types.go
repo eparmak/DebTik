@@ -48,6 +48,24 @@ type CustomRule struct {
 	Enabled  bool   `json:"enabled"`
 }
 
+// CustomGroup represents a user-created domain group / custom category
+type CustomGroup struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	Icon        string   `json:"icon,omitempty"`
+	Domains     []string `json:"domains"`
+	CreatedAt   string   `json:"created_at,omitempty"`
+	UpdatedAt   string   `json:"updated_at,omitempty"`
+}
+
+// DomainSearchResult represents a match when searching across category files
+type DomainSearchResult struct {
+	Domain       string `json:"domain"`
+	Category     string `json:"category"`
+	CategoryName string `json:"category_name"`
+}
+
 // CategoryInfo provides metadata and count for a category
 type CategoryInfo struct {
 	ID          string `json:"id"`

@@ -273,8 +273,9 @@ func (s *DNSServer) handleQuery(raw []byte, remoteAddr net.Addr, proto string) [
 	if policy != nil && policy.Enabled && matched {
 		if s.manager.IsPolicyBlockingCategory(policy, category) {
 			atomic.AddUint64(&s.manager.queriesBlocked, 1)
-			s.manager.RecordLog(clientIP, qName, category, policy.Name, "blocked", "category")
-			s.manager.RecordRecentBlock(clientIP, qName, category, policy.Name, "category")
+			catDisplayName := s.manager.GetCategoryDisplayName(category)
+			s.manager.RecordLog(clientIP, qName, catDisplayName, policy.Name, "blocked", "category")
+			s.manager.RecordRecentBlock(clientIP, qName, catDisplayName, policy.Name, "category")
 			return s.buildBlockedResponse(msg, q, clientIP)
 		}
 	}

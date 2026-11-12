@@ -166,6 +166,107 @@ func (s *Server) handleUpdateWebFilterFeeds(w http.ResponseWriter, r *http.Reque
 	})
 }
 
+func (s *Server) handleListWebFilterGroups(w http.ResponseWriter, r *http.Request) {
+	groups := s.webfilterMgr.ListCustomGroups()
+	if groups == nil {
+		groups = []webfilter.CustomGroup{}
+	}
+	writeJSON(w, http.StatusOK, groups)
+}
+
+func (s *Server) handleSaveWebFilterGroup(w http.ResponseWriter, r *http.Request) {
+	var grp webfilter.CustomGroup
+	if err := json.NewDecoder(r.Body).Decode(&grp); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON: " + err.Error()})
+		return
+	}
+
+	if strings.TrimSpace(grp.Name) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Group name is required"})
+		return
+	}
+
+	saved, err := s.webfilterMgr.SaveCustomGroup(grp)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"status": "success",
+		"group":  saved,
+	})
+}
+
+func (s *Server) handleDeleteWebFilterGroup(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing group id"})
+		return
+	}
+
+	if err := s.webfilterMgr.DeleteCustomGroup(id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"status": "success",
+	})
+}
+
+func (s *Server) handleSearchWebFilterDomains(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("q")
+	limit := 50
+	if lStr := r.URL.Query().Get("limit"); lStr != "" {
+		if l, err := strconv.Atoi(lStr); err == nil && l > 0 && l <= 100 {
+			limit = l
+		}
+	}
+
+	results := s.webfilterMgr.SearchDomains(q, limit)
+	if results == nil {
+		results = []webfilter.DomainSearchResult{}
+	}
+	writeJSON(w, http.StatusOK, results)
+}
+
+func (s *Server) handleGetWebFilterCategoryDomains(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing category id"})
+		return
+	}
+
+	page := 1
+	if pStr := r.URL.Query().Get("page"); pStr != "" {
+		if p, err := strconv.Atoi(pStr); err == nil && p > 0 {
+			page = p
+		}
+	}
+	limit := 100
+	if lStr := r.URL.Query().Get("limit"); lStr != "" {
+		if l, err := strconv.Atoi(lStr); err == nil && l > 0 && l <= 500 {
+			limit = l
+		}
+	}
+	q := r.URL.Query().Get("q")
+
+	domains, total, err := s.webfilterMgr.GetCategoryDomainsPaginated(id, page, limit, q)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"category_id": id,
+		"page":        page,
+		"limit":       limit,
+		"total":       total,
+		"domains":     domains,
+	})
+}
+
 func (s *Server) handleWebFilterBlockPagePreview(w http.ResponseWriter, r *http.Request) {
 	domain := r.URL.Query().Get("domain")
 	if domain == "" {

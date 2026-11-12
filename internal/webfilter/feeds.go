@@ -65,45 +65,58 @@ var DefaultStarterDomains = map[string][]string{
 		"chaturbate.com", "onlyfans.com", "stripchat.com", "cam4.com", "bongacams.com",
 		"livejasmin.com", "spankbang.com", "tube8.com", "beeg.com", "brazzers.com",
 		"adultfriendfinder.com", "ashley-madison.com", "fapello.com", "coomer.party",
+		"hqporner.com", "eporner.com", "xhamster.com", "daftsex.com", "rule34.xxx",
+		"tnaflix.com", "thumbzilla.com", "heavy-r.com", "motherless.com", "nuvid.com",
 	},
 	"gambling": {
 		"bet365.com", "bet365.gr", "stoiximan.gr", "pamestoixima.gr", "bwin.com",
 		"bwin.gr", "novibet.gr", "betsson.gr", "betfair.com", "pokerstars.com",
 		"pokerstars.gr", "williamhill.com", "888casino.com", "888poker.com", "unibet.com",
 		"draftkings.com", "fanduel.com", "stake.com", "roobet.com", "betano.com",
-		"parimatch.com", "1xbet.com", "22bet.com", "gg.bet",
+		"parimatch.com", "1xbet.com", "22bet.com", "gg.bet", "netbet.gr",
+		"fonbet.gr", "winmasters.gr", "n1casino.gr", "opap.gr", "opaponline.gr",
+		"casinoly.com", "spinanga.com", "rabona.com", "slotspalace.com", "nomini.com",
 	},
 	"social_media": {
-		"tiktok.com", "tiktokcdn.com", "musical.ly", "byteoversea.com",
-		"facebook.com", "fbcdn.net", "instagram.com", "cdninstagram.com",
-		"threads.net", "twitter.com", "x.com", "twimg.com", "snapchat.com",
-		"reddit.com", "redditmedia.com", "redditstatic.com", "pinterest.com",
-		"tumblr.com", "vk.com", "weibo.com", "badoo.com", "tinder.com",
+		"tiktok.com", "tiktokcdn.com", "musical.ly", "byteoversea.com", "ibytedtos.com",
+		"facebook.com", "fbcdn.net", "facebook.net", "instagram.com", "cdninstagram.com",
+		"threads.net", "twitter.com", "x.com", "twimg.com", "t.co", "snapchat.com", "sc-cdn.net",
+		"reddit.com", "redditmedia.com", "redditstatic.com", "pinterest.com", "pinimg.com",
+		"tumblr.com", "vk.com", "weibo.com", "badoo.com", "tinder.com", "tinderstatic.com",
+		"discord.com", "discordapp.com", "discordapp.net", "telegram.org", "t.me",
+		"linkedin.com", "licdn.com", "bereal.com", "bereal.network", "mastodon.social",
+		"bsky.app", "bsky.social", "clubhouse.com", "quora.com",
 	},
 	"streaming": {
-		"netflix.com", "nflxext.com", "nflxvideo.net", "nflximg.net",
-		"youtube.com", "googlevideo.com", "ytimg.com", "youtu.be",
-		"twitch.tv", "ttvnw.net", "jtvnw.net", "disneyplus.com", "disney-plus.net",
-		"hulu.com", "hbomax.com", "max.com", "spotify.com", "scdn.co",
-		"dailymotion.com", "vimeo.com", "deezer.com", "soundcloud.com",
+		"netflix.com", "nflxext.com", "nflxvideo.net", "nflximg.net", "nflxso.net",
+		"youtube.com", "googlevideo.com", "ytimg.com", "youtu.be", "youtube-nocookie.com",
+		"twitch.tv", "ttvnw.net", "jtvnw.net", "disneyplus.com", "disney-plus.net", "bamgrid.com",
+		"hulu.com", "hbomax.com", "max.com", "spotify.com", "scdn.co", "spoti.fi",
+		"dailymotion.com", "vimeo.com", "vimeocdn.com", "deezer.com", "soundcloud.com", "sndcdn.com",
+		"primevideo.com", "amazonvideo.com", "aiv-cdn.net", "crunchyroll.com", "vrv.co",
+		"peacocktv.com", "paramountplus.com", "apple.tv", "tv.apple.com", "ertflix.gr",
+		"cosmotetvott.gr", "novago.gr", "eon.tv",
 	},
 	"gaming": {
-		"steampowered.com", "steamcommunity.com", "steamstatic.com", "valvesoftware.com",
-		"roblox.com", "rbxcdn.com", "epicgames.com", "unrealengine.com",
-		"riotgames.com", "leagueoflegends.com", "valorantesports.com",
-		"blizzard.com", "battle.net", "ea.com", "origin.com",
-		"playstation.com", "sonyentertainmentnetwork.com", "xbox.com", "xboxlive.com",
+		"steampowered.com", "steamcommunity.com", "steamstatic.com", "valvesoftware.com", "steamserver.net",
+		"roblox.com", "rbxcdn.com", "roblox.cn", "epicgames.com", "unrealengine.com", "fortnite.com",
+		"riotgames.com", "leagueoflegends.com", "valorantesports.com", "playvalorant.com", "riotcdn.net",
+		"blizzard.com", "battle.net", "blz-contentstack.com", "ea.com", "origin.com", "electronicarts.com",
+		"playstation.com", "sonyentertainmentnetwork.com", "playstation.net", "xbox.com", "xboxlive.com",
+		"xboxservices.com", "nintendo.com", "nintendo.net", "ubisoft.com", "ubi.com", "uplay.com",
+		"minecraft.net", "mojang.com", "gog.com", "itch.io", "supercell.com", "brawlstars.com",
 	},
 	"malware": {
 		"malware-traffic-analysis.net", "vxvault.net", "tracker.h3x.eu",
 		"coinhive.com", "crypto-loot.com", "jsecoin.com", "webminepool.com",
-		"doh.cleanbrowsing.org", "dns.quad9.net", // optionally filtered if strict
+		"miner.pr0gramm.com", "monerominer.rocks", "authedmine.com",
 	},
 	"ads_trackers": {
 		"doubleclick.net", "googleadservices.com", "googlesyndication.com",
 		"adservice.google.com", "adnxs.com", "advertising.com", "adroll.com",
 		"criteo.com", "criteo.net", "taboola.com", "outbrain.com",
 		"scorecardresearch.com", "hotjar.com", "quantserve.com",
+		"popads.net", "propellerads.com", "mgid.com", "revcontent.com",
 	},
 }
 
@@ -134,37 +147,34 @@ func LoadCategoryDomains(categoryID string) ([]string, error) {
 
 	var domains []string
 	scanner := bufio.NewScanner(f)
+	buf := make([]byte, 1024*1024)
+	scanner.Buffer(buf, 10*1024*1024)
+
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "!") {
 			continue
 		}
 		// Some lists have IP domain or just domain
 		fields := strings.Fields(line)
-		if len(fields) > 1 {
+		if len(fields) > 1 && (fields[0] == "0.0.0.0" || fields[0] == "127.0.0.1") {
 			line = fields[1]
 		}
 		d := normalizeDomain(line)
-		if d != "" {
+		if d != "" && !strings.Contains(d, " ") && strings.Contains(d, ".") {
 			domains = append(domains, d)
 		}
 	}
 	return domains, scanner.Err()
 }
 
-// DownloadFeed fetches a domain blocklist from a remote URL and updates the category file
-func DownloadFeed(categoryID string, feedURL string) (int, error) {
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Get(feedURL)
-	if err != nil {
-		return 0, fmt.Errorf("fetching feed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("feed server returned HTTP %d", resp.StatusCode)
+// DownloadFeeds fetches domain blocklists from multiple remote URLs, merges & deduplicates them, and updates the category file
+func DownloadFeeds(categoryID string, feedURLs []string) (int, error) {
+	if len(feedURLs) == 0 {
+		return 0, nil
 	}
 
+	client := &http.Client{Timeout: 60 * time.Second}
 	tmpFile := filepath.Join(CategoriesDir, categoryID+".txt.tmp")
 	out, err := os.Create(tmpFile)
 	if err != nil {
@@ -172,28 +182,79 @@ func DownloadFeed(categoryID string, feedURL string) (int, error) {
 	}
 	defer out.Close()
 
-	count := 0
-	scanner := bufio.NewScanner(resp.Body)
 	w := bufio.NewWriter(out)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "!") {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) >= 2 && (fields[0] == "0.0.0.0" || fields[0] == "127.0.0.1") {
-			line = fields[1]
-		}
-		d := normalizeDomain(line)
-		if d != "" && !strings.Contains(d, " ") {
-			_, _ = w.WriteString(d + "\n")
-			count++
+	seen := make(map[string]struct{})
+	totalCount := 0
+
+	// Also always include our rich built-in starter domains so critical domains are never lost
+	if starters, ok := DefaultStarterDomains[categoryID]; ok {
+		for _, s := range starters {
+			d := normalizeDomain(s)
+			if d != "" && !strings.Contains(d, " ") && strings.Contains(d, ".") {
+				if _, exists := seen[d]; !exists {
+					seen[d] = struct{}{}
+					_, _ = w.WriteString(d + "\n")
+					totalCount++
+				}
+			}
 		}
 	}
-	_ = w.Flush()
 
-	destFile := filepath.Join(CategoriesDir, categoryID+".txt")
-	_ = os.Rename(tmpFile, destFile)
-	log.Printf("[WebFilter] Successfully updated category %s with %d domains from %s", categoryID, count, feedURL)
-	return count, nil
+	for _, feedURL := range feedURLs {
+		resp, err := client.Get(feedURL)
+		if err != nil {
+			log.Printf("[WebFilter] Failed to fetch feed %s for category %s: %v", feedURL, categoryID, err)
+			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			log.Printf("[WebFilter] Feed %s returned HTTP %d for category %s", feedURL, resp.StatusCode, categoryID)
+			continue
+		}
+
+		scanner := bufio.NewScanner(resp.Body)
+		buf := make([]byte, 1024*1024)
+		scanner.Buffer(buf, 10*1024*1024)
+
+		feedCount := 0
+		for scanner.Scan() {
+			line := strings.TrimSpace(scanner.Text())
+			if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "!") || strings.HasPrefix(line, ";") {
+				continue
+			}
+			fields := strings.Fields(line)
+			if len(fields) >= 2 && (fields[0] == "0.0.0.0" || fields[0] == "127.0.0.1") {
+				line = fields[1]
+			}
+			d := normalizeDomain(line)
+			if d != "" && !strings.Contains(d, " ") && strings.Contains(d, ".") {
+				if _, exists := seen[d]; !exists {
+					seen[d] = struct{}{}
+					_, _ = w.WriteString(d + "\n")
+					totalCount++
+					feedCount++
+				}
+			}
+		}
+		resp.Body.Close()
+		log.Printf("[WebFilter] Loaded %d unique domains from %s for %s", feedCount, feedURL, categoryID)
+	}
+
+	_ = w.Flush()
+	_ = out.Close()
+
+	if totalCount > 0 {
+		destFile := filepath.Join(CategoriesDir, categoryID+".txt")
+		_ = os.Rename(tmpFile, destFile)
+		log.Printf("[WebFilter] Successfully updated category %s with total %d unique domains", categoryID, totalCount)
+		return totalCount, nil
+	} else {
+		_ = os.Remove(tmpFile)
+		return 0, fmt.Errorf("no domains downloaded for category %s", categoryID)
+	}
+}
+
+// DownloadFeed is a backwards-compatible single feed wrapper
+func DownloadFeed(categoryID string, feedURL string) (int, error) {
+	return DownloadFeeds(categoryID, []string{feedURL})
 }

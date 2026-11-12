@@ -186,13 +186,7 @@ func (m *Manager) CheckBlockedHTTP(host, clientIP, path string) (bool, BlockInfo
 	if matched {
 		pol := m.FindPolicyForClient(clientIP)
 		if pol != nil && pol.Enabled && m.IsPolicyBlockingCategory(pol, cat) {
-			catName := cat
-			for _, c := range BuiltinCategories {
-				if c.ID == cat {
-					catName = c.Name
-					break
-				}
-			}
+			catName := m.GetCategoryDisplayName(cat)
 			return true, BlockInfo{
 				Domain:    h,
 				Category:  catName,

@@ -22694,7 +22694,7 @@ function renderEigrpTopology() {
 
 function switchWfSubTab(tab) {
   state.webfilter.subTab = tab;
-  const tabs = ['policies', 'rules', 'categories', 'logs'];
+  const tabs = ['policies', 'groups', 'rules', 'categories', 'logs'];
   tabs.forEach(t => {
     const btn = document.getElementById(`wf-subtab-btn-${t}`);
     const panel = document.getElementById(`wf-subtab-${t}`);
@@ -22720,17 +22720,19 @@ function switchWfSubTab(tab) {
 
 async function loadWebFilter() {
   try {
-    const [statusRes, settingsRes, policiesRes, rulesRes] = await Promise.all([
+    const [statusRes, settingsRes, policiesRes, rulesRes, groupsRes] = await Promise.all([
       fetch(`${API_BASE}/webfilter/status`).then(r => r.ok ? r.json() : null).catch(() => null),
       fetch(`${API_BASE}/webfilter/settings`).then(r => r.ok ? r.json() : null).catch(() => null),
       fetch(`${API_BASE}/webfilter/policies`).then(r => r.ok ? r.json() : null).catch(() => null),
-      fetch(`${API_BASE}/webfilter/rules`).then(r => r.ok ? r.json() : null).catch(() => null)
+      fetch(`${API_BASE}/webfilter/rules`).then(r => r.ok ? r.json() : null).catch(() => null),
+      fetch(`${API_BASE}/webfilter/groups`).then(r => r.ok ? r.json() : null).catch(() => null)
     ]);
 
     if (statusRes) state.webfilter.status = statusRes;
     if (settingsRes) state.webfilter.settings = settingsRes;
     state.webfilter.policies = Array.isArray(policiesRes) ? policiesRes : [];
     state.webfilter.rules = Array.isArray(rulesRes) ? rulesRes : [];
+    state.webfilter.groups = Array.isArray(groupsRes) ? groupsRes : [];
 
     // Update Telemetry Header
     const st = state.webfilter.status;
@@ -22754,10 +22756,13 @@ async function loadWebFilter() {
 
     const bPolicies = document.getElementById('wf-badge-policies');
     if (bPolicies) bPolicies.innerText = state.webfilter.policies.length;
+    const bGroups = document.getElementById('wf-badge-groups');
+    if (bGroups) bGroups.innerText = state.webfilter.groups.length;
     const bRules = document.getElementById('wf-badge-rules');
     if (bRules) bRules.innerText = state.webfilter.rules.length;
 
     renderWebFilterPolicies();
+    renderWebFilterGroups();
     renderWebFilterRules();
     renderWebFilterCategories();
 
@@ -22794,11 +22799,19 @@ function renderWebFilterPolicies() {
 
   tbody.innerHTML = list.map(p => {
     const catsList = (p.blocked_categories && p.blocked_categories.length) ? p.blocked_categories : (p.categories || []);
-    const cats = catsList.map(c => `
-      <span class="inline-block px-1.5 py-0.5 rounded text-[10px] bg-slate-800 border border-slate-700 text-slate-300 font-sans mr-1 mb-1">
-        ${escapeHtml(catNames[c] || c)}
-      </span>
-    `).join('') || '<span class="text-slate-500 italic">None</span>';
+    const cats = catsList.map(c => {
+      let displayName = catNames[c];
+      if (!displayName) {
+        const grp = (state.webfilter.groups || []).find(g => g.id === c);
+        if (grp) displayName = `${grp.icon || '📁'} ${grp.name}`;
+        else displayName = c;
+      }
+      return `
+        <span class="inline-block px-1.5 py-0.5 rounded text-[10px] bg-slate-800 border border-slate-700 text-slate-300 font-sans mr-1 mb-1">
+          ${escapeHtml(displayName)}
+        </span>
+      `;
+    }).join('') || '<span class="text-slate-500 italic">None</span>';
 
     const targets = [];
     if (p.target_subnets && p.target_subnets.length) {
@@ -22884,15 +22897,7 @@ function renderWebFilterCategories() {
   const container = document.getElementById('wf-categories-grid');
   if (!container) return;
 
-  const cats = state.webfilter.status?.categories || [
-    { id: 'adult', name: 'Adult & Explicit Content', count: 120, description: 'Pornography, adult domains, and explicit content' },
-    { id: 'gambling', name: 'Gambling & Betting', count: 85, description: 'Online casinos, poker, sports betting, and lotteries' },
-    { id: 'social_media', name: 'Social Media', count: 95, description: 'Facebook, Instagram, TikTok, Twitter/X, Snapchat, Reddit' },
-    { id: 'streaming', name: 'Streaming Video', count: 70, description: 'Netflix, YouTube, Disney+, Twitch, Vimeo' },
-    { id: 'gaming', name: 'Online Gaming', count: 65, description: 'Steam, Epic Games, PlayStation Network, Xbox Live, Roblox' },
-    { id: 'malware', name: 'Malware & Phishing', count: 110, description: 'High-risk security threats, botnets, command-and-control' },
-    { id: 'ads_trackers', name: 'Ads & Tracking', count: 150, description: 'Advertising networks, user telemetry, and behavioral profiling' }
-  ];
+  const cats = state.webfilter.status?.categories || [];
 
   container.innerHTML = cats.map(c => {
     // Count how many policies use this category
@@ -22901,22 +22906,412 @@ function renderWebFilterCategories() {
       return pCats.includes(c.id) && p.enabled !== false;
     }).length;
 
+    const count = c.domain_count || c.count || 0;
+
     return `
       <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 flex flex-col justify-between hover:border-slate-700 transition">
         <div>
           <div class="flex items-center justify-between mb-2">
-            <h4 class="text-xs font-bold text-white uppercase tracking-wider">${escapeHtml(c.name)}</h4>
-            <span class="text-[10px] font-mono bg-cyan-950 text-cyan-300 px-2 py-0.5 rounded border border-cyan-800/40 font-bold">${(c.count || 0).toLocaleString()} Domains</span>
+            <h4 class="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+              <span>${c.icon || '📁'}</span>
+              <span>${escapeHtml(c.name)}</span>
+            </h4>
+            <span class="text-[10px] font-mono bg-cyan-950 text-cyan-300 px-2 py-0.5 rounded border border-cyan-800/40 font-bold">${count.toLocaleString()} Domains</span>
           </div>
           <p class="text-[11px] text-slate-400 mb-3">${escapeHtml(c.description || '')}</p>
         </div>
         <div class="pt-3 border-t border-slate-800 flex items-center justify-between text-[11px] font-mono">
-          <span class="text-slate-500">ID: ${escapeHtml(c.id)}</span>
+          <div class="flex items-center gap-2">
+            <span class="text-slate-500">ID: ${escapeHtml(c.id)}</span>
+            <button onclick="openBrowseCategoryDomainsModal('${escapeHtml(c.id)}', '${escapeHtml(c.name)}')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[10px] border border-slate-700">Browse</button>
+          </div>
           <span class="${activeInPolicies > 0 ? 'text-emerald-400 font-bold' : 'text-slate-500'}">
             ${activeInPolicies > 0 ? `Active in ${activeInPolicies} ${activeInPolicies === 1 ? 'Policy' : 'Policies'}` : 'Not Enforced'}
           </span>
         </div>
       </div>
+    `;
+  }).join('');
+}
+
+// ==========================================
+// CUSTOM DOMAIN GROUPS & BROWSER
+// ==========================================
+
+function renderWebFilterGroups() {
+  const tbody = document.getElementById('wf-groups-table-body');
+  const empty = document.getElementById('wf-groups-empty');
+  const badge = document.getElementById('wf-badge-groups');
+  if (!tbody) return;
+
+  const list = state.webfilter.groups || [];
+  if (badge) badge.innerText = list.length;
+
+  if (list.length === 0) {
+    tbody.innerHTML = '';
+    if (empty) empty.classList.remove('hidden');
+    return;
+  }
+  if (empty) empty.classList.add('hidden');
+
+  tbody.innerHTML = list.map(g => {
+    const domainCount = g.domains ? g.domains.length : 0;
+    const activePolicies = (state.webfilter.policies || []).filter(p => {
+      const pCats = (p.blocked_categories && p.blocked_categories.length) ? p.blocked_categories : (p.categories || []);
+      return pCats.includes(g.id) && p.enabled !== false;
+    });
+
+    const activePolicyNames = activePolicies.map(p => p.name).join(', ');
+
+    return `
+      <tr class="hover:bg-slate-800/40 text-slate-300 transition-colors">
+        <td class="py-2.5 px-3">
+          <div class="flex items-center gap-2">
+            <span class="text-base">${g.icon || '📁'}</span>
+            <div>
+              <div class="font-bold text-white">${escapeHtml(g.name)}</div>
+              <div class="text-[10px] text-slate-500 font-mono">ID: ${escapeHtml(g.id)}</div>
+            </div>
+          </div>
+        </td>
+        <td class="py-2.5 px-3 text-xs text-slate-400">${escapeHtml(g.description || '-')}</td>
+        <td class="py-2.5 px-3">
+          <span class="px-2 py-0.5 rounded text-[11px] font-mono bg-cyan-950 text-cyan-300 border border-cyan-800/40 font-bold">
+            ${domainCount.toLocaleString()} Domains
+          </span>
+        </td>
+        <td class="py-2.5 px-3 text-xs">
+          ${activePolicies.length > 0
+            ? `<span class="text-emerald-400 font-semibold" title="${escapeHtml(activePolicyNames)}">${activePolicies.length} Active ${activePolicies.length === 1 ? 'Policy' : 'Policies'}</span>`
+            : `<span class="text-slate-500">Not Enforced</span>`}
+        </td>
+        <td class="py-2.5 px-3 text-right space-x-1 font-sans">
+          <button onclick="openBrowseCategoryDomainsModal('${escapeHtml(g.id)}', '${escapeHtml(g.name)}')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition text-[11px]">View Sites</button>
+          <button onclick="openEditWebFilterGroupModal('${escapeHtml(g.id)}')" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 transition text-[11px]">Edit</button>
+          <button onclick="deleteWebFilterGroup('${escapeHtml(g.id)}')" class="px-2 py-1 rounded bg-slate-800 hover:bg-rose-900/50 text-rose-300 transition text-[11px]">Delete</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+let currentEditingGroupDomains = new Set();
+let groupSearchDebounceTimer = null;
+
+function openAddWebFilterGroupModal() {
+  document.getElementById('wf-group-id').value = '';
+  document.getElementById('wf-group-name').value = '';
+  document.getElementById('wf-group-icon').value = '📁';
+  document.getElementById('wf-group-desc').value = '';
+  document.getElementById('wf-group-extra-domains').value = '';
+  document.getElementById('wf-group-search-db').value = '';
+  document.getElementById('wf-group-search-results').classList.add('hidden');
+  document.getElementById('wf-group-modal-icon-disp').innerText = '📁';
+
+  currentEditingGroupDomains.clear();
+  renderGroupDomainsTags();
+
+  const title = document.getElementById('wf-group-modal-title');
+  if (title) title.innerHTML = `<span>📁</span><span>Create Custom Domain Group</span>`;
+  document.getElementById('modal-webfilter-group').classList.remove('hidden');
+}
+
+function openEditWebFilterGroupModal(id) {
+  const g = (state.webfilter.groups || []).find(item => item.id === id);
+  if (!g) return;
+
+  document.getElementById('wf-group-id').value = g.id;
+  document.getElementById('wf-group-name').value = g.name || '';
+  document.getElementById('wf-group-icon').value = g.icon || '📁';
+  document.getElementById('wf-group-desc').value = g.description || '';
+  document.getElementById('wf-group-extra-domains').value = '';
+  document.getElementById('wf-group-search-db').value = '';
+  document.getElementById('wf-group-search-results').classList.add('hidden');
+  document.getElementById('wf-group-modal-icon-disp').innerText = g.icon || '📁';
+
+  currentEditingGroupDomains = new Set(g.domains || []);
+  renderGroupDomainsTags();
+
+  const title = document.getElementById('wf-group-modal-title');
+  if (title) title.innerHTML = `<span>${g.icon || '📁'}</span><span>Edit Group: ${escapeHtml(g.name)}</span>`;
+  document.getElementById('modal-webfilter-group').classList.remove('hidden');
+}
+
+function closeWebFilterGroupModal() {
+  document.getElementById('modal-webfilter-group').classList.add('hidden');
+}
+
+function renderGroupDomainsTags() {
+  const container = document.getElementById('wf-group-domains-tags');
+  const countEl = document.getElementById('wf-group-domains-count');
+  if (!container) return;
+
+  const list = Array.from(currentEditingGroupDomains);
+  if (countEl) countEl.innerText = list.length;
+
+  if (list.length === 0) {
+    container.innerHTML = '<span class="text-xs text-slate-500 italic p-1">No sites added to group yet. Pick from database above or type in extra domains.</span>';
+    return;
+  }
+
+  // Show up to 100 preview tags
+  const preview = list.slice(0, 100);
+  container.innerHTML = preview.map(d => `
+    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono bg-slate-900 border border-slate-700 text-slate-200">
+      <span>${escapeHtml(d)}</span>
+      <button type="button" onclick="removeDomainFromCurrentGroup('${escapeHtml(d)}')" class="text-slate-400 hover:text-rose-400 font-bold ml-0.5">×</button>
+    </span>
+  `).join('') + (list.length > 100 ? `<span class="text-xs text-slate-400 font-mono self-center px-1">+${list.length - 100} more...</span>` : '');
+}
+
+function addDomainToCurrentGroup(d) {
+  d = (d || '').trim().toLowerCase();
+  if (!d) return;
+  currentEditingGroupDomains.add(d);
+  renderGroupDomainsTags();
+  showToast('Site Added', `${d} added to group`, 'success');
+}
+
+function removeDomainFromCurrentGroup(d) {
+  currentEditingGroupDomains.delete(d);
+  renderGroupDomainsTags();
+}
+
+function clearAllDomainsInGroupModal() {
+  currentEditingGroupDomains.clear();
+  renderGroupDomainsTags();
+}
+
+function searchDatabaseDomainsForGroup(query) {
+  clearTimeout(groupSearchDebounceTimer);
+  const resultsEl = document.getElementById('wf-group-search-results');
+  if (!resultsEl) return;
+
+  query = (query || '').trim().toLowerCase();
+  if (query.length < 2) {
+    resultsEl.classList.add('hidden');
+    resultsEl.innerHTML = '';
+    return;
+  }
+
+  groupSearchDebounceTimer = setTimeout(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/webfilter/domains/search?q=${encodeURIComponent(query)}&limit=25`);
+      if (res.ok) {
+        const matches = await res.json();
+        if (!Array.isArray(matches) || matches.length === 0) {
+          resultsEl.innerHTML = '<div class="p-2.5 text-xs text-slate-500 text-center">No matching domains found in database.</div>';
+          resultsEl.classList.remove('hidden');
+          return;
+        }
+
+        resultsEl.innerHTML = matches.map(m => {
+          const isAlreadyIn = currentEditingGroupDomains.has(m.domain);
+          return `
+            <div class="px-3 py-2 flex items-center justify-between hover:bg-slate-800/80 transition">
+              <div>
+                <span class="text-xs text-white font-mono font-bold">${escapeHtml(m.domain)}</span>
+                <span class="ml-2 text-[10px] px-1.5 py-0.2 rounded bg-slate-800 text-cyan-300 font-sans border border-slate-700">${escapeHtml(m.category_name || m.category)}</span>
+              </div>
+              <button type="button" onclick="addDomainToCurrentGroup('${escapeHtml(m.domain)}')" class="px-2 py-0.5 rounded text-[10px] font-bold ${isAlreadyIn ? 'bg-slate-800 text-slate-500 cursor-default' : 'bg-emerald-600 hover:bg-emerald-500 text-white'}">
+                ${isAlreadyIn ? '✓ Added' : '+ Add'}
+              </button>
+            </div>
+          `;
+        }).join('');
+        resultsEl.classList.remove('hidden');
+      }
+    } catch (err) {
+      console.error('Failed to search domains:', err);
+    }
+  }, 250);
+}
+
+async function saveWebFilterGroup(e) {
+  e.preventDefault();
+  const id = document.getElementById('wf-group-id').value.trim();
+  const name = document.getElementById('wf-group-name').value.trim();
+  const icon = document.getElementById('wf-group-icon').value.trim() || '📁';
+  const description = document.getElementById('wf-group-desc').value.trim();
+  const extraText = document.getElementById('wf-group-extra-domains').value;
+
+  if (!name) {
+    showToast('Validation Error', 'Group name is required', 'error');
+    return;
+  }
+
+  // Parse extra domains from textarea
+  const extraDomains = extraText.split(/[\r\n,]+/)
+    .map(d => d.trim().toLowerCase())
+    .filter(d => d && !d.startsWith('#') && !d.startsWith('!'));
+
+  for (const d of extraDomains) {
+    currentEditingGroupDomains.add(d);
+  }
+
+  const payload = {
+    id,
+    name,
+    icon,
+    description,
+    domains: Array.from(currentEditingGroupDomains)
+  };
+
+  try {
+    const res = await fetch(`${API_BASE}/webfilter/groups`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      showToast('Error', err.error || 'Failed to save group', 'error');
+      return;
+    }
+
+    closeWebFilterGroupModal();
+    showToast('Group Saved', `Domain group "${name}" saved (${payload.domains.length} domains)`, 'success');
+    await loadWebFilter();
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function deleteWebFilterGroup(id) {
+  const g = (state.webfilter.groups || []).find(item => item.id === id);
+  const name = g ? g.name : id;
+
+  if (!confirm(`Are you sure you want to delete custom group "${name}"? Any policy enforcing it will no longer block its domains.`)) {
+    return;
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/webfilter/groups/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      showToast('Error', err.error || 'Failed to delete group', 'error');
+      return;
+    }
+
+    showToast('Group Deleted', `Group "${name}" removed`, 'success');
+    await loadWebFilter();
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+// --- DOMAIN BROWSER MODAL ---
+
+let currentBrowseCategoryId = '';
+let currentBrowsePage = 1;
+let browseSearchDebounce = null;
+
+async function openBrowseCategoryDomainsModal(id, name) {
+  currentBrowseCategoryId = id;
+  currentBrowsePage = 1;
+
+  document.getElementById('wf-browse-title').innerText = `Browse Domains: ${name}`;
+  document.getElementById('wf-browse-search').value = '';
+  document.getElementById('modal-webfilter-browse-domains').classList.remove('hidden');
+
+  await loadBrowsePage();
+}
+
+function closeBrowseCategoryDomainsModal() {
+  document.getElementById('modal-webfilter-browse-domains').classList.add('hidden');
+}
+
+function debounceBrowseSearch() {
+  clearTimeout(browseSearchDebounce);
+  browseSearchDebounce = setTimeout(() => {
+    currentBrowsePage = 1;
+    loadBrowsePage();
+  }, 250);
+}
+
+function prevBrowsePage() {
+  if (currentBrowsePage > 1) {
+    currentBrowsePage--;
+    loadBrowsePage();
+  }
+}
+
+function nextBrowsePage() {
+  currentBrowsePage++;
+  loadBrowsePage();
+}
+
+async function loadBrowsePage() {
+  const listEl = document.getElementById('wf-browse-list');
+  const emptyEl = document.getElementById('wf-browse-empty');
+  const subtitleEl = document.getElementById('wf-browse-subtitle');
+  const pageInd = document.getElementById('wf-browse-page-indicator');
+  const btnPrev = document.getElementById('wf-browse-btn-prev');
+  const btnNext = document.getElementById('wf-browse-btn-next');
+  if (!listEl) return;
+
+  const search = (document.getElementById('wf-browse-search')?.value || '').trim();
+  const url = `${API_BASE}/webfilter/categories/${encodeURIComponent(currentBrowseCategoryId)}/domains?page=${currentBrowsePage}&limit=60${search ? '&q=' + encodeURIComponent(search) : ''}`;
+
+  try {
+    const res = await fetch(url);
+    if (res.ok) {
+      const data = await res.json();
+      const domains = data.domains || [];
+      const total = data.total || 0;
+      const totalPages = Math.ceil(total / 60) || 1;
+
+      if (subtitleEl) subtitleEl.innerText = `${total.toLocaleString()} domains matching filter`;
+      if (pageInd) pageInd.innerText = `Page ${currentBrowsePage} of ${totalPages}`;
+      if (btnPrev) btnPrev.disabled = currentBrowsePage <= 1;
+      if (btnNext) btnNext.disabled = currentBrowsePage >= totalPages;
+
+      if (domains.length === 0) {
+        listEl.innerHTML = '';
+        if (emptyEl) emptyEl.classList.remove('hidden');
+        return;
+      }
+      if (emptyEl) emptyEl.classList.add('hidden');
+
+      listEl.innerHTML = domains.map(d => `
+        <div class="p-1.5 rounded bg-slate-950/70 border border-slate-800 text-slate-300 truncate hover:text-white hover:border-slate-700 transition" title="${escapeHtml(d)}">
+          ${escapeHtml(d)}
+        </div>
+      `).join('');
+    }
+  } catch (err) {
+    console.error('Failed to load category domains:', err);
+  }
+}
+
+function renderPolicyCustomGroupsCheckboxes(activeCats = new Set()) {
+  const container = document.getElementById('wf-policy-custom-groups-list');
+  const section = document.getElementById('wf-policy-custom-groups-section');
+  if (!container || !section) return;
+
+  const groups = state.webfilter.groups || [];
+  if (groups.length === 0) {
+    section.classList.add('hidden');
+    container.innerHTML = '';
+    return;
+  }
+  section.classList.remove('hidden');
+
+  container.innerHTML = groups.map(g => {
+    const isChecked = activeCats.has(g.id);
+    return `
+      <label class="flex items-center gap-2 p-1.5 rounded hover:bg-slate-800/50 cursor-pointer border border-slate-800/60 bg-slate-900/40">
+        <input type="checkbox" name="wf-cat" value="${escapeHtml(g.id)}" ${isChecked ? 'checked' : ''} class="rounded bg-slate-900 border-slate-700 text-cyan-500 focus:ring-0">
+        <span class="flex items-center gap-1.5 truncate">
+          <span>${g.icon || '📁'}</span>
+          <span class="font-bold text-white">${escapeHtml(g.name)}</span>
+          <span class="text-[10px] text-slate-400 font-mono">(${g.domains ? g.domains.length : 0})</span>
+        </span>
+      </label>
     `;
   }).join('');
 }
@@ -23044,6 +23439,7 @@ function openAddWebFilterPolicyModal() {
   document.getElementById('wf-policy-comment').value = '';
 
   document.querySelectorAll('input[name="wf-cat"]').forEach(cb => { cb.checked = false; });
+  renderPolicyCustomGroupsCheckboxes(new Set());
   document.getElementById('wf-policy-sched-enabled').checked = false;
   toggleWebFilterSchedInputs();
 
@@ -23067,6 +23463,7 @@ function openEditWebFilterPolicyModal(id) {
 
   const catsList = (p.blocked_categories && p.blocked_categories.length) ? p.blocked_categories : (p.categories || []);
   const activeCats = new Set(catsList);
+  renderPolicyCustomGroupsCheckboxes(activeCats);
   document.querySelectorAll('input[name="wf-cat"]').forEach(cb => {
     cb.checked = activeCats.has(cb.value);
   });

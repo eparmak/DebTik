@@ -30,11 +30,13 @@ func NewDomainTrie() *DomainTrie {
 	}
 }
 
-// normalizeDomain strips protocols, trailing dots, wildcards, ports, and converts to lowercase
+// normalizeDomain strips protocols, trailing dots, wildcards, ports, adblock syntax, and converts to lowercase
 func normalizeDomain(d string) string {
 	d = strings.ToLower(strings.TrimSpace(d))
 	d = strings.TrimPrefix(d, "http://")
 	d = strings.TrimPrefix(d, "https://")
+	d = strings.TrimPrefix(d, "||")
+	d = strings.TrimSuffix(d, "^")
 	if idx := strings.Index(d, "/"); idx != -1 {
 		d = d[:idx]
 	}
