@@ -161,11 +161,10 @@ func (m *Manager) applyLocked() (result error) {
 		sb.WriteString(fmt.Sprintf("server=%s\n", s))
 	}
 
-	// Domain
+	// Domain (used for DHCP search domain and host expansion, do not restrict forwarding with local=)
 	domain := strings.TrimSpace(m.settings.Domain)
 	if domain != "" {
 		sb.WriteString(fmt.Sprintf("\ndomain=%s\n", domain))
-		sb.WriteString(fmt.Sprintf("local=/%s/\n", domain))
 	}
 
 	// Remote requests & Listen Addresses restriction
