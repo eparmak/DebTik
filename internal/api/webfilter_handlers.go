@@ -160,9 +160,16 @@ func (s *Server) handleUpdateWebFilterFeeds(w http.ResponseWriter, r *http.Reque
 		_, _ = s.webfilterMgr.UpdateFeeds()
 	}()
 
+	totalDomains := 0
+	if s.webfilterMgr != nil {
+		status := s.webfilterMgr.GetStatus()
+		totalDomains = status.TotalDomains
+	}
+
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"status":  "success",
-		"message": "Feed update started in background",
+		"status":        "success",
+		"message":       "Feed update started in background",
+		"total_domains": totalDomains,
 	})
 }
 
