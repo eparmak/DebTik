@@ -23740,19 +23740,222 @@ async function saveWebFilterSettings(e) {
   }
 }
 
+let feedSyncPollInterval = null;
+let lastFeedSyncLogs = [];
+
+function openFeedSyncModal() {
+  const modal = document.getElementById('modal-webfilter-feed-sync');
+  if (modal) {
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+}
+
+function closeFeedSyncModal() {
+  const modal = document.getElementById('modal-webfilter-feed-sync');
+  if (modal) {
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+  }
+}
+
 async function triggerFeedUpdate() {
-  showToast('Updating', 'Synchronizing threat and category feeds...', 'info');
+  openFeedSyncModal();
+  startFeedSync();
+}
+
+async function startManualFeedUpdate() {
+  startFeedSync();
+}
+
+async function startFeedSync() {
+  const btnRestart = document.getElementById('wf-sync-btn-restart');
+  if (btnRestart) btnRestart.classList.add('hidden');
+
   try {
-    const res = await fetch(`${API_BASE}/webfilter/feeds/update`, { method: 'POST' });
-    if (!res.ok) {
-      showToast('Error', 'Feed update failed', 'error');
-      return;
-    }
+    await fetch(`${API_BASE}/webfilter/feeds/update`, { method: 'POST' });
+  } catch (e) {
+    console.error('Trigger feed update failed', e);
+  }
+
+  // Start polling
+  if (feedSyncPollInterval) clearInterval(feedSyncPollInterval);
+  await pollFeedSyncProgress();
+  feedSyncPollInterval = setInterval(pollFeedSyncProgress, 600);
+}
+
+async function pollFeedSyncProgress() {
+  try {
+    const res = await fetch(`${API_BASE}/webfilter/feeds/progress`);
+    if (!res.ok) return;
     const data = await res.json();
-    showToast('Feeds Updated', `${data.total_domains || 0} domains loaded into Trie`, 'success');
-    await loadWebFilter();
-  } catch (err) {
-    showToast('Error', err.message, 'error');
+    renderFeedSyncProgress(data);
+
+    if (data && data.running === false && data.percent >= 100) {
+      if (feedSyncPollInterval) {
+        clearInterval(feedSyncPollInterval);
+        feedSyncPollInterval = null;
+      }
+      const btnRestart = document.getElementById('wf-sync-btn-restart');
+      if (btnRestart) btnRestart.classList.remove('hidden');
+      loadWebFilter();
+    }
+  } catch (e) {
+    console.error('Failed to poll feed sync progress', e);
+  }
+}
+
+function renderFeedSyncProgress(data) {
+  if (!data) return;
+
+  const badge = document.getElementById('wf-sync-status-badge');
+  const actionText = document.getElementById('wf-sync-current-action');
+  const percentText = document.getElementById('wf-sync-percent-text');
+  const progressBar = document.getElementById('wf-sync-progressbar');
+  const metricDomains = document.getElementById('wf-sync-metric-domains');
+  const metricSources = document.getElementById('wf-sync-metric-sources');
+  const metricCats = document.getElementById('wf-sync-metric-categories');
+  const catList = document.getElementById('wf-sync-categories-list');
+  const logsConsole = document.getElementById('wf-sync-logs-console');
+  const elapsedText = document.getElementById('wf-sync-elapsed-time');
+
+  const percent = data.percent || 0;
+  if (percentText) percentText.innerText = `${percent}%`;
+  if (progressBar) progressBar.style.width = `${percent}%`;
+
+  if (data.started_at && elapsedText) {
+    elapsedText.innerText = `Started: ${data.started_at}` + (data.finished_at ? ` • Finished: ${data.finished_at}` : '');
+  }
+
+  if (badge) {
+    if (data.running) {
+      badge.className = 'text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 animate-pulse';
+      badge.innerText = 'Syncing...';
+    } else if (data.percent >= 100) {
+      badge.className = 'text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+      badge.innerText = 'Completed';
+    } else {
+      badge.className = 'text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700';
+      badge.innerText = 'Idle';
+    }
+  }
+
+  if (actionText) {
+    if (data.running) {
+      if (data.current_feed) {
+        actionText.innerText = `Syncing: ${data.current_feed}`;
+      } else if (data.current_category) {
+        actionText.innerText = `Processing category: ${data.current_category}`;
+      } else {
+        actionText.innerText = 'Synchronizing feeds...';
+      }
+    } else if (data.percent >= 100) {
+      actionText.innerText = 'Synchronization completed successfully!';
+    } else {
+      actionText.innerText = 'Ready to synchronize';
+    }
+  }
+
+  let totalSrcCount = 0;
+  let doneSrcCount = 0;
+  let doneCatCount = 0;
+  const categories = data.categories || [];
+
+  categories.forEach(cat => {
+    if (cat.status === 'done') doneCatCount++;
+    (cat.sources || []).forEach(src => {
+      totalSrcCount++;
+      if (src.status === 'done' || src.status === 'error') doneSrcCount++;
+    });
+  });
+
+  if (metricDomains) {
+    metricDomains.innerText = (data.total_domains || 0).toLocaleString();
+  }
+  if (metricSources) {
+    metricSources.innerText = `${doneSrcCount} / ${totalSrcCount || 16}`;
+  }
+  if (metricCats) {
+    metricCats.innerText = `${doneCatCount} / ${categories.length || 7}`;
+  }
+
+  // Render categories and feeds
+  if (catList && categories.length > 0) {
+    catList.innerHTML = categories.map(cat => {
+      let catStatusBadge = '';
+      if (cat.status === 'done') {
+        catStatusBadge = `<span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono">Done (${(cat.total_domains || 0).toLocaleString()} domains)</span>`;
+      } else if (cat.status === 'syncing') {
+        catStatusBadge = `<span class="text-[10px] px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 animate-pulse font-mono">Syncing...</span>`;
+      } else if (cat.status === 'error') {
+        catStatusBadge = `<span class="text-[10px] px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 font-mono">Error</span>`;
+      } else {
+        catStatusBadge = `<span class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-mono">Pending</span>`;
+      }
+
+      const sourcesHtml = (cat.sources || []).map(src => {
+        let srcStatus = '';
+        if (src.status === 'done') {
+          srcStatus = `<span class="text-emerald-400 font-mono font-semibold">+${(src.domains || 0).toLocaleString()} domains</span> <span class="text-slate-500 text-[10px]">(${src.time_ms || 0}ms)</span>`;
+        } else if (src.status === 'syncing') {
+          srcStatus = `<span class="text-cyan-400 font-mono animate-pulse flex items-center gap-1"><span>🔄</span> Downloading...</span>`;
+        } else if (src.status === 'error') {
+          srcStatus = `<span class="text-rose-400 font-mono text-[10px]" title="${escapeHtml(src.error || '')}">❌ Failed</span>`;
+        } else {
+          srcStatus = `<span class="text-slate-500 font-mono text-[10px]">⏳ Queued</span>`;
+        }
+
+        return `
+          <div class="flex items-center justify-between py-1.5 px-3 rounded-lg bg-slate-900/60 border border-slate-800/60 text-xs">
+            <div class="flex items-center gap-2 truncate pr-2">
+              <span class="text-slate-300 font-medium truncate">${escapeHtml(src.name)}</span>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              ${srcStatus}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div class="bg-slate-950/40 border border-slate-800/80 rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="text-base">${cat.icon || '📁'}</span>
+              <span class="text-xs font-bold text-white">${escapeHtml(cat.category_name)}</span>
+            </div>
+            ${catStatusBadge}
+          </div>
+          <div class="space-y-1.5 pt-1">
+            ${sourcesHtml}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // Render logs
+  if (logsConsole && data.logs && data.logs.length > 0) {
+    lastFeedSyncLogs = data.logs;
+    const wasAtBottom = (logsConsole.scrollHeight - logsConsole.scrollTop) <= (logsConsole.clientHeight + 25);
+    logsConsole.innerHTML = data.logs.map(line => {
+      let colorClass = 'text-slate-300';
+      if (line.includes('✅') || line.includes('🎉')) colorClass = 'text-emerald-400';
+      else if (line.includes('⚠️') || line.includes('❌')) colorClass = 'text-rose-400';
+      else if (line.includes('🔄') || line.includes('Starting') || line.includes('Fetching')) colorClass = 'text-cyan-300';
+      return `<div class="${colorClass}">${escapeHtml(line)}</div>`;
+    }).join('');
+    if (wasAtBottom || data.running) {
+      logsConsole.scrollTop = logsConsole.scrollHeight;
+    }
+  }
+}
+
+function copyFeedSyncLogs() {
+  if (lastFeedSyncLogs && lastFeedSyncLogs.length > 0) {
+    navigator.clipboard.writeText(lastFeedSyncLogs.join('\n'))
+      .then(() => showToast('Copied', 'Feed sync logs copied to clipboard', 'success'))
+      .catch(() => showToast('Error', 'Failed to copy to clipboard', 'error'));
   }
 }
 

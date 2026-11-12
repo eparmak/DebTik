@@ -42,6 +42,9 @@ type Manager struct {
 	logMu          sync.RWMutex
 	queriesTotal   uint64
 	queriesBlocked uint64
+
+	feedMu       sync.RWMutex
+	feedProgress FeedSyncProgress
 }
 
 func NewManager() *Manager {
@@ -945,55 +948,204 @@ func (m *Manager) GetCategoryDomainsPaginated(catID string, page, limit int, sea
 	return filtered[start:end], total, nil
 }
 
+// GetFeedSyncProgress returns the current threat feed synchronization status
+func (m *Manager) GetFeedSyncProgress() FeedSyncProgress {
+	m.feedMu.RLock()
+	defer m.feedMu.RUnlock()
+	return m.feedProgress
+}
+
+// UpdateFeeds synchronizes threat intelligence feeds across all built-in categories
 func (m *Manager) UpdateFeeds() (map[string]int, error) {
-	// Remote feeds mapping (Community high quality, active feeds)
-	feeds := map[string][]string{
-		"malware": {
-			"https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.medium.txt",
-			"https://phishing.army/download/phishing_army_blocklist_extended.txt",
-			"https://raw.githubusercontent.com/blocklistproject/Lists/master/phishing.txt",
-		},
-		"adult": {
-			"https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn/hosts",
-			"https://raw.githubusercontent.com/blocklistproject/Lists/master/porn.txt",
-		},
-		"gambling": {
-			"https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/gambling/hosts",
-			"https://raw.githubusercontent.com/blocklistproject/Lists/master/gambling.txt",
-			"https://raw.githubusercontent.com/olbat/ut1-blacklists/master/blacklists/gambling/domains",
-		},
-		"ads_trackers": {
-			"https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
-			"https://raw.githubusercontent.com/blocklistproject/Lists/master/tracking.txt",
-		},
-		"social_media": {
-			"https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/social/hosts",
-			"https://raw.githubusercontent.com/olbat/ut1-blacklists/master/blacklists/social_networks/domains",
-		},
-		"gaming": {
-			"https://raw.githubusercontent.com/olbat/ut1-blacklists/master/blacklists/games/domains",
-			"https://raw.githubusercontent.com/neilio/online-games-blocklist/main/online-games-blocklist.txt",
-		},
-		"streaming": {
-			"https://raw.githubusercontent.com/olbat/ut1-blacklists/master/blacklists/audio-video/domains",
-			"https://raw.githubusercontent.com/tammo2701/StreamNoAds/main/adblock-streaming-services",
-		},
+	m.feedMu.Lock()
+	if m.feedProgress.Running {
+		m.feedMu.Unlock()
+		return nil, fmt.Errorf("feed synchronization already in progress")
 	}
 
-	results := make(map[string]int)
-	for catID, urls := range feeds {
-		count, err := DownloadFeeds(catID, urls)
-		if err == nil {
-			results[catID] = count
-		} else {
-			log.Printf("[WebFilter] Error downloading feeds for %s: %v", catID, err)
+	totalSources := 0
+	var categories []CategorySyncInfo
+	for _, cat := range DefaultCategoryFeeds {
+		totalSources += len(cat.Sources)
+		var srcInfos []FeedSourceInfo
+		for _, src := range cat.Sources {
+			srcInfos = append(srcInfos, FeedSourceInfo{
+				Name:   src.Name,
+				URL:    src.URL,
+				Status: "pending",
+			})
 		}
+		categories = append(categories, CategorySyncInfo{
+			CategoryID:   cat.CategoryID,
+			CategoryName: cat.CategoryName,
+			Icon:         cat.Icon,
+			Status:       "pending",
+			TotalDomains: 0,
+			Sources:      srcInfos,
+		})
 	}
+
+	m.feedProgress = FeedSyncProgress{
+		Running:      true,
+		StartedAt:    time.Now().Format("2006-01-02 15:04:05"),
+		FinishedAt:   "",
+		TotalDomains: 0,
+		Percent:      0,
+		Categories:   categories,
+		Logs: []string{
+			fmt.Sprintf("[%s] Threat Feed Synchronizer started. Tracking %d categories and %d intelligence sources.",
+				time.Now().Format("15:04:05"), len(DefaultCategoryFeeds), totalSources),
+		},
+	}
+	m.feedMu.Unlock()
+
+	completedSources := 0
+	results := make(map[string]int)
+
+	for catIdx, cat := range DefaultCategoryFeeds {
+		m.feedMu.Lock()
+		m.feedProgress.CurrentCat = cat.CategoryID
+		m.feedProgress.Categories[catIdx].Status = "syncing"
+		m.feedProgress.Logs = append(m.feedProgress.Logs,
+			fmt.Sprintf("[%s] [%s] Starting category synchronization...", time.Now().Format("15:04:05"), cat.CategoryName))
+		m.feedMu.Unlock()
+
+		tmpFile := filepath.Join(CategoriesDir, cat.CategoryID+".txt.tmp")
+		out, err := os.Create(tmpFile)
+		if err != nil {
+			m.feedMu.Lock()
+			m.feedProgress.Categories[catIdx].Status = "error"
+			m.feedProgress.Logs = append(m.feedProgress.Logs,
+				fmt.Sprintf("[%s] ❌ Could not create temporary file for %s: %v", time.Now().Format("15:04:05"), cat.CategoryID, err))
+			m.feedMu.Unlock()
+			continue
+		}
+
+		w := bufio.NewWriter(out)
+		seen := make(map[string]struct{})
+
+		// Include built-in starter domains
+		if starters, ok := DefaultStarterDomains[cat.CategoryID]; ok {
+			for _, s := range starters {
+				d := normalizeDomain(s)
+				if d != "" && !strings.Contains(d, " ") && strings.Contains(d, ".") {
+					if _, exists := seen[d]; !exists {
+						seen[d] = struct{}{}
+						_, _ = w.WriteString(d + "\n")
+					}
+				}
+			}
+		}
+
+		for srcIdx, src := range cat.Sources {
+			m.feedMu.Lock()
+			m.feedProgress.CurrentFeed = src.Name
+			m.feedProgress.Categories[catIdx].Sources[srcIdx].Status = "syncing"
+			m.feedProgress.Logs = append(m.feedProgress.Logs,
+				fmt.Sprintf("[%s] [%s] Fetching source: %s...", time.Now().Format("15:04:05"), cat.CategoryName, src.Name))
+			m.feedMu.Unlock()
+
+			t0 := time.Now()
+			added, fetchErr := DownloadSourceStream(w, seen, src.URL)
+			elapsedMs := time.Since(t0).Milliseconds()
+
+			completedSources++
+			percent := 0
+			if totalSources > 0 {
+				percent = int((completedSources * 90) / totalSources)
+			}
+
+			m.feedMu.Lock()
+			m.feedProgress.Percent = percent
+			if fetchErr != nil {
+				m.feedProgress.Categories[catIdx].Sources[srcIdx].Status = "error"
+				m.feedProgress.Categories[catIdx].Sources[srcIdx].Error = fetchErr.Error()
+				m.feedProgress.Categories[catIdx].Sources[srcIdx].TimeMs = elapsedMs
+				m.feedProgress.Logs = append(m.feedProgress.Logs,
+					fmt.Sprintf("[%s] ⚠️ [%s] Failed %s (%dms): %v", time.Now().Format("15:04:05"), cat.CategoryName, src.Name, elapsedMs, fetchErr))
+			} else {
+				m.feedProgress.Categories[catIdx].Sources[srcIdx].Status = "done"
+				m.feedProgress.Categories[catIdx].Sources[srcIdx].Domains = added
+				m.feedProgress.Categories[catIdx].Sources[srcIdx].TimeMs = elapsedMs
+				m.feedProgress.Logs = append(m.feedProgress.Logs,
+					fmt.Sprintf("[%s] ✅ [%s] %s: +%d domains (%dms)", time.Now().Format("15:04:05"), cat.CategoryName, src.Name, added, elapsedMs))
+			}
+			m.feedMu.Unlock()
+		}
+
+		_ = w.Flush()
+		_ = out.Close()
+
+		catTotal := len(seen)
+		if catTotal > 0 {
+			destFile := filepath.Join(CategoriesDir, cat.CategoryID+".txt")
+			_ = os.Rename(tmpFile, destFile)
+		} else {
+			_ = os.Remove(tmpFile)
+		}
+
+		results[cat.CategoryID] = catTotal
+
+		m.feedMu.Lock()
+		m.feedProgress.Categories[catIdx].Status = "done"
+		m.feedProgress.Categories[catIdx].TotalDomains = catTotal
+		m.feedProgress.TotalDomains += catTotal
+		m.feedProgress.Logs = append(m.feedProgress.Logs,
+			fmt.Sprintf("[%s] 📁 [%s] Category complete with %d deduplicated domains", time.Now().Format("15:04:05"), cat.CategoryName, catTotal))
+		m.feedMu.Unlock()
+	}
+
+	m.feedMu.Lock()
+	m.feedProgress.CurrentCat = ""
+	m.feedProgress.CurrentFeed = "Compiling into In-Memory Domain Trie..."
+	m.feedProgress.Percent = 95
+	m.feedProgress.Logs = append(m.feedProgress.Logs,
+		fmt.Sprintf("[%s] 🔄 Compiling and activating domains in memory Trie...", time.Now().Format("15:04:05")))
+	m.feedMu.Unlock()
 
 	m.mu.Lock()
 	m.settings.LastUpdate = time.Now().Format("2006-01-02 15:04:05")
 	m.mu.Unlock()
 
 	_ = m.Apply()
+
+	// If service is disabled, Trie might not have reloaded via Apply
+	m.mu.RLock()
+	enabled := m.settings.Enabled
+	m.mu.RUnlock()
+	if !enabled {
+		m.mu.Lock()
+		if m.trie == nil {
+			m.trie = NewDomainTrie()
+		} else {
+			m.trie.Clear()
+		}
+		for _, cat := range BuiltinCategories {
+			domains, err := LoadCategoryDomains(cat.ID)
+			if err == nil {
+				for _, d := range domains {
+					m.trie.Insert(d, cat.ID)
+				}
+			}
+		}
+		m.mu.Unlock()
+	}
+
+	trieTotal := 0
+	if m.trie != nil {
+		trieTotal = m.trie.Count()
+	}
+
+	m.feedMu.Lock()
+	m.feedProgress.Running = false
+	m.feedProgress.Percent = 100
+	m.feedProgress.CurrentFeed = ""
+	m.feedProgress.TotalDomains = trieTotal
+	m.feedProgress.FinishedAt = time.Now().Format("2006-01-02 15:04:05")
+	m.feedProgress.Logs = append(m.feedProgress.Logs,
+		fmt.Sprintf("[%s] 🎉 All threat feeds synchronized successfully! Trie active with %d unique domains.",
+			time.Now().Format("15:04:05"), trieTotal))
+	m.feedMu.Unlock()
+
 	return results, nil
 }

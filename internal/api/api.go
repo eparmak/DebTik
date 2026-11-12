@@ -649,6 +649,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/webfilter/categories/{id}/domains", s.handleGetWebFilterCategoryDomains)
 	s.mux.HandleFunc("GET /api/webfilter/logs", s.handleGetWebFilterLogs)
 	s.mux.HandleFunc("POST /api/webfilter/feeds/update", s.handleUpdateWebFilterFeeds)
+	s.mux.HandleFunc("GET /api/webfilter/feeds/progress", s.handleGetWebFilterFeedsProgress)
 	s.mux.HandleFunc("GET /api/webfilter/blockpage/preview", s.handleWebFilterBlockPagePreview)
 
 	// Web UI Static Files

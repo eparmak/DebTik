@@ -166,6 +166,17 @@ func (s *Server) handleUpdateWebFilterFeeds(w http.ResponseWriter, r *http.Reque
 	})
 }
 
+func (s *Server) handleGetWebFilterFeedsProgress(w http.ResponseWriter, r *http.Request) {
+	if s.webfilterMgr == nil {
+		writeJSON(w, http.StatusOK, webfilter.FeedSyncProgress{
+			Running: false,
+		})
+		return
+	}
+	progress := s.webfilterMgr.GetFeedSyncProgress()
+	writeJSON(w, http.StatusOK, progress)
+}
+
 func (s *Server) handleListWebFilterGroups(w http.ResponseWriter, r *http.Request) {
 	groups := s.webfilterMgr.ListCustomGroups()
 	if groups == nil {

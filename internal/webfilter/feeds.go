@@ -258,3 +258,170 @@ func DownloadFeeds(categoryID string, feedURLs []string) (int, error) {
 func DownloadFeed(categoryID string, feedURL string) (int, error) {
 	return DownloadFeeds(categoryID, []string{feedURL})
 }
+
+// FeedDefinition describes a category and its curated remote sources
+type FeedDefinition struct {
+	CategoryID   string
+	CategoryName string
+	Icon         string
+	Sources      []FeedSourceDef
+}
+
+// FeedSourceDef defines a single remote threat feed
+type FeedSourceDef struct {
+	Name string
+	URL  string
+}
+
+// DefaultCategoryFeeds lists all curated feeds for the 7 standard categories
+var DefaultCategoryFeeds = []FeedDefinition{
+	{
+		CategoryID:   "malware",
+		CategoryName: "Malware & Phishing",
+		Icon:         "🛡️",
+		Sources: []FeedSourceDef{
+			{Name: "HaGeZi Threat Intelligence (TIF Medium)", URL: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.medium.txt"},
+			{Name: "Phishing Army (Extended Feed)", URL: "https://phishing.army/download/phishing_army_blocklist_extended.txt"},
+			{Name: "BlocklistProject Phishing", URL: "https://raw.githubusercontent.com/blocklistproject/Lists/master/phishing.txt"},
+		},
+	},
+	{
+		CategoryID:   "adult",
+		CategoryName: "Adult & Pornography",
+		Icon:         "🔞",
+		Sources: []FeedSourceDef{
+			{Name: "StevenBlack Adult Hosts", URL: "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn/hosts"},
+			{Name: "BlocklistProject Porn List", URL: "https://raw.githubusercontent.com/blocklistproject/Lists/master/porn.txt"},
+		},
+	},
+	{
+		CategoryID:   "gambling",
+		CategoryName: "Gambling & Betting",
+		Icon:         "🎲",
+		Sources: []FeedSourceDef{
+			{Name: "StevenBlack Gambling Hosts", URL: "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/gambling/hosts"},
+			{Name: "BlocklistProject Gambling List", URL: "https://raw.githubusercontent.com/blocklistproject/Lists/master/gambling.txt"},
+			{Name: "UT1 Toulouse University Gambling", URL: "https://raw.githubusercontent.com/olbat/ut1-blacklists/master/blacklists/gambling/domains"},
+		},
+	},
+	{
+		CategoryID:   "ads_trackers",
+		CategoryName: "Ads & Tracking",
+		Icon:         "📢",
+		Sources: []FeedSourceDef{
+			{Name: "StevenBlack Unified Hosts", URL: "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"},
+			{Name: "BlocklistProject Tracking List", URL: "https://raw.githubusercontent.com/blocklistproject/Lists/master/tracking.txt"},
+		},
+	},
+	{
+		CategoryID:   "social_media",
+		CategoryName: "Social Media & Networks",
+		Icon:         "📱",
+		Sources: []FeedSourceDef{
+			{Name: "StevenBlack Social Hosts", URL: "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/social/hosts"},
+			{Name: "UT1 Toulouse Social Networks", URL: "https://raw.githubusercontent.com/olbat/ut1-blacklists/master/blacklists/social_networks/domains"},
+		},
+	},
+	{
+		CategoryID:   "gaming",
+		CategoryName: "Online Gaming",
+		Icon:         "🎮",
+		Sources: []FeedSourceDef{
+			{Name: "UT1 Toulouse University Games", URL: "https://raw.githubusercontent.com/olbat/ut1-blacklists/master/blacklists/games/domains"},
+			{Name: "Neilio Online Gaming Blocklist", URL: "https://raw.githubusercontent.com/neilio/online-games-blocklist/main/online-games-blocklist.txt"},
+		},
+	},
+	{
+		CategoryID:   "streaming",
+		CategoryName: "Streaming & Video",
+		Icon:         "🎬",
+		Sources: []FeedSourceDef{
+			{Name: "UT1 Toulouse University Audio-Video", URL: "https://raw.githubusercontent.com/olbat/ut1-blacklists/master/blacklists/audio-video/domains"},
+			{Name: "Tammo2701 StreamNoAds List", URL: "https://raw.githubusercontent.com/tammo2701/StreamNoAds/main/adblock-streaming-services"},
+		},
+	},
+}
+
+// DownloadSourceStream streams a single remote blocklist, deduplicates against seen, and appends to w
+func DownloadSourceStream(w *bufio.Writer, seen map[string]struct{}, feedURL string) (int, error) {
+	client := &http.Client{Timeout: 90 * time.Second}
+	req, err := http.NewRequest("GET", feedURL, nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("User-Agent", "DebTik-WebFilter/1.0 (+https://debtik.local)")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("fetching %s: %w", feedURL, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("HTTP %d from %s", resp.StatusCode, feedURL)
+	}
+
+	scanner := bufio.NewScanner(resp.Body)
+	buf := make([]byte, 1024*1024)
+	scanner.Buffer(buf, 10*1024*1024)
+
+	added := 0
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "!") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && (fields[0] == "0.0.0.0" || fields[0] == "127.0.0.1") {
+			line = fields[1]
+		}
+		d := normalizeDomain(line)
+		if d != "" && !strings.Contains(d, " ") && strings.Contains(d, ".") {
+			if _, exists := seen[d]; !exists {
+				seen[d] = struct{}{}
+				_, _ = w.WriteString(d + "\n")
+				added++
+			}
+		}
+	}
+	return added, scanner.Err()
+}
+
+// DownloadSingleFeed downloads a single remote blocklist and extracts clean, deduplicated domains
+func DownloadSingleFeed(feedURL string) ([]string, error) {
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Get(feedURL)
+	if err != nil {
+		return nil, fmt.Errorf("fetching %s: %w", feedURL, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d from %s", resp.StatusCode, feedURL)
+	}
+
+	scanner := bufio.NewScanner(resp.Body)
+	buf := make([]byte, 1024*1024)
+	scanner.Buffer(buf, 10*1024*1024)
+
+	var domains []string
+	seen := make(map[string]struct{})
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "!") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && (fields[0] == "0.0.0.0" || fields[0] == "127.0.0.1") {
+			line = fields[1]
+		}
+		d := normalizeDomain(line)
+		if d != "" && !strings.Contains(d, " ") && strings.Contains(d, ".") {
+			if _, exists := seen[d]; !exists {
+				seen[d] = struct{}{}
+				domains = append(domains, d)
+			}
+		}
+	}
+	return domains, scanner.Err()
+}

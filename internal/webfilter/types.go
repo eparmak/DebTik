@@ -89,6 +89,39 @@ type LogEntry struct {
 	Reason     string    `json:"reason"`                // "category", "blacklist", "whitelist", "safesearch", "normal"
 }
 
+// FeedSourceInfo tracks live sync telemetry for an individual feed URL
+type FeedSourceInfo struct {
+	Name    string `json:"name"`
+	URL     string `json:"url"`
+	Status  string `json:"status"` // "pending", "syncing", "done", "error"
+	Domains int    `json:"domains"`
+	Error   string `json:"error,omitempty"`
+	TimeMs  int64  `json:"time_ms"`
+}
+
+// CategorySyncInfo tracks sync progress for a category
+type CategorySyncInfo struct {
+	CategoryID   string           `json:"category_id"`
+	CategoryName string           `json:"category_name"`
+	Icon         string           `json:"icon"`
+	Status       string           `json:"status"` // "pending", "syncing", "done", "error"
+	TotalDomains int              `json:"total_domains"`
+	Sources      []FeedSourceInfo `json:"sources"`
+}
+
+// FeedSyncProgress tracks global threat feed synchronization
+type FeedSyncProgress struct {
+	Running      bool               `json:"running"`
+	StartedAt    string             `json:"started_at,omitempty"`
+	FinishedAt   string             `json:"finished_at,omitempty"`
+	TotalDomains int                `json:"total_domains"`
+	CurrentCat   string             `json:"current_category,omitempty"`
+	CurrentFeed  string             `json:"current_feed,omitempty"`
+	Percent      int                `json:"percent"`
+	Categories   []CategorySyncInfo `json:"categories"`
+	Logs         []string           `json:"logs"`
+}
+
 // WebFilterStatus provides live operational telemetry
 type WebFilterStatus struct {
 	Running        bool           `json:"running"`
