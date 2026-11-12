@@ -22947,7 +22947,9 @@ async function fetchWebFilterLogs() {
   if (wfLogsIsFetching) return;
   wfLogsIsFetching = true;
   try {
-    const res = await fetch(`${API_BASE}/webfilter/logs?limit=250`);
+    const actionFilter = document.getElementById('wf-logs-filter-action')?.value || '';
+    const url = `${API_BASE}/webfilter/logs?limit=250${actionFilter ? '&action=' + encodeURIComponent(actionFilter) : ''}`;
+    const res = await fetch(url);
     if (res.ok) {
       const data = await res.json();
       state.webfilter.logs = Array.isArray(data) ? data : [];

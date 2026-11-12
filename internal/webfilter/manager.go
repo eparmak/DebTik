@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	MaxLogs = 1000
+	MaxLogs = 3000
 )
 
 var (
@@ -35,6 +35,7 @@ type Manager struct {
 	server         *DNSServer
 	recentBlocks   *RecentBlockCache
 	logs           []LogEntry
+	blockedLogs    []LogEntry
 	logMu          sync.RWMutex
 	queriesTotal   uint64
 	queriesBlocked uint64
@@ -71,6 +72,7 @@ func NewManager() *Manager {
 		},
 		customRules: []CustomRule{},
 		logs:        make([]LogEntry, 0, MaxLogs),
+		blockedLogs: make([]LogEntry, 0, MaxLogs),
 	}
 
 	m.server = NewDNSServer(m)
@@ -450,6 +452,10 @@ func (m *Manager) RecordLog(clientIP, domain, category, policy, action, reason s
 	m.logs = append(m.logs, entry)
 
 	if action == "blocked" {
+		if len(m.blockedLogs) >= MaxLogs {
+			m.blockedLogs = m.blockedLogs[1:]
+		}
+		m.blockedLogs = append(m.blockedLogs, entry)
 		log.Printf("[WebFilter] BLOCKED: %s from %s (cat: %s, policy: %s, reason: %s)", domain, clientIP, category, policy, reason)
 	}
 }
@@ -463,6 +469,18 @@ func (m *Manager) GetLogs(limit int, actionFilter string) []LogEntry {
 	}
 
 	filtered := make([]LogEntry, 0)
+
+	// If blocked only is requested, read from dedicated blockedLogs buffer so blocked events are never evicted by allowed traffic
+	if strings.EqualFold(actionFilter, "blocked") {
+		for i := len(m.blockedLogs) - 1; i >= 0; i-- {
+			filtered = append(filtered, m.blockedLogs[i])
+			if len(filtered) >= limit {
+				break
+			}
+		}
+		return filtered
+	}
+
 	// Traverse in reverse (newest first)
 	for i := len(m.logs) - 1; i >= 0; i-- {
 		e := m.logs[i]
