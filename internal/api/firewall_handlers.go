@@ -292,6 +292,32 @@ func (s *Server) handleDeleteApplication(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "id": id})
 }
 
+func (s *Server) handleUpdateApplications(w http.ResponseWriter, r *http.Request) {
+	appMgr := s.fwMgr.Applications()
+	go func() {
+		_, _ = appMgr.UpdateApplications()
+	}()
+
+	totalApps := len(appMgr.ListApplications())
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":     "success",
+		"message":    "Application intelligence synchronization started in background",
+		"total_apps": totalApps,
+	})
+}
+
+func (s *Server) handleGetApplicationsProgress(w http.ResponseWriter, r *http.Request) {
+	appMgr := s.fwMgr.Applications()
+	if appMgr == nil {
+		writeJSON(w, http.StatusOK, firewall.AppSyncProgress{
+			Running: false,
+		})
+		return
+	}
+	progress := appMgr.GetSyncProgress()
+	writeJSON(w, http.StatusOK, progress)
+}
+
 func (s *Server) handleSaveApplicationGroup(w http.ResponseWriter, r *http.Request) {
 	var grp firewall.ApplicationGroup
 	if err := json.NewDecoder(r.Body).Decode(&grp); err != nil {

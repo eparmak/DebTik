@@ -164,6 +164,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/firewall/applications", s.handleListApplications)
 	s.mux.HandleFunc("POST /api/firewall/applications", s.handleSaveApplication)
 	s.mux.HandleFunc("DELETE /api/firewall/applications/{id}", s.handleDeleteApplication)
+	s.mux.HandleFunc("POST /api/firewall/applications/update", s.handleUpdateApplications)
+	s.mux.HandleFunc("GET /api/firewall/applications/progress", s.handleGetApplicationsProgress)
 	s.mux.HandleFunc("POST /api/firewall/application-groups", s.handleSaveApplicationGroup)
 	s.mux.HandleFunc("DELETE /api/firewall/application-groups/{id}", s.handleDeleteApplicationGroup)
 
