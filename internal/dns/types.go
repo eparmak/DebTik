@@ -5,6 +5,7 @@ type DNSSettings struct {
 	Servers             []string       `json:"servers"`               // Configured static upstream DNS servers (e.g. 1.1.1.1, 8.8.8.8)
 	DynamicServers      []string       `json:"dynamic_servers"`       // Dynamic DNS servers learned from DHCP/PPP
 	AllowRemoteRequests bool           `json:"allow_remote_requests"` // Accept queries from LAN devices (port 53)
+	ListenAddresses     []string       `json:"listen_addresses"`      // Specific router IPs to listen on (e.g. 192.168.130.1, 192.168.131.1). Empty = all interfaces
 	CacheSize           int            `json:"cache_size"`            // Dnsmasq cache size in entries (default 1000)
 	Domain              string         `json:"domain"`                // Local domain e.g. "home.lan"
 	DoHServer           string         `json:"doh_server,omitempty"`  // Optional DNS-over-HTTPS URL
@@ -27,6 +28,7 @@ type StaticRecord struct {
 type DNSStatus struct {
 	ActiveServers       []string `json:"active_servers"`
 	AllowRemoteRequests bool     `json:"allow_remote_requests"`
+	ListenAddresses     []string `json:"listen_addresses,omitempty"`
 	CacheSize           int      `json:"cache_size"`
 	StaticCount         int      `json:"static_count"`
 	Domain              string   `json:"domain"`

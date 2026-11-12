@@ -17671,6 +17671,9 @@ function populateDNSSettingsForm(s) {
   const serversInput = document.getElementById('dns-servers-input');
   if (serversInput) serversInput.value = (s.servers || []).join(', ');
 
+  const listenAddrsInput = document.getElementById('dns-listen-addresses-input');
+  if (listenAddrsInput) listenAddrsInput.value = (s.listen_addresses || []).join(', ');
+
   const cacheSizeInput = document.getElementById('dns-cache-size-input');
   if (cacheSizeInput) cacheSizeInput.value = s.cache_size || 2048;
 
@@ -17730,6 +17733,8 @@ async function saveDNSSettings(e) {
   const cacheSize = parseInt(document.getElementById('dns-cache-size-input')?.value || '2048', 10);
   const domain = (document.getElementById('dns-domain-input')?.value || '').trim();
   const allowRemote = document.getElementById('dns-allow-remote-input')?.checked ?? true;
+  const rawListenAddrs = document.getElementById('dns-listen-addresses-input')?.value || '';
+  const listenAddrs = rawListenAddrs.split(/[,\s]+/).map(s => s.trim()).filter(Boolean);
 
   try {
     const res = await fetch(`${API_BASE}/dns/settings`, {
@@ -17737,6 +17742,7 @@ async function saveDNSSettings(e) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         servers: servers,
+        listen_addresses: listenAddrs,
         cache_size: cacheSize,
         domain: domain,
         allow_remote_requests: allowRemote

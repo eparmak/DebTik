@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const (
+var (
 	SettingsStorePath = "/etc/debtik/dns/settings.json"
 	DnsmasqDNSConf    = "/etc/dnsmasq.d/debtik_dns.conf"
 	SystemResolvConf  = "/etc/resolv.conf"
@@ -33,6 +33,7 @@ func NewManager() *Manager {
 			Servers:             []string{"1.1.1.1", "8.8.8.8"},
 			DynamicServers:      make([]string, 0),
 			AllowRemoteRequests: true,
+			ListenAddresses:     make([]string, 0),
 			CacheSize:           2048,
 			Domain:              "",
 			StaticRecords:       make([]StaticRecord, 0),
@@ -65,6 +66,9 @@ func (m *Manager) load() {
 			m.settings.Servers = s.Servers
 		}
 		m.settings.AllowRemoteRequests = s.AllowRemoteRequests
+		if s.ListenAddresses != nil {
+			m.settings.ListenAddresses = s.ListenAddresses
+		}
 		if s.CacheSize > 0 {
 			m.settings.CacheSize = s.CacheSize
 		}
@@ -164,8 +168,24 @@ func (m *Manager) applyLocked() (result error) {
 		sb.WriteString(fmt.Sprintf("local=/%s/\n", domain))
 	}
 
-	// Remote requests restriction
-	if !m.settings.AllowRemoteRequests {
+	// Remote requests & Listen Addresses restriction
+	if len(m.settings.ListenAddresses) > 0 {
+		sb.WriteString("\n# Specific DNS Listen IP Addresses\n")
+		hasLoopback := false
+		for _, addr := range m.settings.ListenAddresses {
+			addr = strings.TrimSpace(addr)
+			if addr == "" {
+				continue
+			}
+			if addr == "127.0.0.1" || addr == "::1" {
+				hasLoopback = true
+			}
+			sb.WriteString(fmt.Sprintf("listen-address=%s\n", addr))
+		}
+		if !hasLoopback {
+			sb.WriteString("listen-address=127.0.0.1\n")
+		}
+	} else if !m.settings.AllowRemoteRequests {
 		sb.WriteString("\n# Remote requests disabled: only listen on loopback for host\n")
 		sb.WriteString("listen-address=127.0.0.1\n")
 	}
@@ -268,6 +288,18 @@ func (m *Manager) SaveSettings(newSettings DNSSettings) error {
 
 	m.settings.Servers = cleanedServers
 	m.settings.AllowRemoteRequests = newSettings.AllowRemoteRequests
+
+	cleanedListenAddrs := make([]string, 0)
+	for _, a := range newSettings.ListenAddresses {
+		a = strings.TrimSpace(a)
+		if a != "" {
+			if ip := net.ParseIP(a); ip == nil {
+				return fmt.Errorf("invalid listen IP address %q", a)
+			}
+			cleanedListenAddrs = append(cleanedListenAddrs, a)
+		}
+	}
+	m.settings.ListenAddresses = cleanedListenAddrs
 	if newSettings.CacheSize > 0 {
 		if newSettings.CacheSize > 50000 {
 			m.settings.CacheSize = 50000
@@ -459,6 +491,7 @@ func (m *Manager) GetStatus() DNSStatus {
 	return DNSStatus{
 		ActiveServers:       activeServers,
 		AllowRemoteRequests: m.settings.AllowRemoteRequests,
+		ListenAddresses:     m.settings.ListenAddresses,
 		CacheSize:           m.settings.CacheSize,
 		StaticCount:         len(m.settings.StaticRecords),
 		Domain:              m.settings.Domain,
