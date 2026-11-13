@@ -133,6 +133,9 @@ func (m *Manager) applyLocked() (result error) {
 	// Do not read /etc/resolv.conf in dnsmasq (prevents loop with nameserver 127.0.0.1)
 	sb.WriteString("no-resolv\n")
 
+	// Query all upstream servers simultaneously to eliminate latency/timeouts if one is slow or unreachable
+	sb.WriteString("all-servers\n")
+
 	// Upstream DNS Servers (Configured + Dynamic)
 	allUpstreams := make([]string, 0)
 	seen := make(map[string]bool)
@@ -212,6 +215,15 @@ func (m *Manager) applyLocked() (result error) {
 			sb.WriteString(fmt.Sprintf("txt-record=%s,%q\n", name, addr))
 		default: // "A" or "AAAA"
 			sb.WriteString(fmt.Sprintf("address=/%s/%s\n", name, addr))
+			if recType == "A" || recType == "" {
+				if ip := net.ParseIP(addr); ip != nil && ip.To4() != nil {
+					octets := strings.Split(ip.String(), ".")
+					if len(octets) == 4 {
+						reverseIP := fmt.Sprintf("%s.%s.%s.%s.in-addr.arpa", octets[3], octets[2], octets[1], octets[0])
+						sb.WriteString(fmt.Sprintf("ptr-record=%s,%s\n", reverseIP, name))
+					}
+				}
+			}
 		}
 	}
 

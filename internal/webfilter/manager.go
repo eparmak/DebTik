@@ -408,9 +408,19 @@ func (m *Manager) FindPolicyForClient(clientIP string) *Policy {
 		if !p.Enabled {
 			continue
 		}
-		for _, target := range p.Targets {
+		targets := p.Targets
+		if len(targets) == 0 {
+			targets = p.TargetSubnets
+		}
+		if len(targets) == 0 {
+			if defaultPolicy == nil {
+				defaultPolicy = p
+			}
+			continue
+		}
+		for _, target := range targets {
 			target = strings.TrimSpace(target)
-			if target == "*" || target == "all" {
+			if target == "*" || target == "all" || target == "0.0.0.0/0" || target == "" {
 				if defaultPolicy == nil {
 					defaultPolicy = p
 				}
@@ -460,7 +470,11 @@ func (m *Manager) IsPolicyBlockingCategory(p *Policy, category string) bool {
 		}
 	}
 
-	for _, blocked := range p.BlockedCategories {
+	cats := p.BlockedCategories
+	if len(cats) == 0 {
+		cats = p.Categories
+	}
+	for _, blocked := range cats {
 		if strings.EqualFold(blocked, category) {
 			return true
 		}
