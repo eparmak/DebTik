@@ -83,6 +83,8 @@ func TestPolicySchedule(t *testing.T) {
 }
 
 func TestPolicyCategorySavingAndAliasing(t *testing.T) {
+	// Saving invokes Apply; keep host firewall commands isolated.
+	t.Setenv("PATH", t.TempDir())
 	origConfig := ConfigFile
 	ConfigFile = filepath.Join(t.TempDir(), "config.json")
 	defer func() { ConfigFile = origConfig }()
@@ -118,6 +120,8 @@ func TestPolicyCategorySavingAndAliasing(t *testing.T) {
 }
 
 func TestSettingsAliasing(t *testing.T) {
+	// Prevent this unit test from invoking the host firewall.
+	t.Setenv("PATH", t.TempDir())
 	origConfig := ConfigFile
 	ConfigFile = filepath.Join(t.TempDir(), "config.json")
 	defer func() { ConfigFile = origConfig }()
@@ -125,7 +129,7 @@ func TestSettingsAliasing(t *testing.T) {
 	m := &Manager{}
 
 	s := WebFilterSettings{
-		Enabled:           true,
+		Enabled:           false,
 		SafeSearchEnabled: true,
 		BlockDoHDot:       true,
 	}

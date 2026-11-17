@@ -58,7 +58,7 @@ func NewManager() *Manager {
 			BlockedAction:       "blockpage",
 			BlockPageIP:         "",
 			SafeSearch:          false,
-			BlockDoH:            true,
+			BlockDoH:            false,
 			InterceptInterfaces: []string{},
 			InterceptSubnets:    []string{},
 			BypassIPs:           []string{},
@@ -76,10 +76,10 @@ func NewManager() *Manager {
 				Comment:           "Default policy blocking malware, pornography, and gambling",
 			},
 		},
-		customRules: []CustomRule{},
+		customRules:  []CustomRule{},
 		customGroups: []CustomGroup{},
-		logs:        make([]LogEntry, 0, MaxLogs),
-		blockedLogs: make([]LogEntry, 0, MaxLogs),
+		logs:         make([]LogEntry, 0, MaxLogs),
+		blockedLogs:  make([]LogEntry, 0, MaxLogs),
 	}
 
 	m.server = NewDNSServer(m)
@@ -1015,6 +1015,7 @@ func (m *Manager) UpdateFeeds() (map[string]int, error) {
 
 	completedSources := 0
 	results := make(map[string]int)
+	anyFailure := false
 
 	for catIdx, cat := range DefaultCategoryFeeds {
 		m.feedMu.Lock()
@@ -1027,6 +1028,7 @@ func (m *Manager) UpdateFeeds() (map[string]int, error) {
 		tmpFile := filepath.Join(CategoriesDir, cat.CategoryID+".txt.tmp")
 		out, err := os.Create(tmpFile)
 		if err != nil {
+			anyFailure = true
 			m.feedMu.Lock()
 			m.feedProgress.Categories[catIdx].Status = "error"
 			m.feedProgress.Logs = append(m.feedProgress.Logs,
@@ -1051,6 +1053,7 @@ func (m *Manager) UpdateFeeds() (map[string]int, error) {
 			}
 		}
 
+		sourceFailed := false
 		for srcIdx, src := range cat.Sources {
 			m.feedMu.Lock()
 			m.feedProgress.CurrentFeed = src.Name
@@ -1072,6 +1075,7 @@ func (m *Manager) UpdateFeeds() (map[string]int, error) {
 			m.feedMu.Lock()
 			m.feedProgress.Percent = percent
 			if fetchErr != nil {
+				sourceFailed = true
 				m.feedProgress.Categories[catIdx].Sources[srcIdx].Status = "error"
 				m.feedProgress.Categories[catIdx].Sources[srcIdx].Error = fetchErr.Error()
 				m.feedProgress.Categories[catIdx].Sources[srcIdx].TimeMs = elapsedMs
@@ -1087,15 +1091,41 @@ func (m *Manager) UpdateFeeds() (map[string]int, error) {
 			m.feedMu.Unlock()
 		}
 
-		_ = w.Flush()
-		_ = out.Close()
-
+		flushErr := w.Flush()
+		closeErr := out.Close()
+		if flushErr != nil || closeErr != nil {
+			sourceFailed = true
+		}
 		catTotal := len(seen)
-		if catTotal > 0 {
-			destFile := filepath.Join(CategoriesDir, cat.CategoryID+".txt")
-			_ = os.Rename(tmpFile, destFile)
-		} else {
+		if !sourceFailed && cat.CategoryID == "gaming" {
+			gambling, err := LoadCategoryDomains("gambling")
+			if err != nil {
+				sourceFailed = true
+			} else {
+				catTotal, err = filterOverlappingDomains(tmpFile, gambling)
+				if err != nil {
+					sourceFailed = true
+				}
+			}
+		}
+		if sourceFailed || catTotal == 0 {
+			anyFailure = true
 			_ = os.Remove(tmpFile)
+			m.feedMu.Lock()
+			m.feedProgress.Categories[catIdx].Status = "error"
+			m.feedProgress.Logs = append(m.feedProgress.Logs, fmt.Sprintf("[%s] [%s] Feed update failed; retaining existing category file", time.Now().Format("15:04:05"), cat.CategoryName))
+			m.feedMu.Unlock()
+			continue
+		}
+		destFile := filepath.Join(CategoriesDir, cat.CategoryID+".txt")
+		if err := os.Rename(tmpFile, destFile); err != nil {
+			anyFailure = true
+			_ = os.Remove(tmpFile)
+			m.feedMu.Lock()
+			m.feedProgress.Categories[catIdx].Status = "error"
+			m.feedProgress.Logs = append(m.feedProgress.Logs, fmt.Sprintf("[%s] [%s] Cannot replace category file: %v", time.Now().Format("15:04:05"), cat.CategoryName, err))
+			m.feedMu.Unlock()
+			continue
 		}
 
 		results[cat.CategoryID] = catTotal
@@ -1117,11 +1147,18 @@ func (m *Manager) UpdateFeeds() (map[string]int, error) {
 		fmt.Sprintf("[%s] 🔄 Compiling and activating domains in memory Trie...", time.Now().Format("15:04:05")))
 	m.feedMu.Unlock()
 
-	m.mu.Lock()
-	m.settings.LastUpdate = time.Now().Format("2006-01-02 15:04:05")
-	m.mu.Unlock()
+	if !anyFailure {
+		m.mu.Lock()
+		m.settings.LastUpdate = time.Now().Format("2006-01-02 15:04:05")
+		m.mu.Unlock()
+	}
 
-	_ = m.Apply()
+	if err := m.Apply(); err != nil {
+		anyFailure = true
+		m.feedMu.Lock()
+		m.feedProgress.Logs = append(m.feedProgress.Logs, fmt.Sprintf("[%s] Could not apply updated categories: %v", time.Now().Format("15:04:05"), err))
+		m.feedMu.Unlock()
+	}
 
 	// If service is disabled, Trie might not have reloaded via Apply
 	m.mu.RLock()
@@ -1157,9 +1194,12 @@ func (m *Manager) UpdateFeeds() (map[string]int, error) {
 	m.feedProgress.TotalDomains = trieTotal
 	m.feedProgress.FinishedAt = time.Now().Format("2006-01-02 15:04:05")
 	m.feedProgress.Logs = append(m.feedProgress.Logs,
-		fmt.Sprintf("[%s] 🎉 All threat feeds synchronized successfully! Trie active with %d unique domains.",
+		fmt.Sprintf("[%s] Feed synchronization finished; inspect category statuses. Trie active with %d unique domains.",
 			time.Now().Format("15:04:05"), trieTotal))
 	m.feedMu.Unlock()
 
+	if anyFailure {
+		return results, fmt.Errorf("one or more category feeds failed; existing files were retained for failed categories")
+	}
 	return results, nil
 }

@@ -55,7 +55,7 @@ func TestRecentBlockCache(t *testing.T) {
 }
 
 func TestServeBlockPage(t *testing.T) {
-	m := NewManager()
+	m := &Manager{}
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/blocked", nil)
 

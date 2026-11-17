@@ -290,7 +290,6 @@ var DefaultCategoryFeeds = []FeedDefinition{
 		CategoryName: "Adult & Pornography",
 		Icon:         "🔞",
 		Sources: []FeedSourceDef{
-			{Name: "StevenBlack Adult Hosts", URL: "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn/hosts"},
 			{Name: "BlocklistProject Porn List", URL: "https://raw.githubusercontent.com/blocklistproject/Lists/master/porn.txt"},
 		},
 	},
@@ -299,7 +298,6 @@ var DefaultCategoryFeeds = []FeedDefinition{
 		CategoryName: "Gambling & Betting",
 		Icon:         "🎲",
 		Sources: []FeedSourceDef{
-			{Name: "StevenBlack Gambling Hosts", URL: "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/gambling/hosts"},
 			{Name: "BlocklistProject Gambling List", URL: "https://raw.githubusercontent.com/blocklistproject/Lists/master/gambling.txt"},
 			{Name: "UT1 Toulouse University Gambling", URL: "https://raw.githubusercontent.com/olbat/ut1-blacklists/master/blacklists/gambling/domains"},
 		},
@@ -310,7 +308,6 @@ var DefaultCategoryFeeds = []FeedDefinition{
 		Icon:         "📢",
 		Sources: []FeedSourceDef{
 			{Name: "StevenBlack Unified Hosts", URL: "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"},
-			{Name: "BlocklistProject Tracking List", URL: "https://raw.githubusercontent.com/blocklistproject/Lists/master/tracking.txt"},
 		},
 	},
 	{
@@ -318,7 +315,6 @@ var DefaultCategoryFeeds = []FeedDefinition{
 		CategoryName: "Social Media & Networks",
 		Icon:         "📱",
 		Sources: []FeedSourceDef{
-			{Name: "StevenBlack Social Hosts", URL: "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/social/hosts"},
 			{Name: "UT1 Toulouse Social Networks", URL: "https://raw.githubusercontent.com/olbat/ut1-blacklists/master/blacklists/social_networks/domains"},
 		},
 	},
@@ -328,7 +324,6 @@ var DefaultCategoryFeeds = []FeedDefinition{
 		Icon:         "🎮",
 		Sources: []FeedSourceDef{
 			{Name: "UT1 Toulouse University Games", URL: "https://raw.githubusercontent.com/olbat/ut1-blacklists/master/blacklists/games/domains"},
-			{Name: "Neilio Online Gaming Blocklist", URL: "https://raw.githubusercontent.com/neilio/online-games-blocklist/main/online-games-blocklist.txt"},
 		},
 	},
 	{
@@ -337,7 +332,6 @@ var DefaultCategoryFeeds = []FeedDefinition{
 		Icon:         "🎬",
 		Sources: []FeedSourceDef{
 			{Name: "UT1 Toulouse University Audio-Video", URL: "https://raw.githubusercontent.com/olbat/ut1-blacklists/master/blacklists/audio-video/domains"},
-			{Name: "Tammo2701 StreamNoAds List", URL: "https://raw.githubusercontent.com/tammo2701/StreamNoAds/main/adblock-streaming-services"},
 		},
 	},
 }
@@ -424,4 +418,65 @@ func DownloadSingleFeed(feedURL string) ([]string, error) {
 		}
 	}
 	return domains, scanner.Err()
+}
+
+// filterOverlappingDomains removes domains classified by an exclusion list,
+// including subdomains. UT1's broad games list includes gambling sites.
+func filterOverlappingDomains(path string, exclusions []string) (int, error) {
+	excluded := make(map[string]struct{}, len(exclusions))
+	for _, d := range exclusions {
+		excluded[normalizeDomain(d)] = struct{}{}
+	}
+	in, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer in.Close()
+	temp := path + ".filtered"
+	out, err := os.Create(temp)
+	if err != nil {
+		return 0, err
+	}
+	writer := bufio.NewWriter(out)
+	scan := bufio.NewScanner(in)
+	count := 0
+	for scan.Scan() {
+		domain := strings.TrimSpace(scan.Text())
+		match := false
+		for part := domain; part != ""; {
+			if _, ok := excluded[part]; ok {
+				match = true
+				break
+			}
+			i := strings.IndexByte(part, '.')
+			if i < 0 {
+				break
+			}
+			part = part[i+1:]
+		}
+		if !match {
+			if _, err = writer.WriteString(domain + "\n"); err != nil {
+				break
+			}
+			count++
+		}
+	}
+	if err == nil {
+		err = scan.Err()
+	}
+	if e := writer.Flush(); err == nil {
+		err = e
+	}
+	if e := out.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		os.Remove(temp)
+		return 0, err
+	}
+	if err = os.Rename(temp, path); err != nil {
+		os.Remove(temp)
+		return 0, err
+	}
+	return count, nil
 }

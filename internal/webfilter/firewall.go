@@ -14,6 +14,15 @@ const (
 
 // ApplyFirewallRules installs iptables redirection for selected interfaces and subnets
 func ApplyFirewallRules(settings WebFilterSettings) error {
+	var firstErr error
+	run := func(name string, args ...string) {
+		if firstErr != nil {
+			return
+		}
+		if output, err := exec.Command(name, args...).CombinedOutput(); err != nil {
+			firstErr = fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(output)))
+		}
+	}
 	// First clean existing rules
 	RemoveFirewallRules()
 
@@ -27,20 +36,20 @@ func ApplyFirewallRules(settings WebFilterSettings) error {
 	}
 
 	// 1. NAT Table: create or flush custom chain
-	_ = exec.Command("iptables", "-t", "nat", "-N", NatChain).Run()
-	_ = exec.Command("iptables", "-t", "nat", "-F", NatChain).Run()
+	run("iptables", "-t", "nat", "-N", NatChain)
+	run("iptables", "-t", "nat", "-F", NatChain)
 
 	// Ensure PREROUTING jumps to DEBTIK_WEBFILTER
 	checkNat := exec.Command("iptables", "-t", "nat", "-C", "PREROUTING", "-j", NatChain).Run()
 	if checkNat != nil {
-		_ = exec.Command("iptables", "-t", "nat", "-A", "PREROUTING", "-j", NatChain).Run()
+		run("iptables", "-t", "nat", "-A", "PREROUTING", "-j", NatChain)
 	}
 
 	// 2. Bypass IPs
 	for _, ip := range settings.BypassIPs {
 		ip = strings.TrimSpace(ip)
 		if ip != "" {
-			_ = exec.Command("iptables", "-t", "nat", "-A", NatChain, "-s", ip, "-j", "RETURN").Run()
+			run("iptables", "-t", "nat", "-A", NatChain, "-s", ip, "-j", "RETURN")
 		}
 	}
 
@@ -51,8 +60,8 @@ func ApplyFirewallRules(settings WebFilterSettings) error {
 		iface = strings.TrimSpace(iface)
 		if iface != "" && iface != "*" && iface != "all" {
 			hasSpecificTarget = true
-			_ = exec.Command("iptables", "-t", "nat", "-A", NatChain, "-i", iface, "-p", "udp", "--dport", "53", "-j", "REDIRECT", "--to-ports", fmt.Sprintf("%d", listenPort)).Run()
-			_ = exec.Command("iptables", "-t", "nat", "-A", NatChain, "-i", iface, "-p", "tcp", "--dport", "53", "-j", "REDIRECT", "--to-ports", fmt.Sprintf("%d", listenPort)).Run()
+			run("iptables", "-t", "nat", "-A", NatChain, "-i", iface, "-p", "udp", "--dport", "53", "-j", "REDIRECT", "--to-ports", fmt.Sprintf("%d", listenPort))
+			run("iptables", "-t", "nat", "-A", NatChain, "-i", iface, "-p", "tcp", "--dport", "53", "-j", "REDIRECT", "--to-ports", fmt.Sprintf("%d", listenPort))
 		}
 	}
 
@@ -61,8 +70,8 @@ func ApplyFirewallRules(settings WebFilterSettings) error {
 		subnet = strings.TrimSpace(subnet)
 		if subnet != "" && subnet != "*" && subnet != "all" {
 			hasSpecificTarget = true
-			_ = exec.Command("iptables", "-t", "nat", "-A", NatChain, "-s", subnet, "-p", "udp", "--dport", "53", "-j", "REDIRECT", "--to-ports", fmt.Sprintf("%d", listenPort)).Run()
-			_ = exec.Command("iptables", "-t", "nat", "-A", NatChain, "-s", subnet, "-p", "tcp", "--dport", "53", "-j", "REDIRECT", "--to-ports", fmt.Sprintf("%d", listenPort)).Run()
+			run("iptables", "-t", "nat", "-A", NatChain, "-s", subnet, "-p", "udp", "--dport", "53", "-j", "REDIRECT", "--to-ports", fmt.Sprintf("%d", listenPort))
+			run("iptables", "-t", "nat", "-A", NatChain, "-s", subnet, "-p", "tcp", "--dport", "53", "-j", "REDIRECT", "--to-ports", fmt.Sprintf("%d", listenPort))
 		}
 	}
 
@@ -75,32 +84,58 @@ func ApplyFirewallRules(settings WebFilterSettings) error {
 			"100.64.0.0/10",
 		}
 		for _, subnet := range defaultLanSubnets {
-			_ = exec.Command("iptables", "-t", "nat", "-A", NatChain, "-s", subnet, "-p", "udp", "--dport", "53", "-j", "REDIRECT", "--to-ports", fmt.Sprintf("%d", listenPort)).Run()
-			_ = exec.Command("iptables", "-t", "nat", "-A", NatChain, "-s", subnet, "-p", "tcp", "--dport", "53", "-j", "REDIRECT", "--to-ports", fmt.Sprintf("%d", listenPort)).Run()
+			run("iptables", "-t", "nat", "-A", NatChain, "-s", subnet, "-p", "udp", "--dport", "53", "-j", "REDIRECT", "--to-ports", fmt.Sprintf("%d", listenPort))
+			run("iptables", "-t", "nat", "-A", NatChain, "-s", subnet, "-p", "tcp", "--dport", "53", "-j", "REDIRECT", "--to-ports", fmt.Sprintf("%d", listenPort))
 		}
 	}
 
-	// 6. Block DoH / DoT (port 853) if enabled
+	// Restrict encrypted-DNS rules to the same clients as DNS interception.
+	// Explicit bypasses must also bypass these rules, including Private DNS.
 	if settings.BlockDoH {
-		_ = exec.Command("iptables", "-N", ForwardChain).Run()
-		_ = exec.Command("iptables", "-F", ForwardChain).Run()
-
-		checkFwd := exec.Command("iptables", "-C", "FORWARD", "-j", ForwardChain).Run()
-		if checkFwd != nil {
-			_ = exec.Command("iptables", "-I", "FORWARD", "1", "-j", ForwardChain).Run()
+		run("iptables", "-N", ForwardChain)
+		run("iptables", "-F", ForwardChain)
+		if exec.Command("iptables", "-C", "FORWARD", "-j", ForwardChain).Run() != nil {
+			run("iptables", "-I", "FORWARD", "1", "-j", ForwardChain)
 		}
-
-		_ = exec.Command("iptables", "-A", ForwardChain, "-p", "tcp", "--dport", "853", "-j", "REJECT", "--reject-with", "tcp-reset").Run()
-		_ = exec.Command("iptables", "-A", ForwardChain, "-p", "udp", "--dport", "853", "-j", "REJECT").Run()
-
-		// Block direct DoH to well-known public DoH resolver IPs
-		dohIPs := []string{"1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112"}
-		for _, ip := range dohIPs {
-			_ = exec.Command("iptables", "-A", ForwardChain, "-d", ip, "-p", "tcp", "--dport", "443", "-j", "REJECT", "--reject-with", "tcp-reset").Run()
-			_ = exec.Command("iptables", "-A", ForwardChain, "-d", ip, "-p", "udp", "--dport", "443", "-j", "REJECT").Run()
+		for _, ip := range settings.BypassIPs {
+			if ip = strings.TrimSpace(ip); ip != "" {
+				run("iptables", "-A", ForwardChain, "-s", ip, "-j", "RETURN")
+			}
+		}
+		var scopes [][]string
+		for _, iface := range settings.InterceptInterfaces {
+			if iface = strings.TrimSpace(iface); iface != "" && iface != "*" && iface != "all" {
+				scopes = append(scopes, []string{"-i", iface})
+			}
+		}
+		for _, subnet := range settings.InterceptSubnets {
+			if subnet = strings.TrimSpace(subnet); subnet != "" && subnet != "*" && subnet != "all" {
+				scopes = append(scopes, []string{"-s", subnet})
+			}
+		}
+		if len(scopes) == 0 {
+			for _, subnet := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"} {
+				scopes = append(scopes, []string{"-s", subnet})
+			}
+		}
+		for _, scope := range scopes {
+			for _, proto := range []string{"tcp", "udp"} {
+				args := append([]string{"-A", ForwardChain}, scope...)
+				args = append(args, "-p", proto, "--dport", "853", "-j", "REJECT")
+				run("iptables", args...)
+				for _, ip := range []string{"1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112"} {
+					args = append([]string{"-A", ForwardChain}, scope...)
+					args = append(args, "-d", ip, "-p", proto, "--dport", "443", "-j", "REJECT")
+					run("iptables", args...)
+				}
+			}
 		}
 	}
 
+	if firstErr != nil {
+		RemoveFirewallRules()
+		return firstErr
+	}
 	log.Printf("[WebFilter] Firewall interception applied (port -> %d, specific=%v)", listenPort, hasSpecificTarget)
 	return nil
 }

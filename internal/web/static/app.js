@@ -84,6 +84,8 @@ function stopSessionPolling() {
   stopFwStatPolling();
   stopNATStatPolling();
   stopMangleStatPolling();
+  stopAppMonitorPolling();
+  appMonitorFormLoaded = false;
   telemetryHealth.failures.clear();
   telemetryHealth.successes.clear();
   telemetryHealth.lastSuccess = 0;
@@ -4044,7 +4046,7 @@ function renderActionBadge(action) {
 function switchFWSubTab(tab) {
   scrollMainToTop();
   state.fwSubTab = tab;
-  const tabs = ['filter', 'nat', 'mangle', 'addrlist', 'applications', 'geo', 'connections'];
+  const tabs = ['filter', 'nat', 'mangle', 'addrlist', 'geo', 'connections'];
   tabs.forEach(t => {
     const panel = document.getElementById(`fw-subtab-${t}`);
     const btn = document.getElementById(`fw-subtab-btn-${t}`);
@@ -4067,7 +4069,6 @@ function switchFWSubTab(tab) {
     else if (tab === 'nat') addBtn.innerHTML = '<span>+ Add NAT Rule</span>';
     else if (tab === 'mangle') addBtn.innerHTML = '<span>+ Add Mangle Rule</span>';
     else if (tab === 'addrlist') addBtn.innerHTML = '<span>+ Add Address List</span>';
-    else if (tab === 'applications') addBtn.innerHTML = '<span>+ Add App</span>';
     else if (tab === 'geo') addBtn.innerHTML = '<span>⚙️ Schedule Settings</span>';
     else if (tab === 'connections') addBtn.innerHTML = '<span>Refresh Flows</span>';
   }
@@ -4076,7 +4077,6 @@ function switchFWSubTab(tab) {
   else if (tab === 'nat') renderNATRules();
   else if (tab === 'mangle') renderMangleRules();
   else if (tab === 'addrlist') renderAddressLists();
-  else if (tab === 'applications') renderApplications();
   else if (tab === 'geo') loadGeoIP();
   else if (tab === 'connections') loadConnections();
   setTimeout(initTableSorting, 50);
@@ -4087,22 +4087,20 @@ function openCurrentFWModal() {
   else if (state.fwSubTab === 'nat') openAddNATModal();
   else if (state.fwSubTab === 'mangle') openAddMangleModal();
   else if (state.fwSubTab === 'addrlist') openAddAddrListModal();
-  else if (state.fwSubTab === 'applications') openAddAppModal();
   else if (state.fwSubTab === 'geo') openGeoIntervalModal();
   else if (state.fwSubTab === 'connections') loadConnections();
 }
 
 async function loadFirewall(populateDropdowns = true) {
   try {
-    const [summaryRes, filterRes, natRes, mangleRes, addrlistRes, geoStatusRes, geoCountriesRes, appsRes] = await Promise.all([
+    const [summaryRes, filterRes, natRes, mangleRes, addrlistRes, geoStatusRes, geoCountriesRes] = await Promise.all([
       fetch(`${API_BASE}/firewall/summary`),
       fetch(`${API_BASE}/firewall/filter`),
       fetch(`${API_BASE}/firewall/nat`),
       fetch(`${API_BASE}/firewall/mangle`),
       fetch(`${API_BASE}/firewall/address-lists`),
       fetch(`${API_BASE}/firewall/geoip/status`),
-      fetch(`${API_BASE}/firewall/geoip/countries`),
-      fetch(`${API_BASE}/firewall/applications`)
+      fetch(`${API_BASE}/firewall/geoip/countries`)
     ]);
 
     if (summaryRes.ok) state.fwSummary = await summaryRes.json();
@@ -4117,11 +4115,6 @@ async function loadFirewall(populateDropdowns = true) {
     if (addrlistRes.ok) state.addressLists = await addrlistRes.json();
     if (geoStatusRes.ok) state.geoStatus = await geoStatusRes.json();
     if (geoCountriesRes.ok) state.geoCountries = await geoCountriesRes.json();
-    if (appsRes && appsRes.ok) {
-      const appData = await appsRes.json();
-      state.applications = appData.applications || [];
-      state.applicationGroups = appData.groups || [];
-    }
     if (applyError) { const messages=[state.fwSummary?.last_error, state.fwSummary?.connections_error, state.geoStatus?.last_error && 'GeoIP: '+state.geoStatus.last_error].filter(Boolean); applyError.textContent=messages.join(' · '); applyError.classList.toggle('hidden', !messages.length); }
 
     // Badges
@@ -4133,8 +4126,6 @@ async function loadFirewall(populateDropdowns = true) {
     if (bMangle) bMangle.innerText = (state.mangleRules || []).length;
     const bAddr = document.getElementById('fw-badge-addrlist');
     if (bAddr) bAddr.innerText = (state.addressLists || []).length;
-    const bApps = document.getElementById('fw-badge-applications');
-    if (bApps) bApps.innerText = (state.applications || []).length;
     const bGeo = document.getElementById('fw-badge-geo');
     if (bGeo) bGeo.innerText = state.geoStatus?.enabled_count || 0;
 
@@ -4194,6 +4185,7 @@ async function loadFirewall(populateDropdowns = true) {
     renderGeoCountries();
     if (state.fwSubTab === 'applications') {
       renderApplications();
+      startAppMonitorPolling();
     }
 
     if (state.fwSubTab === 'connections') {
@@ -4244,7 +4236,7 @@ function renderFilterRules() {
       <td class="py-2.5 px-3 text-center">${renderRuleFlag(r.disabled, !!r.comment)}</td>
       <td class="py-2.5 px-3 font-bold text-white">${(r.chain || '').toUpperCase()}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.src_address, r.src_address_list, r.src_geoip)}</td>
-      <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.dst_address, r.dst_address_list, r.dst_geoip, r.application)}</td>
+      <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.dst_address, r.dst_address_list, r.dst_geoip)}</td>
       <td class="py-2.5 px-3 text-cyan-400 uppercase">${r.protocol || 'all'} <span class="text-[9px] text-slate-500">IPv${r.ip_version || 4}</span></td>
       <td class="py-2.5 px-3 text-amber-400">${ports || '-'}</td>
       <td class="py-2.5 px-3 text-emerald-400">${ifaces || '-'}</td>
@@ -4266,7 +4258,7 @@ function renderFilterRules() {
   });
 }
 
-function formatTarget(addr, list, geo, app) {
+function formatTarget(addr, list, geo) {
   const parts = [];
   if (addr) parts.push(`<span>${addr}</span>`);
   if (list) {
@@ -4278,18 +4270,6 @@ function formatTarget(addr, list, geo, app) {
     const inv = geo.startsWith('!') ? '!' : '';
     const clean = geo.replace(/^!/, '').replace(/^geo:/, '');
     parts.push(`<span class="px-1.5 py-0.5 rounded text-[10px] bg-emerald-950/80 border border-emerald-800/40 text-emerald-300 font-mono" title="Geo-Location: ${geo}">🌍 ${inv}${clean}</span>`);
-  }
-  if (app) {
-    const inv = app.startsWith('!') ? '!' : '';
-    const cleanStr = app.replace(/^!/, '');
-    const items = cleanStr.split(/[\s,]+/).filter(Boolean);
-    items.forEach(it => {
-      const isGroup = it.startsWith('group:');
-      const label = isGroup ? it.replace('group:', 'grp:') : it;
-      const icon = isGroup ? '📦' : '📱';
-      const color = isGroup ? 'bg-purple-950/80 border border-purple-800/40 text-purple-300' : 'bg-indigo-950/80 border border-indigo-800/40 text-indigo-300';
-      parts.push(`<span class="px-1.5 py-0.5 rounded text-[10px] ${color} font-mono" title="Application / Group: ${it}">${icon} ${inv}${label}</span>`);
-    });
   }
   if (parts.length === 0) return '<span class="text-slate-600">0.0.0.0/0</span>';
   return parts.join(' ');
@@ -4360,103 +4340,6 @@ function populateCommonAddrListDatalist() {
   });
 }
 
-function populateApplicationSelect(selectId, currentVal = '') {
-  const sel = document.getElementById(selectId);
-  if (!sel) return;
-  sel.innerHTML = '<option value="">+ Add application or group...</option>';
-
-  // 1. Application Groups
-  const groups = state.applicationGroups || [];
-  if (groups.length > 0) {
-    const grp = document.createElement('optgroup');
-    grp.label = '📦 Application Groups';
-    groups.forEach(g => {
-      const opt = document.createElement('option');
-      opt.value = `group:${g.name}`;
-      opt.innerText = `${g.display_name || g.name} (${(g.app_names || []).length} apps)`;
-      grp.appendChild(opt);
-    });
-    sel.appendChild(grp);
-  }
-
-  // 2. Individual Applications
-  const apps = state.applications || [];
-  if (apps.length > 0) {
-    const grpApps = document.createElement('optgroup');
-    grpApps.label = '📱 Applications';
-    apps.forEach(a => {
-      const opt = document.createElement('option');
-      opt.value = a.name;
-      opt.innerText = `${a.display_name || a.name}${a.group ? ' [' + a.group + ']' : ''}`;
-      grpApps.appendChild(opt);
-    });
-    sel.appendChild(grpApps);
-  }
-}
-
-function renderAppRuleTags(prefix, value) {
-  const container = document.getElementById(`${prefix}-tags-app`);
-  const valInput = document.getElementById(`${prefix}-val-app`);
-  if (!container || !valInput) return;
-
-  const rawVal = (value !== undefined && value !== null) ? String(value) : (valInput.value || '');
-  const clean = rawVal.replace(/^!/, '').trim();
-  const items = clean ? clean.split(/[\s,]+/).filter(Boolean) : [];
-
-  valInput.value = items.join(',');
-
-  container.innerHTML = '';
-  if (items.length === 0) {
-    container.innerHTML = '<span class="text-[10px] text-slate-500 italic">No apps selected</span>';
-    return;
-  }
-
-  items.forEach(it => {
-    const isGroup = it.startsWith('group:');
-    let label = it;
-    if (isGroup) {
-      const gName = it.replace('group:', '');
-      const grpObj = (state.applicationGroups || []).find(g => g.name === gName);
-      label = grpObj ? `📦 ${grpObj.display_name || grpObj.name}` : `📦 grp:${gName}`;
-    } else {
-      const appObj = (state.applications || []).find(a => a.name === it);
-      label = appObj ? `📱 ${appObj.display_name || appObj.name}` : `📱 ${it}`;
-    }
-
-    const tag = document.createElement('span');
-    tag.className = isGroup
-      ? 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-mono bg-purple-950/90 border border-purple-700/60 text-purple-200'
-      : 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-mono bg-indigo-950/90 border border-indigo-700/60 text-indigo-200';
-
-    tag.innerHTML = `<span>${escapeHtml(label)}</span><button type="button" onclick="removeAppFromRule('${prefix}', '${escapeHtml(it)}')" class="text-slate-400 hover:text-rose-400 font-bold ml-1 text-xs leading-none" title="Remove">&times;</button>`;
-    container.appendChild(tag);
-  });
-}
-
-function addAppToRule(prefix, it) {
-  if (!it) return;
-  const valInput = document.getElementById(`${prefix}-val-app`);
-  if (!valInput) return;
-
-  let current = (valInput.value || '').trim();
-  let items = current ? current.split(/[\s,]+/).filter(Boolean) : [];
-  if (!items.includes(it)) {
-    items.push(it);
-  }
-  valInput.value = items.join(',');
-  renderAppRuleTags(prefix, valInput.value);
-}
-
-function removeAppFromRule(prefix, it) {
-  const valInput = document.getElementById(`${prefix}-val-app`);
-  if (!valInput) return;
-
-  let current = (valInput.value || '').trim();
-  let items = current ? current.split(/[\s,]+/).filter(Boolean) : [];
-  items = items.filter(x => x !== it);
-  valInput.value = items.join(',');
-  renderAppRuleTags(prefix, valInput.value);
-}
 
 function populateGeoIPSelect(selectId, currentVal = '') {
   const sel = document.getElementById(selectId);
@@ -4544,7 +4427,6 @@ function toggleFwField(fieldKey, expand) {
     }
     const invInput = document.getElementById(`fw-inv-${fieldKey}`);
     if (invInput) invInput.checked = false;
-    if (fieldKey === 'app') renderAppRuleTags('fw', '');
 
     if (fieldKey === 'cs') {
       ['filter-modal-cs-established', 'filter-modal-cs-related', 'filter-modal-cs-new', 'filter-modal-cs-invalid', 'filter-modal-cs-untracked'].forEach(id => {
@@ -4581,7 +4463,6 @@ function setFwFieldVal(fieldKey, value, hasInvert = false) {
     }
     const valEl = document.getElementById(`fw-val-${fieldKey}`);
     if (valEl) { if (valEl.tagName === 'SELECT' && !Array.from(valEl.options).some(o => o.value === strVal)) { const option=document.createElement('option'); option.value=strVal; option.textContent=strVal+' (saved)'; valEl.appendChild(option); } valEl.value = strVal; }
-    if (fieldKey === 'app') renderAppRuleTags('fw', strVal);
   } else {
     toggleFwField(fieldKey, false);
   }
@@ -4825,11 +4706,9 @@ function openAddFilterModal() {
   populateAddressListSelect('fw-val-dstlist');
   populateGeoIPSelect('fw-val-srcgeo');
   populateGeoIPSelect('fw-val-dstgeo');
-  populateApplicationSelect('fw-select-app');
-  renderAppRuleTags('fw', '');
 
   const allFieldKeys = [
-    'src', 'dst', 'srclist', 'dstlist', 'srcgeo', 'dstgeo', 'app', 'proto', 'sport', 'dport', 'anyport',
+    'src', 'dst', 'srclist', 'dstlist', 'srcgeo', 'dstgeo', 'proto', 'sport', 'dport', 'anyport',
     'iniface', 'outiface', 'inifacelist', 'outifacelist', 'pktmark', 'connmark',
     'routingmark', 'conntype', 'cs', 'natstate',
     'layer7', 'content', 'connbytes', 'connrate', 'pcc', 'srcmac',
@@ -4873,7 +4752,6 @@ function openEditFilterModal(id) {
   populateAddressListSelect('fw-val-dstlist', (r.dst_address_list || '').replace(/^!/, ''));
   populateGeoIPSelect('fw-val-srcgeo', r.src_geoip || '');
   populateGeoIPSelect('fw-val-dstgeo', r.dst_geoip || '');
-  populateApplicationSelect('fw-select-app');
 
   setFwFieldVal('src', r.src_address, true);
   setFwFieldVal('dst', r.dst_address, true);
@@ -4881,7 +4759,6 @@ function openEditFilterModal(id) {
   setFwFieldVal('dstlist', r.dst_address_list, true);
   setFwFieldVal('srcgeo', r.src_geoip, true);
   setFwFieldVal('dstgeo', r.dst_geoip, true);
-  setFwFieldVal('app', r.application, true);
   if (r.protocol && r.protocol !== 'all') {
     setFwFieldVal('proto', r.protocol, true);
   } else {
@@ -5096,7 +4973,6 @@ async function applyFilterRule(closeAfter = false) {
   const dstlist = getFwFieldVal('dstlist', true);
   const srcgeo = getFwFieldVal('srcgeo', true);
   const dstgeo = getFwFieldVal('dstgeo', true);
-  const app = getFwFieldVal('app', true);
   const proto = getFwFieldVal('proto', true);
   const sport = getFwFieldVal('sport', true);
   const dport = getFwFieldVal('dport', true);
@@ -5163,7 +5039,6 @@ async function applyFilterRule(closeAfter = false) {
     dst_address_list: dstlist,
     src_geoip: srcgeo,
     dst_geoip: dstgeo,
-    application: app,
     comment,
     disabled: !enabled,
 
@@ -5442,7 +5317,7 @@ function renderNATRules() {
       <td class="py-2.5 px-3 text-center">${renderRuleFlag(r.disabled, !!r.comment)}</td>
       <td class="py-2.5 px-3 font-bold text-amber-400">${escapeHtml(nativeNATChain(raw.chain).toUpperCase())}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.src_address, r.src_address_list, r.src_geoip)}</td>
-      <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.dst_address, r.dst_address_list, r.dst_geoip, r.application)}</td>
+      <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.dst_address, r.dst_address_list, r.dst_geoip)}</td>
       <td class="py-2.5 px-3 text-cyan-400 uppercase">${r.protocol || 'all'}${r.dst_port ? ':' + r.dst_port : ''} <span class="text-[9px] text-slate-500">IPv${r.ip_version || 4}</span></td>
       <td class="py-2.5 px-3 text-emerald-400">${ifaces || '-'}</td>
       <td class="py-2.5 px-3">${renderActionBadge(r.action)}</td>
@@ -5512,7 +5387,6 @@ function toggleNATField(fieldKey, expand) {
     }
     const invInput = document.getElementById(`nat-inv-${fieldKey}`);
     if (invInput) invInput.checked = false;
-    if (fieldKey === 'app') renderAppRuleTags('nat', '');
 
     if (fieldKey === 'days') {
       ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].forEach(d => {
@@ -5537,7 +5411,6 @@ function setNATFieldVal(fieldKey, value, hasInvert = false) {
     }
     const valEl = document.getElementById(`nat-val-${fieldKey}`);
     if (valEl) { if (valEl.tagName === 'SELECT' && !Array.from(valEl.options).some(o => o.value === strVal)) { const option=document.createElement('option'); option.value=strVal; option.textContent=strVal+' (saved)'; valEl.appendChild(option); } valEl.value = strVal; }
-    if (fieldKey === 'app') renderAppRuleTags('nat', strVal);
   } else {
     toggleNATField(fieldKey, false);
   }
@@ -5771,11 +5644,9 @@ function openAddNATModal() {
   populateAddressListSelect('nat-val-dstlist');
   populateGeoIPSelect('nat-val-srcgeo');
   populateGeoIPSelect('nat-val-dstgeo');
-  populateApplicationSelect('nat-select-app');
-  renderAppRuleTags('nat', '');
 
   const allFieldKeys = [
-    'src', 'dst', 'srclist', 'dstlist', 'srcgeo', 'dstgeo', 'app', 'proto', 'sport', 'dport', 'anyport',
+    'src', 'dst', 'srclist', 'dstlist', 'srcgeo', 'dstgeo', 'proto', 'sport', 'dport', 'anyport',
     'iniface', 'outiface', 'inifacelist', 'outifacelist', 'pktmark', 'connmark',
     'routingmark', 'conntype',
     'layer7', 'content', 'connbytes', 'connrate', 'pcc', 'srcmac',
@@ -5821,7 +5692,6 @@ function openEditNATModal(id) {
   populateAddressListSelect('nat-val-dstlist', (r.dst_address_list || '').replace(/^!/, ''));
   populateGeoIPSelect('nat-val-srcgeo', r.src_geoip || '');
   populateGeoIPSelect('nat-val-dstgeo', r.dst_geoip || '');
-  populateApplicationSelect('nat-select-app');
 
   setNATFieldVal('src', r.src_address, true);
   setNATFieldVal('dst', r.dst_address, true);
@@ -5829,7 +5699,6 @@ function openEditNATModal(id) {
   setNATFieldVal('dstlist', r.dst_address_list, true);
   setNATFieldVal('srcgeo', r.src_geoip, true);
   setNATFieldVal('dstgeo', r.dst_geoip, true);
-  setNATFieldVal('app', r.application, true);
   if (r.protocol && r.protocol !== 'all') {
     setNATFieldVal('proto', r.protocol, true);
   } else {
@@ -5964,7 +5833,6 @@ async function applyNATRule(closeAfter = false) {
   const dstlist = getNATFieldVal('dstlist', true);
   const srcgeo = getNATFieldVal('srcgeo', true);
   const dstgeo = getNATFieldVal('dstgeo', true);
-  const app = getNATFieldVal('app', true);
   const proto = getNATFieldVal('proto', true);
   const sport = getNATFieldVal('sport', true);
   const dport = getNATFieldVal('dport', true);
@@ -6038,7 +5906,6 @@ async function applyNATRule(closeAfter = false) {
     dst_address_list: dstlist,
     src_geoip: srcgeo,
     dst_geoip: dstgeo,
-    application: app,
     comment,
     disabled: !enabled,
 
@@ -6258,7 +6125,7 @@ function renderMangleRules() {
       <td class="py-2.5 px-3 text-center">${renderRuleFlag(r.disabled, !!r.comment)}</td>
       <td class="py-2.5 px-3 font-bold text-purple-400">${(r.chain || '').toUpperCase()}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.src_address, r.src_address_list, r.src_geoip)}</td>
-      <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.dst_address, r.dst_address_list, r.dst_geoip, r.application)}</td>
+      <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.dst_address, r.dst_address_list, r.dst_geoip)}</td>
       <td class="py-2.5 px-3">${renderActionBadge(r.action)}</td>
       <td class="py-2.5 px-3 font-mono text-xs">${markVal}</td>
       <td class="py-2.5 px-3 text-center">${r.passthrough ? '<span class="text-emerald-400">yes</span>' : '<span class="text-slate-500">no</span>'}</td>
@@ -6326,7 +6193,6 @@ function toggleMangleField(fieldKey, expand) {
     }
     const invInput = document.getElementById(`mangle-inv-${fieldKey}`);
     if (invInput) invInput.checked = false;
-    if (fieldKey === 'app') renderAppRuleTags('mangle', '');
 
     if (fieldKey === 'cs') {
       ['mangle-modal-cs-established', 'mangle-modal-cs-related', 'mangle-modal-cs-new', 'mangle-modal-cs-invalid', 'mangle-modal-cs-untracked'].forEach(id => {
@@ -6357,7 +6223,6 @@ function setMangleFieldVal(fieldKey, value, hasInvert = false) {
     }
     const valEl = document.getElementById(`mangle-val-${fieldKey}`);
     if (valEl) { if (valEl.tagName === 'SELECT' && !Array.from(valEl.options).some(o => o.value === strVal)) { const option=document.createElement('option'); option.value=strVal; option.textContent=strVal+' (saved)'; valEl.appendChild(option); } valEl.value = strVal; }
-    if (fieldKey === 'app') renderAppRuleTags('mangle', strVal);
   } else {
     toggleMangleField(fieldKey, false);
   }
@@ -6571,7 +6436,7 @@ function toggleMangleLogPrefix() {
 }
 
 const allMangleFieldKeys = [
-  'src', 'dst', 'srclist', 'dstlist', 'srcgeo', 'dstgeo', 'app', 'proto', 'sport', 'dport', 'anyport',
+  'src', 'dst', 'srclist', 'dstlist', 'srcgeo', 'dstgeo', 'proto', 'sport', 'dport', 'anyport',
   'iniface', 'outiface', 'inifacelist', 'outifacelist', 'pktmark', 'connmark',
   'routingmark', 'conntype', 'cs', 'natstate',
   'layer7', 'content', 'connbytes', 'connrate', 'pcc', 'srcmac',
@@ -6617,8 +6482,6 @@ function openAddMangleModal() {
   populateAddressListSelect('mangle-val-dstlist');
   populateGeoIPSelect('mangle-val-srcgeo');
   populateGeoIPSelect('mangle-val-dstgeo');
-  populateApplicationSelect('mangle-select-app');
-  renderAppRuleTags('mangle', '');
 
   allMangleFieldKeys.forEach(k => toggleMangleField(k, false));
 
@@ -6668,7 +6531,6 @@ function openEditMangleModal(id) {
   populateAddressListSelect('mangle-val-dstlist', (r.dst_address_list || '').replace(/^!/, ''));
   populateGeoIPSelect('mangle-val-srcgeo', r.src_geoip || '');
   populateGeoIPSelect('mangle-val-dstgeo', r.dst_geoip || '');
-  populateApplicationSelect('mangle-select-app');
 
   setMangleFieldVal('src', r.src_address, true);
   setMangleFieldVal('dst', r.dst_address, true);
@@ -6676,7 +6538,6 @@ function openEditMangleModal(id) {
   setMangleFieldVal('dstlist', r.dst_address_list, true);
   setMangleFieldVal('srcgeo', r.src_geoip, true);
   setMangleFieldVal('dstgeo', r.dst_geoip, true);
-  setMangleFieldVal('app', r.application, true);
   if (r.protocol && r.protocol !== 'all') {
     setMangleFieldVal('proto', r.protocol, true);
   } else {
@@ -6833,7 +6694,6 @@ async function applyMangleRule(closeAfter = false) {
   const dstlist = getMangleFieldVal('dstlist', true);
   const srcgeo = getMangleFieldVal('srcgeo', true);
   const dstgeo = getMangleFieldVal('dstgeo', true);
-  const app = getMangleFieldVal('app', true);
   const proto = getMangleFieldVal('proto', true);
   const sport = getMangleFieldVal('sport', true);
   const dport = getMangleFieldVal('dport', true);
@@ -6907,7 +6767,6 @@ async function applyMangleRule(closeAfter = false) {
     dst_address_list: dstlist,
     src_geoip: srcgeo,
     dst_geoip: dstgeo,
-    application: app,
     comment,
     disabled: !enabled,
 
@@ -7241,343 +7100,6 @@ async function deleteAddrList(id) {
   } catch (err) {
     showToast('Error', err.message, 'error');
   }
-}
-
-// ----------------- Application Control Management -----------------
-state.appControlView = 'apps'; // 'apps' or 'groups'
-
-function switchAppControlView(view) {
-  state.appControlView = view;
-  const btnApps = document.getElementById('btn-apps-view-apps');
-  const btnGroups = document.getElementById('btn-apps-view-groups');
-  const panelApps = document.getElementById('apps-panel-list');
-  const panelGroups = document.getElementById('apps-panel-groups');
-
-  if (view === 'apps') {
-    if (btnApps) btnApps.className = 'px-3 py-1 rounded-md font-semibold bg-emerald-600 text-white transition';
-    if (btnGroups) btnGroups.className = 'px-3 py-1 rounded-md font-medium text-slate-400 hover:text-white transition';
-    if (panelApps) panelApps.classList.remove('hidden');
-    if (panelGroups) panelGroups.classList.add('hidden');
-  } else {
-    if (btnApps) btnApps.className = 'px-3 py-1 rounded-md font-medium text-slate-400 hover:text-white transition';
-    if (btnGroups) btnGroups.className = 'px-3 py-1 rounded-md font-semibold bg-indigo-600 text-white transition';
-    if (panelApps) panelApps.classList.add('hidden');
-    if (panelGroups) panelGroups.classList.remove('hidden');
-  }
-  renderApplications();
-}
-
-function renderApplications() {
-  const query = (document.getElementById('apps-search-input')?.value || '').trim().toLowerCase();
-  const empty = document.getElementById('apps-empty');
-  const badge = document.getElementById('apps-count-badge');
-  const fwBadge = document.getElementById('fw-badge-applications');
-
-  const apps = state.applications || [];
-  const groups = state.applicationGroups || [];
-
-  if (badge) badge.innerText = `${apps.length} Apps · ${groups.length} Groups`;
-  if (fwBadge) fwBadge.innerText = apps.length;
-
-  // Render Apps Table
-  const tbodyApps = document.getElementById('apps-table-body');
-  if (tbodyApps) {
-    tbodyApps.innerHTML = '';
-    const filteredApps = apps.filter(a => {
-      if (!query) return true;
-      return (a.name || '').toLowerCase().includes(query) ||
-             (a.id || '').toLowerCase().includes(query) ||
-             (a.display_name || '').toLowerCase().includes(query) ||
-             (a.group || '').toLowerCase().includes(query) ||
-             (a.category || '').toLowerCase().includes(query) ||
-             (a.description || '').toLowerCase().includes(query) ||
-             (a.ports || []).some(p => p.toLowerCase().includes(query));
-    });
-
-    filteredApps.forEach(a => {
-      const tr = document.createElement('tr');
-      tr.className = 'hover:bg-slate-800/40 transition text-xs';
-      
-      const categoryMeta = {
-        social_media: { color: 'bg-pink-500/10 text-pink-400 border border-pink-500/20', icon: '📱' },
-        streaming: { color: 'bg-purple-500/10 text-purple-400 border border-purple-500/20', icon: '🎬' },
-        gaming: { color: 'bg-amber-500/10 text-amber-400 border border-amber-500/20', icon: '🎮' },
-        messaging: { color: 'bg-sky-500/10 text-sky-400 border border-sky-500/20', icon: '💬' },
-        p2p: { color: 'bg-rose-500/10 text-rose-400 border border-rose-500/20', icon: '🧲' },
-        remote_access: { color: 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20', icon: '🖥️' },
-        ai: { color: 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20', icon: '🤖' },
-        vpn_proxy: { color: 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/20', icon: '🛡️' },
-        cloud_storage: { color: 'bg-blue-500/10 text-blue-400 border border-blue-500/20', icon: '☁️' },
-        crypto: { color: 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20', icon: '🪙' },
-        network_services: { color: 'bg-teal-500/10 text-teal-400 border border-teal-500/20', icon: '🌐' },
-      }[a.group] || { color: 'bg-slate-800 text-slate-300 border border-slate-700', icon: '📱' };
-
-      const portsStr = (a.ports && a.ports.length > 0)
-        ? a.ports.map(p => `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-sky-300 font-mono">${escapeHtml(p)}</span>`).join(' ')
-        : '<span class="text-slate-600">Any</span>';
-
-      const subnetsCount = (a.subnets || []).length;
-      const subnetsBtn = subnetsCount > 0
-        ? `<button type="button" onclick="openViewSubnetsModal('${escapeHtml(a.id || a.name)}')" class="px-2 py-0.5 rounded bg-sky-950/80 hover:bg-sky-900 border border-sky-800/50 text-sky-300 text-[10px] font-mono transition">🌐 ${subnetsCount} CIDRs</button>`
-        : `<span class="text-slate-600 text-[10px] font-mono">Port/Protocol</span>`;
-
-      const isSystem = !a.custom;
-      const typeBadge = isSystem
-        ? '<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 font-mono">System</span>'
-        : '<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/30 font-mono">Custom</span>';
-
-      const actions = isSystem
-        ? '<span class="text-slate-600 text-xs font-mono">-</span>'
-        : `<button onclick="deleteApplication('${a.id || a.name}')" class="text-xs text-slate-500 hover:text-rose-400">Delete</button>`;
-
-      tr.innerHTML = `
-        <td class="py-2.5 px-3">
-          <div class="flex items-center gap-2">
-            <span class="text-base">${categoryMeta.icon}</span>
-            <div>
-              <div class="font-bold text-white">${escapeHtml(a.name || a.id)}</div>
-              <div class="text-[10px] font-mono text-cyan-400">${escapeHtml(a.id || a.name)}</div>
-            </div>
-          </div>
-        </td>
-        <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold ${categoryMeta.color}">${escapeHtml(a.category || a.group || 'general')}</span></td>
-        <td class="py-2.5 px-3">${portsStr}</td>
-        <td class="py-2.5 px-3">${subnetsBtn}</td>
-        <td class="py-2.5 px-3 text-slate-400 font-sans text-xs">${escapeHtml(a.description || '-')}</td>
-        <td class="py-2.5 px-3">${typeBadge}</td>
-        <td class="py-2.5 px-3 text-right">${actions}</td>
-      `;
-      tbodyApps.appendChild(tr);
-    });
-
-    if (state.appControlView === 'apps' && filteredApps.length === 0) {
-      if (empty) empty.classList.remove('hidden');
-    } else if (state.appControlView === 'apps') {
-      if (empty) empty.classList.add('hidden');
-    }
-  }
-
-  // Render App Groups Table
-  const tbodyGroups = document.getElementById('app-groups-table-body');
-  if (tbodyGroups) {
-    tbodyGroups.innerHTML = '';
-    const filteredGroups = groups.filter(g => {
-      if (!query) return true;
-      return (g.name || '').toLowerCase().includes(query) ||
-             (g.id || '').toLowerCase().includes(query) ||
-             (g.display_name || '').toLowerCase().includes(query) ||
-             (g.description || '').toLowerCase().includes(query) ||
-             ((g.app_ids || g.app_names || []).some(n => n.toLowerCase().includes(query)));
-    });
-
-    filteredGroups.forEach(g => {
-      const tr = document.createElement('tr');
-      tr.className = 'hover:bg-slate-800/40 transition text-xs';
-
-      const appChips = (g.app_ids || g.app_names || []).map(an => {
-        const appObj = (state.applications || []).find(a => a.id === an || a.name === an);
-        const label = appObj ? appObj.name : an;
-        return `<span class="px-1.5 py-0.5 rounded bg-indigo-950/80 border border-indigo-800/50 text-indigo-300 text-[10px] font-mono mr-1 mb-1 inline-block">${escapeHtml(label)}</span>`;
-      }).join('');
-
-      const isSystem = !g.custom;
-      const actions = isSystem
-        ? '<span class="text-slate-600 text-xs font-mono">System</span>'
-        : `<button onclick="deleteAppGroup('${g.id || g.name}')" class="text-xs text-slate-500 hover:text-rose-400">Delete</button>`;
-
-      tr.innerHTML = `
-        <td class="py-2.5 px-3 font-bold text-white flex items-center gap-2">
-          <span class="text-base">📦</span>
-          <span>${escapeHtml(g.name || g.id)}</span>
-        </td>
-        <td class="py-2.5 px-3 font-mono text-cyan-400">${escapeHtml(g.id || ('group:' + g.name))}</td>
-        <td class="py-2.5 px-3">${appChips || '<span class="text-slate-600">None</span>'}</td>
-        <td class="py-2.5 px-3 text-slate-400 font-sans text-xs">${escapeHtml(g.description || '-')}</td>
-        <td class="py-2.5 px-3 text-right">${actions}</td>
-      `;
-      tbodyGroups.appendChild(tr);
-    });
-
-    if (state.appControlView === 'groups' && filteredGroups.length === 0) {
-      if (empty) empty.classList.remove('hidden');
-    } else if (state.appControlView === 'groups') {
-      if (empty) empty.classList.add('hidden');
-    }
-  }
-}
-
-function openAddAppModal() {
-  document.getElementById('app-modal-id').value = '';
-  document.getElementById('app-modal-name').value = '';
-  document.getElementById('app-modal-group').value = 'custom';
-  document.getElementById('app-modal-subnets').value = '';
-  document.getElementById('app-modal-ports').value = '';
-  document.getElementById('app-modal-desc').value = '';
-  document.getElementById('modal-app').classList.remove('hidden');
-}
-
-function closeAppModal() {
-  document.getElementById('modal-app').classList.add('hidden');
-}
-
-async function submitSaveApplication(e) {
-  if (e && e.preventDefault) e.preventDefault();
-  const name = document.getElementById('app-modal-name').value.trim();
-  const group = document.getElementById('app-modal-group').value;
-  const subnetsRaw = document.getElementById('app-modal-subnets').value.trim();
-  const portsRaw = document.getElementById('app-modal-ports').value.trim();
-  const desc = document.getElementById('app-modal-desc').value.trim();
-
-  if (!name) { showToast('Error', 'Application name is required', 'error'); return; }
-  const subnets = subnetsRaw.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
-  if (subnets.length === 0) { showToast('Error', 'At least one CIDR subnet is required', 'error'); return; }
-  const ports = portsRaw ? portsRaw.split(/[\s,]+/).filter(Boolean) : [];
-
-  const payload = {
-    name: name.toLowerCase().replace(/[^a-z0-9_-]/g, '_'),
-    display_name: name,
-    group: group,
-    subnets: subnets,
-    ports: ports,
-    description: desc
-  };
-
-  try {
-    const res = await fetch(`${API_BASE}/firewall/applications`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    if (res.ok) {
-      showToast('Saved', `Application "${name}" created and synced to ipset`, 'success');
-      closeAppModal();
-      loadFirewall(false);
-    } else {
-      const err = await res.json();
-      showToast('Error', err.message || 'Failed to save application', 'error');
-    }
-  } catch (err) {
-    showToast('Error', err.message, 'error');
-  }
-}
-
-async function deleteApplication(id) {
-  if (!confirm('Are you sure you want to delete this custom application?')) return;
-  try {
-    const res = await fetch(`${API_BASE}/firewall/applications/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    if (res.ok) {
-      showToast('Deleted', 'Application removed', 'info');
-      loadFirewall(false);
-    } else {
-      const err = await res.json();
-      showToast('Error', err.message || 'Failed to delete application', 'error');
-    }
-  } catch (err) {
-    showToast('Error', err.message, 'error');
-  }
-}
-
-function openAddAppGroupModal() {
-  document.getElementById('appgroup-modal-id').value = '';
-  document.getElementById('appgroup-modal-name').value = '';
-  document.getElementById('appgroup-modal-desc').value = '';
-
-  const container = document.getElementById('appgroup-modal-apps-container');
-  if (container) {
-    container.innerHTML = '';
-    const apps = state.applications || [];
-    apps.forEach(a => {
-      const label = document.createElement('label');
-      label.className = 'flex items-center gap-2 cursor-pointer hover:bg-slate-900 p-1 rounded';
-      label.innerHTML = `
-        <input type="checkbox" name="appgroup_app" value="${escapeHtml(a.name)}" class="rounded bg-slate-800 border-slate-700 text-indigo-500 focus:ring-0">
-        <span class="text-xs text-slate-200 font-medium">${escapeHtml(a.display_name || a.name)}</span>
-        <span class="text-[10px] text-slate-500 font-mono">(${escapeHtml(a.group || 'app')})</span>
-      `;
-      container.appendChild(label);
-    });
-  }
-
-  document.getElementById('modal-app-group').classList.remove('hidden');
-}
-
-function closeAppGroupModal() {
-  document.getElementById('modal-app-group').classList.add('hidden');
-}
-
-async function submitSaveAppGroup(e) {
-  if (e && e.preventDefault) e.preventDefault();
-  const name = document.getElementById('appgroup-modal-name').value.trim();
-  const desc = document.getElementById('appgroup-modal-desc').value.trim();
-
-  if (!name) { showToast('Error', 'Group name is required', 'error'); return; }
-
-  const checkedBoxes = Array.from(document.querySelectorAll('#appgroup-modal-apps-container input[name="appgroup_app"]:checked'));
-  const selectedApps = checkedBoxes.map(cb => cb.value);
-
-  const payload = {
-    name: name.toLowerCase().replace(/[^a-z0-9_-]/g, '_'),
-    display_name: name,
-    description: desc,
-    app_names: selectedApps
-  };
-
-  try {
-    const res = await fetch(`${API_BASE}/firewall/application-groups`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    if (res.ok) {
-      showToast('Saved', `Application group "${name}" created`, 'success');
-      closeAppGroupModal();
-      loadFirewall(false);
-    } else {
-      const err = await res.json();
-      showToast('Error', err.message || 'Failed to save application group', 'error');
-    }
-  } catch (err) {
-    showToast('Error', err.message, 'error');
-  }
-}
-
-async function deleteAppGroup(id) {
-  if (!confirm('Are you sure you want to delete this application group?')) return;
-  try {
-    const res = await fetch(`${API_BASE}/firewall/application-groups/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    if (res.ok) {
-      showToast('Deleted', 'Application group removed', 'info');
-      loadFirewall(false);
-    } else {
-      const err = await res.json();
-      showToast('Error', err.message || 'Failed to delete group', 'error');
-    }
-  } catch (err) {
-    showToast('Error', err.message, 'error');
-  }
-}
-
-function openViewSubnetsModal(appIdentifier) {
-  const app = (state.applications || []).find(a => a.id === appIdentifier || a.name === appIdentifier);
-  if (!app) return;
-
-  const title = document.getElementById('view-subnets-modal-title');
-  if (title) title.innerHTML = `<span>🌐</span> <span>${escapeHtml(app.name || app.id)} Subnets &amp; ASNs</span>`;
-
-  const desc = document.getElementById('view-subnets-desc');
-  const asnsStr = (app.asns && app.asns.length > 0) ? ` · ASNs: ${app.asns.map(a => 'AS' + a).join(', ')}` : '';
-  if (desc) desc.innerText = `Total ${(app.subnets || []).length} CIDR blocks active in kernel ipset for this application${asnsStr}.`;
-
-  const list = document.getElementById('view-subnets-list');
-  if (list) {
-    list.innerHTML = (app.subnets || []).map(s => `<div class="font-mono text-xs text-sky-300 bg-slate-950/60 border border-slate-800/60 rounded px-2.5 py-1">${escapeHtml(s)}</div>`).join('');
-  }
-
-  document.getElementById('modal-view-app-subnets').classList.remove('hidden');
-}
-
-function closeViewSubnetsModal() {
-  document.getElementById('modal-view-app-subnets').classList.add('hidden');
 }
 
 // ----------------- Geo-Location IP Management -----------------
@@ -23971,220 +23493,7 @@ function copyFeedSyncLogs() {
   }
 }
 
-let appSyncPollInterval = null;
-let lastAppSyncLogs = [];
 
-function openAppSyncModal() {
-  const modal = document.getElementById('modal-firewall-apps-sync');
-  if (modal) {
-    modal.classList.remove('hidden');
-    modal.classList.add('flex');
-  }
-}
-
-function closeAppSyncModal() {
-  const modal = document.getElementById('modal-firewall-apps-sync');
-  if (modal) {
-    modal.classList.add('hidden');
-    modal.classList.remove('flex');
-  }
-}
-
-async function triggerAppSync() {
-  openAppSyncModal();
-  startAppSync();
-}
-
-async function startAppSync() {
-  const btnRestart = document.getElementById('app-sync-btn-restart');
-  if (btnRestart) btnRestart.classList.add('hidden');
-
-  try {
-    await fetch(`${API_BASE}/firewall/applications/update`, { method: 'POST' });
-  } catch (e) {
-    console.error('Trigger app sync failed', e);
-  }
-
-  // Start polling
-  if (appSyncPollInterval) clearInterval(appSyncPollInterval);
-  await pollAppSyncProgress();
-  appSyncPollInterval = setInterval(pollAppSyncProgress, 600);
-}
-
-async function pollAppSyncProgress() {
-  try {
-    const res = await fetch(`${API_BASE}/firewall/applications/progress`);
-    if (!res.ok) return;
-    const data = await res.json();
-    renderAppSyncProgress(data);
-
-    if (data && data.running === false && data.percent >= 100) {
-      if (appSyncPollInterval) {
-        clearInterval(appSyncPollInterval);
-        appSyncPollInterval = null;
-      }
-      const btnRestart = document.getElementById('app-sync-btn-restart');
-      if (btnRestart) btnRestart.classList.remove('hidden');
-      loadFirewall();
-    }
-  } catch (e) {
-    console.error('Failed to poll app sync progress', e);
-  }
-}
-
-function renderAppSyncProgress(data) {
-  if (!data) return;
-
-  const badge = document.getElementById('app-sync-status-badge');
-  const actionText = document.getElementById('app-sync-current-action');
-  const percentText = document.getElementById('app-sync-percent-text');
-  const progressBar = document.getElementById('app-sync-progressbar');
-  const metricSubnets = document.getElementById('app-sync-metric-subnets');
-  const metricSources = document.getElementById('app-sync-metric-sources');
-  const metricCats = document.getElementById('app-sync-metric-categories');
-  const catList = document.getElementById('app-sync-categories-list');
-  const logsConsole = document.getElementById('app-sync-logs-console');
-  const elapsedText = document.getElementById('app-sync-elapsed-time');
-
-  const percent = data.percent || 0;
-  if (percentText) percentText.innerText = `${percent}%`;
-  if (progressBar) progressBar.style.width = `${percent}%`;
-
-  if (data.started_at && elapsedText) {
-    elapsedText.innerText = `Started: ${data.started_at}` + (data.finished_at ? ` • Finished: ${data.finished_at}` : '');
-  }
-
-  if (badge) {
-    if (data.running) {
-      badge.className = 'text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 animate-pulse';
-      badge.innerText = 'Syncing...';
-    } else if (data.percent >= 100) {
-      badge.className = 'text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
-      badge.innerText = 'Completed';
-    } else {
-      badge.className = 'text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700';
-      badge.innerText = 'Idle';
-    }
-  }
-
-  if (actionText) {
-    if (data.running) {
-      if (data.current_feed) {
-        actionText.innerText = `Syncing: ${data.current_feed}`;
-      } else if (data.current_category) {
-        actionText.innerText = `Processing: ${data.current_category}`;
-      } else {
-        actionText.innerText = 'Synchronizing application CIDRs...';
-      }
-    } else if (data.percent >= 100) {
-      actionText.innerText = 'Application CIDR synchronization completed!';
-    } else {
-      actionText.innerText = 'Ready to synchronize';
-    }
-  }
-
-  let totalSrcCount = 0;
-  let doneSrcCount = 0;
-  let doneCatCount = 0;
-  const categories = data.categories || [];
-
-  categories.forEach(cat => {
-    if (cat.status === 'done') doneCatCount++;
-    (cat.sources || []).forEach(src => {
-      totalSrcCount++;
-      if (src.status === 'done' || src.status === 'error') doneSrcCount++;
-    });
-  });
-
-  if (metricSubnets) {
-    metricSubnets.innerText = (data.total_subnets || 0).toLocaleString();
-  }
-  if (metricSources) {
-    metricSources.innerText = `${doneSrcCount} / ${totalSrcCount || 9}`;
-  }
-  if (metricCats) {
-    metricCats.innerText = `${doneCatCount} / ${categories.length || 6}`;
-  }
-
-  // Render categories and feeds
-  if (catList && categories.length > 0) {
-    catList.innerHTML = categories.map(cat => {
-      let catStatusBadge = '';
-      if (cat.status === 'done') {
-        catStatusBadge = `<span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-mono">Done (${(cat.total_subnets || 0).toLocaleString()} CIDRs)</span>`;
-      } else if (cat.status === 'syncing') {
-        catStatusBadge = `<span class="text-[10px] px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 animate-pulse font-mono">Syncing...</span>`;
-      } else if (cat.status === 'error') {
-        catStatusBadge = `<span class="text-[10px] px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 font-mono">Error</span>`;
-      } else {
-        catStatusBadge = `<span class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-mono">Pending</span>`;
-      }
-
-      const sourcesHtml = (cat.sources || []).map(src => {
-        let srcStatus = '';
-        if (src.status === 'done') {
-          srcStatus = `<span class="text-emerald-400 font-mono font-semibold">+${(src.subnets || 0).toLocaleString()} CIDRs</span> <span class="text-slate-500 text-[10px]">(${src.time_ms || 0}ms)</span>`;
-        } else if (src.status === 'syncing') {
-          srcStatus = `<span class="text-cyan-400 font-mono animate-pulse flex items-center gap-1"><span>🔄</span> Downloading...</span>`;
-        } else if (src.status === 'error') {
-          srcStatus = `<span class="text-rose-400 font-mono text-[10px]" title="${escapeHtml(src.error || '')}">❌ Failed</span>`;
-        } else {
-          srcStatus = `<span class="text-slate-500 font-mono text-[10px]">⏳ Queued</span>`;
-        }
-
-        return `
-          <div class="flex items-center justify-between py-1.5 px-3 rounded-lg bg-slate-900/60 border border-slate-800/60 text-xs">
-            <div class="flex items-center gap-2 truncate pr-2">
-              <span class="text-slate-300 font-medium truncate">${escapeHtml(src.name)}</span>
-            </div>
-            <div class="flex items-center gap-2 shrink-0">
-              ${srcStatus}
-            </div>
-          </div>
-        `;
-      }).join('');
-
-      return `
-        <div class="bg-slate-950/40 border border-slate-800/80 rounded-xl p-3 space-y-2">
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2">
-              <span class="text-base">${cat.icon || '📁'}</span>
-              <span class="text-xs font-bold text-white">${escapeHtml(cat.category_name)}</span>
-            </div>
-            ${catStatusBadge}
-          </div>
-          <div class="space-y-1.5 pt-1">
-            ${sourcesHtml}
-          </div>
-        </div>
-      `;
-    }).join('');
-  }
-
-  // Render logs
-  if (logsConsole && data.logs && data.logs.length > 0) {
-    lastAppSyncLogs = data.logs;
-    const wasAtBottom = (logsConsole.scrollHeight - logsConsole.scrollTop) <= (logsConsole.clientHeight + 25);
-    logsConsole.innerHTML = data.logs.map(line => {
-      let colorClass = 'text-slate-300';
-      if (line.includes('✅') || line.includes('🎉')) colorClass = 'text-emerald-400';
-      else if (line.includes('⚠️') || line.includes('❌')) colorClass = 'text-rose-400';
-      else if (line.includes('🔄') || line.includes('Starting') || line.includes('Fetching')) colorClass = 'text-cyan-300';
-      return `<div class="${colorClass}">${escapeHtml(line)}</div>`;
-    }).join('');
-    if (wasAtBottom || data.running) {
-      logsConsole.scrollTop = logsConsole.scrollHeight;
-    }
-  }
-}
-
-function copyAppSyncLogs() {
-  if (lastAppSyncLogs && lastAppSyncLogs.length > 0) {
-    navigator.clipboard.writeText(lastAppSyncLogs.join('\n'))
-      .then(() => showToast('Copied', 'App sync logs copied to clipboard', 'success'))
-      .catch(() => showToast('Error', 'Failed to copy to clipboard', 'error'));
-  }
-}
 
 
 

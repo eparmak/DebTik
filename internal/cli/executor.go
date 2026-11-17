@@ -2030,7 +2030,7 @@ func (e *Executor) handleIPFirewall(parts []string, user *auth.PublicUser) strin
 	}
 
 	if len(parts) == 0 {
-		return ColorYellow + "Firewall subsystem. Available: filter, nat, mangle, address-list\n" + ColorReset
+		return ColorYellow + "Firewall subsystem. Available: filter, nat, mangle, address-list, app-monitor, app-control\n" + ColorReset
 	}
 
 	tableType := strings.ToLower(parts[0])
@@ -7250,6 +7250,8 @@ func (e *Executor) showHelp() string {
 	b.WriteString("    /ip dns                      - Router DNS resolver (print, set, cache flush)\n")
 	b.WriteString("    /ip firewall                 - Netfilter / iptables firewall\n")
 	b.WriteString("      /ip firewall filter        - Traffic filtering rules (print, add, remove)\n")
+	b.WriteString("      /ip firewall app-monitor   - Passive nDPI monitoring (status, flows, signatures, set, clear)\n")
+	b.WriteString("      /ip firewall app-control   - Inline AppID policies (status, catalog, add, remove, set, events)\n")
 	b.WriteString("      /ip firewall nat           - Source & destination NAT rules (print, add, remove)\n")
 	b.WriteString("      /ip firewall mangle        - Packet marking and QoS (print, add, remove)\n")
 	b.WriteString("      /ip firewall address-list  - Dynamic & static address groups (print, add, remove)\n")

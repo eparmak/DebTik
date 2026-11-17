@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
+	"golang.org/x/net/ipv4"
 )
 
 type DNSServer struct {
@@ -46,6 +47,12 @@ func (s *DNSServer) Start(port int) error {
 		return fmt.Errorf("listen UDP :%d failed: %w", port, err)
 	}
 
+	packetConn := ipv4.NewPacketConn(udpConn)
+	if err := packetConn.SetControlMessage(ipv4.FlagDst, true); err != nil {
+		_ = udpConn.Close()
+		return fmt.Errorf("enable DNS destination metadata: %w", err)
+	}
+
 	tcpAddr, err := net.ResolveTCPAddr("tcp", fmt.Sprintf("0.0.0.0:%d", port))
 	if err != nil {
 		_ = udpConn.Close()
@@ -64,7 +71,7 @@ func (s *DNSServer) Start(port int) error {
 
 	// Worker pool for UDP queries
 	s.wg.Add(1)
-	go s.serveUDP()
+	go s.serveUDP(packetConn)
 
 	s.wg.Add(1)
 	go s.serveTCP()
@@ -93,7 +100,7 @@ func (s *DNSServer) Stop() {
 	log.Printf("[WebFilter] DNS Filter server stopped")
 }
 
-func (s *DNSServer) serveUDP() {
+func (s *DNSServer) serveUDP(packetConn *ipv4.PacketConn) {
 	defer s.wg.Done()
 	buf := make([]byte, 4096)
 
@@ -104,7 +111,7 @@ func (s *DNSServer) serveUDP() {
 		default:
 		}
 
-		n, remoteAddr, err := s.udpConn.ReadFrom(buf)
+		n, control, remoteAddr, err := packetConn.ReadFrom(buf)
 		if err != nil {
 			select {
 			case <-s.stopChan:
@@ -117,12 +124,25 @@ func (s *DNSServer) serveUDP() {
 		reqBytes := make([]byte, n)
 		copy(reqBytes, buf[:n])
 
-		go func(raw []byte, addr net.Addr) {
+		// A wildcard-bound UDP socket otherwise chooses an outbound source address
+		// by route. REDIRECT may have selected a different local address, so
+		// conntrack cannot reverse NAT unless we reply from the destination IP.
+		var localIP net.IP
+		if control != nil {
+			localIP = append(net.IP(nil), control.Dst...)
+		}
+		go func(raw []byte, addr net.Addr, localIP net.IP) {
 			resp := s.handleQuery(raw, addr, "udp")
 			if resp != nil {
-				_, _ = s.udpConn.WriteTo(resp, addr)
+				var outControl *ipv4.ControlMessage
+				if localIP != nil {
+					outControl = &ipv4.ControlMessage{Src: localIP}
+				}
+				if _, err := packetConn.WriteTo(resp, outControl, addr); err != nil {
+					log.Printf("[WebFilter] DNS response to %s failed: %v", addr, err)
+				}
 			}
-		}(reqBytes, remoteAddr)
+		}(reqBytes, remoteAddr, localIP)
 	}
 }
 
@@ -243,14 +263,6 @@ func (s *DNSServer) handleQuery(raw []byte, remoteAddr net.Addr, proto string) [
 		}
 	}
 
-	// 2. SafeSearch Check
-	if s.manager.IsSafeSearchEnabled() {
-		if ipTarget, isSafe := getSafeSearchTarget(qName, qType); isSafe {
-			s.manager.RecordLog(clientIP, qName, "", "SafeSearch", "allowed", "safesearch")
-			return s.buildIPResponse(msg, q, ipTarget)
-		}
-	}
-
 	// 3. Custom Whitelist Check
 	if s.manager.IsWhitelisted(qName) {
 		s.manager.RecordLog(clientIP, qName, "", "Whitelist", "allowed", "whitelist")
@@ -265,18 +277,30 @@ func (s *DNSServer) handleQuery(raw []byte, remoteAddr net.Addr, proto string) [
 		return s.buildBlockedResponse(msg, q, clientIP)
 	}
 
-	// 5. Match Domain in Category Trie
-	matched, category := s.manager.trie.Match(qName)
-
-	// 6. Check Client Policy
+	// Evaluate every matching category, including parent domains.
+	categories := s.manager.trie.MatchCategories(qName)
+	category := ""
+	if len(categories) > 0 {
+		category = categories[0]
+	}
 	policy := s.manager.FindPolicyForClient(clientIP)
-	if policy != nil && policy.Enabled && matched {
-		if s.manager.IsPolicyBlockingCategory(policy, category) {
-			atomic.AddUint64(&s.manager.queriesBlocked, 1)
-			catDisplayName := s.manager.GetCategoryDisplayName(category)
-			s.manager.RecordLog(clientIP, qName, catDisplayName, policy.Name, "blocked", "category")
-			s.manager.RecordRecentBlock(clientIP, qName, catDisplayName, policy.Name, "category")
-			return s.buildBlockedResponse(msg, q, clientIP)
+	if policy != nil && policy.Enabled {
+		for _, candidate := range categories {
+			if s.manager.IsPolicyBlockingCategory(policy, candidate) {
+				atomic.AddUint64(&s.manager.queriesBlocked, 1)
+				catDisplayName := s.manager.GetCategoryDisplayName(candidate)
+				s.manager.RecordLog(clientIP, qName, catDisplayName, policy.Name, "blocked", "category")
+				s.manager.RecordRecentBlock(clientIP, qName, catDisplayName, policy.Name, "category")
+				return s.buildBlockedResponse(msg, q, clientIP)
+			}
+		}
+	}
+
+	// 2. SafeSearch Check
+	if s.manager.IsSafeSearchEnabled() {
+		if ipTarget, isSafe := getSafeSearchTarget(qName, qType); isSafe {
+			s.manager.RecordLog(clientIP, qName, "", "SafeSearch", "allowed", "safesearch")
+			return s.buildIPResponse(msg, q, ipTarget)
 		}
 	}
 
@@ -291,7 +315,23 @@ func (s *DNSServer) handleQuery(raw []byte, remoteAddr net.Addr, proto string) [
 	return s.forwardUpstream(raw, proto)
 }
 
-func (s *DNSServer) forwardUpstream(raw []byte, proto string) []byte {
+func (s *DNSServer) forwardUpstream(raw []byte, proto string) (response []byte) {
+	defer func() {
+		if response != nil {
+			return
+		}
+		var request dnsmessage.Message
+		if err := request.Unpack(raw); err != nil {
+			return
+		}
+		log.Printf("[WebFilter] upstream DNS request failed (upstream=%s, protocol=%s)", s.manager.GetUpstreamDNS(), proto)
+		request.Header.Response = true
+		request.Header.RCode = dnsmessage.RCodeServerFailure
+		request.Answers = nil
+		request.Authorities = nil
+		request.Additionals = nil
+		response, _ = request.Pack()
+	}()
 	upstream := s.manager.GetUpstreamDNS()
 	if upstream == "" {
 		upstream = "127.0.0.1:53"
@@ -463,15 +503,15 @@ func getSafeSearchTarget(domain string, qType dnsmessage.Type) (net.IP, bool) {
 		return net.ParseIP("216.239.38.120"), true // forcesafesearch.google.com
 	}
 	// YouTube
-	if strings.Contains(d, "youtube.com") || d == "youtu.be" {
+	if (d == "youtube.com" || strings.HasSuffix(d, ".youtube.com")) || d == "youtu.be" {
 		return net.ParseIP("216.239.38.120"), true // restrict.youtube.com
 	}
 	// Bing
-	if strings.Contains(d, "bing.com") {
+	if d == "bing.com" || strings.HasSuffix(d, ".bing.com") {
 		return net.ParseIP("204.79.197.220"), true // strict.bing.com
 	}
 	// DuckDuckGo
-	if strings.Contains(d, "duckduckgo.com") {
+	if d == "duckduckgo.com" || strings.HasSuffix(d, ".duckduckgo.com") {
 		return net.ParseIP("52.149.246.39"), true // safe.duckduckgo.com
 	}
 	return nil, false

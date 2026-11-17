@@ -293,3 +293,5 @@ test('sidebar navigation categories and accordion hierarchy', () => {
   assert.equal(arrowClasses.contains('rotate-90'), false, 'arrow rotation should be reset');
 });
 
+
+

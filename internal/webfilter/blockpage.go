@@ -182,9 +182,8 @@ func (m *Manager) CheckBlockedHTTP(host, clientIP, path string) (bool, BlockInfo
 	}
 
 	// 3. Category match & Policy check
-	matched, cat := m.trie.Match(h)
-	if matched {
-		pol := m.FindPolicyForClient(clientIP)
+	pol := m.FindPolicyForClient(clientIP)
+	for _, cat := range m.trie.MatchCategories(h) {
 		if pol != nil && pol.Enabled && m.IsPolicyBlockingCategory(pol, cat) {
 			catName := m.GetCategoryDisplayName(cat)
 			return true, BlockInfo{

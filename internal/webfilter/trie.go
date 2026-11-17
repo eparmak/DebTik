@@ -6,9 +6,10 @@ import (
 )
 
 type trieNode struct {
-	children map[string]*trieNode
-	category string
-	isEnd    bool
+	children        map[string]*trieNode
+	category        string
+	otherCategories []string
+	isEnd           bool
 }
 
 func newTrieNode() *trieNode {
@@ -80,8 +81,17 @@ func (t *DomainTrie) Insert(domain string, category string) {
 		cur.isEnd = true
 		cur.category = category
 		t.count++
-	} else if cur.category == "" {
-		cur.category = category
+	} else if cur.category != category {
+		found := false
+		for _, c := range cur.otherCategories {
+			if c == category {
+				found = true
+				break
+			}
+		}
+		if !found {
+			cur.otherCategories = append(cur.otherCategories, category)
+		}
 	}
 }
 
@@ -115,6 +125,26 @@ func (t *DomainTrie) Match(domain string) (bool, string) {
 	}
 
 	return cur.isEnd, cur.category
+}
+
+// MatchCategories returns every category on matching domains and their ancestors.
+func (t *DomainTrie) MatchCategories(domain string) []string {
+	parts := strings.Split(normalizeDomain(domain), ".")
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	cur := t.root
+	var categories []string
+	for i := len(parts) - 1; i >= 0; i-- {
+		cur = cur.children[parts[i]]
+		if cur == nil {
+			break
+		}
+		if cur.isEnd {
+			categories = append(categories, cur.category)
+			categories = append(categories, cur.otherCategories...)
+		}
+	}
+	return categories
 }
 
 // Clear resets the trie

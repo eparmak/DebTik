@@ -160,15 +160,6 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /api/firewall/address-lists/{id}", s.handleDeleteAddressListEntry)
 	s.mux.HandleFunc("POST /api/firewall/address-lists/{id}/state", s.handleSetAddressListEntryState)
 
-	// Applications & Application Groups
-	s.mux.HandleFunc("GET /api/firewall/applications", s.handleListApplications)
-	s.mux.HandleFunc("POST /api/firewall/applications", s.handleSaveApplication)
-	s.mux.HandleFunc("DELETE /api/firewall/applications/{id}", s.handleDeleteApplication)
-	s.mux.HandleFunc("POST /api/firewall/applications/update", s.handleUpdateApplications)
-	s.mux.HandleFunc("GET /api/firewall/applications/progress", s.handleGetApplicationsProgress)
-	s.mux.HandleFunc("POST /api/firewall/application-groups", s.handleSaveApplicationGroup)
-	s.mux.HandleFunc("DELETE /api/firewall/application-groups/{id}", s.handleDeleteApplicationGroup)
-
 	// Geo-Location
 	s.mux.HandleFunc("GET /api/firewall/geoip/status", s.handleGeoIPStatus)
 	s.mux.HandleFunc("POST /api/firewall/geoip/config", s.handleGeoIPConfig)
