@@ -194,6 +194,7 @@ func main() {
 		sdwanMgr,
 		webHandler,
 	)
+	cliExecutor.SetWebFilterManager(srv.GetWebFilterManager())
 
 	// Standalone HTTPS Proxy listener when www-ssl is disabled
 	var (

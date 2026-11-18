@@ -181,3 +181,33 @@ func TestFirewallCLI_AddressListCRUD(t *testing.T) {
 		t.Fatalf("expected removed, got: %s", out)
 	}
 }
+
+func TestFirewallCLI_Move(t *testing.T) {
+	t.Setenv("DEBTIK_FIREWALL_DIR", t.TempDir())
+	t.Setenv("DEBTIK_NO_IPTABLES_APPLY", "1")
+	fwMgr := firewall.NewFirewallManager()
+	for _, r := range fwMgr.ListFilterRules() {
+		_ = fwMgr.DeleteFilterRule(r.ID)
+	}
+	exec := &Executor{
+		fwMgr: fwMgr,
+	}
+	admin := &auth.PublicUser{Username: "admin", Role: auth.RoleFull}
+
+	// Add 3 filter rules
+	exec.Execute("/ip firewall filter add chain=forward action=accept protocol=tcp dst-port=80 comment=rule-A", admin)
+	exec.Execute("/ip firewall filter add chain=forward action=accept protocol=tcp dst-port=443 comment=rule-B", admin)
+	exec.Execute("/ip firewall filter add chain=forward action=drop comment=rule-C", admin)
+
+	// Move rule 0 down
+	out, _ := exec.Execute("/ip firewall filter move 0 down", admin)
+	if !strings.Contains(out, "moved") {
+		t.Fatalf("expected rule moved, got: %s", out)
+	}
+
+	// Move rule 0 to position 2
+	out, _ = exec.Execute("/ip firewall filter move 0 destination=2", admin)
+	if !strings.Contains(out, "moved") {
+		t.Fatalf("expected rule moved to position 2, got: %s", out)
+	}
+}

@@ -99,6 +99,10 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 	return s
 }
 
+func (s *Server) GetWebFilterManager() *webfilter.Manager {
+	return s.webfilterMgr
+}
+
 func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/update/status", s.handleUpdateStatus)
 	s.mux.HandleFunc("POST /api/update/config", s.handleUpdateConfig)

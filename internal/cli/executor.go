@@ -32,6 +32,7 @@ import (
 	"debtik/internal/system"
 	"debtik/internal/vpn"
 	"debtik/internal/vrrp"
+	"debtik/internal/webfilter"
 )
 
 type Executor struct {
@@ -53,6 +54,7 @@ type Executor struct {
 	proxyMgr      *reverseproxy.Manager
 	backupMgr     *backup.Manager
 	sdwanMgr      *sdwan.Manager
+	webfilterMgr  *webfilter.Manager
 }
 
 func NewExecutor(
@@ -99,7 +101,12 @@ func NewExecutor(
 		proxyMgr:      proxyMgr,
 		backupMgr:     backupMgr,
 		sdwanMgr:      sdwanMgr,
+		webfilterMgr:  webfilter.NewManager(),
 	}
+}
+
+func (e *Executor) SetWebFilterManager(m *webfilter.Manager) {
+	e.webfilterMgr = m
 }
 
 func (e *Executor) Execute(rawCmd string, user *auth.PublicUser) (output string, shouldExit bool) {
@@ -173,8 +180,14 @@ func (e *Executor) Execute(rawCmd string, user *auth.PublicUser) (output string,
 	case "certificate", "certificates":
 		return e.handleCertificate(parts[1:], user), false
 
-	case "reverse-proxy", "reverseproxy":
+	case "bonding", "bond":
+		return e.handleInterfaceBonding(parts[1:], user), false
+
+	case "reverse-proxy", "reverseproxy", "proxy":
 		return e.handleIPReverseProxy(parts[1:], user), false
+
+	case "webfilter", "wf":
+		return e.handleWebFilter(parts[1:], user), false
 
 	case "sdwan", "sd-wan":
 		return e.handleIPSDWAN(parts[1:], user), false
@@ -1538,7 +1551,7 @@ func (e *Executor) handleInterfacePPPoE(parts []string, user *auth.PublicUser) s
 
 func (e *Executor) handleIP(parts []string, user *auth.PublicUser) string {
 	if len(parts) == 0 {
-		return ColorYellow + "IP subsystem. Available: address, route, dhcp-client, dhcp-server, dns, firewall, service\n" + ColorReset
+		return ColorYellow + "IP subsystem. Available: address, route, dhcp-client, dhcp-server, dns, firewall, service, reverse-proxy, sdwan, webfilter\n" + ColorReset
 	}
 
 	sub := strings.ToLower(parts[0])
@@ -1569,6 +1582,9 @@ func (e *Executor) handleIP(parts []string, user *auth.PublicUser) string {
 
 	case "reverse-proxy", "reverseproxy", "proxy":
 		return e.handleIPReverseProxy(parts[1:], user)
+
+	case "webfilter", "wf":
+		return e.handleWebFilter(parts[1:], user)
 
 	case "sdwan", "sd-wan":
 		return e.handleIPSDWAN(parts[1:], user)
@@ -1890,6 +1906,89 @@ func (e *Executor) handleIPDHCPServer(parts []string, user *auth.PublicUser) str
 	sub := strings.ToLower(parts[0])
 	switch sub {
 	case "lease":
+		if len(parts) > 1 && parts[1] == "add" {
+			if user.Role == auth.RoleRead {
+				return ColorRed + "Permission denied\n" + ColorReset
+			}
+			_, params := parseArgs(parts[2:])
+			addr := params["address"]
+			if addr == "" {
+				addr = params["ip"]
+			}
+			mac := params["mac-address"]
+			if mac == "" {
+				mac = params["mac"]
+			}
+			if addr == "" || mac == "" {
+				return ColorRed + "Usage: /ip dhcp-server lease add address=<ip> mac-address=<mac> [hostname=<host>] [comment=...]\n" + ColorReset
+			}
+			lease := dhcp.DHCPLease{
+				Address:    addr,
+				MACAddress: mac,
+				HostName:   params["hostname"],
+				Comment:    params["comment"],
+				Status:     "bound",
+				Dynamic:    false,
+			}
+			if _, err := e.dhcpServMgr.SaveStaticLease(lease); err != nil {
+				return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+			}
+			return ColorGreen + fmt.Sprintf("Static DHCP lease %s (%s) added.\n", addr, mac) + ColorReset
+		}
+		if len(parts) > 1 && (parts[1] == "make-static" || parts[1] == "makestatic") {
+			if user.Role == auth.RoleRead {
+				return ColorRed + "Permission denied\n" + ColorReset
+			}
+			pos, params := parseArgs(parts[2:])
+			target := ""
+			if len(pos) > 0 {
+				target = pos[0]
+			}
+			mac := params["mac-address"]
+			if mac == "" {
+				mac = params["mac"]
+			}
+			ip := params["address"]
+			if ip == "" {
+				ip = params["ip"]
+			}
+			hostname := params["hostname"]
+			comment := params["comment"]
+			if target != "" && (mac == "" || ip == "") {
+				leases := e.dhcpServMgr.ListLeases()
+				if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(leases) {
+					mac = leases[idx].MACAddress
+					ip = leases[idx].Address
+					if hostname == "" {
+						hostname = leases[idx].HostName
+					}
+					if comment == "" {
+						comment = leases[idx].Comment
+					}
+				} else {
+					for _, l := range leases {
+						if l.Address == target || strings.EqualFold(l.MACAddress, target) {
+							mac = l.MACAddress
+							ip = l.Address
+							if hostname == "" {
+								hostname = l.HostName
+							}
+							if comment == "" {
+								comment = l.Comment
+							}
+							break
+						}
+					}
+				}
+			}
+			if mac == "" || ip == "" {
+				return ColorRed + "Usage: /ip dhcp-server lease make-static <#|ip|mac> OR address=<ip> mac-address=<mac>\n" + ColorReset
+			}
+			if _, err := e.dhcpServMgr.MakeStaticLease(mac, ip, hostname, comment); err != nil {
+				return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+			}
+			return ColorGreen + fmt.Sprintf("DHCP lease %s (%s) made static.\n", ip, mac) + ColorReset
+		}
 		if len(parts) > 1 && (parts[1] == "remove" || parts[1] == "rem" || parts[1] == "delete") {
 			if user.Role == auth.RoleRead {
 				return ColorRed + "Permission denied\n" + ColorReset
@@ -1904,9 +2003,79 @@ func (e *Executor) handleIPDHCPServer(parts []string, user *auth.PublicUser) str
 			return ColorGreen + fmt.Sprintf("Lease %s removed.\n", pos[0]) + ColorReset
 		}
 		leases := e.dhcpServMgr.ListLeases()
-		tbl := NewTable("IP-ADDRESS", "MAC-ADDRESS", "HOSTNAME", "EXPIRES-IN", "STATUS")
-		for _, l := range leases {
-			tbl.AddRow(l.Address, l.MACAddress, l.HostName, l.ExpiresIn, l.Status)
+		tbl := NewTable("#", "FLAGS", "IP-ADDRESS", "MAC-ADDRESS", "HOSTNAME", "EXPIRES-IN", "STATUS")
+		for idx, l := range leases {
+			flags := "D"
+			if !l.Dynamic {
+				flags = "S"
+			}
+			tbl.AddRow(fmt.Sprintf("%d", idx), flags, l.Address, l.MACAddress, l.HostName, l.ExpiresIn, l.Status)
+		}
+		return tbl.String()
+
+	case "option", "options":
+		if len(parts) > 1 {
+			act := strings.ToLower(parts[1])
+			if act == "add" {
+				if user.Role == auth.RoleRead {
+					return ColorRed + "Permission denied\n" + ColorReset
+				}
+				_, params := parseArgs(parts[2:])
+				name := params["name"]
+				codeStr := params["code"]
+				val := params["value"]
+				if name == "" || codeStr == "" || val == "" {
+					return ColorRed + "Usage: /ip dhcp-server option add name=<name> code=<code> value=<value>\n" + ColorReset
+				}
+				code, err := strconv.Atoi(codeStr)
+				if err != nil || code <= 0 || code > 254 {
+					return ColorRed + "Invalid option code (1-254)\n" + ColorReset
+				}
+				opt := dhcp.DHCPOption{
+					Name:    name,
+					Code:    code,
+					Value:   val,
+					Comment: params["comment"],
+				}
+				if _, err := e.dhcpServMgr.SaveOption(opt); err != nil {
+					return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+				}
+				return ColorGreen + fmt.Sprintf("DHCP option %s (code %d) added.\n", name, code) + ColorReset
+			}
+			if act == "remove" || act == "rem" || act == "delete" {
+				if user.Role == auth.RoleRead {
+					return ColorRed + "Permission denied\n" + ColorReset
+				}
+				pos, _ := parseArgs(parts[2:])
+				if len(pos) == 0 {
+					return ColorRed + "Usage: /ip dhcp-server option remove <id|name|#>\n" + ColorReset
+				}
+				target := pos[0]
+				opts := e.dhcpServMgr.ListOptions()
+				var optID string
+				if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(opts) {
+					optID = opts[idx].ID
+				} else {
+					for _, o := range opts {
+						if strings.EqualFold(o.Name, target) || o.ID == target {
+							optID = o.ID
+							break
+						}
+					}
+				}
+				if optID == "" {
+					optID = target
+				}
+				if err := e.dhcpServMgr.DeleteOption(optID); err != nil {
+					return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+				}
+				return ColorGreen + fmt.Sprintf("DHCP option %s removed.\n", target) + ColorReset
+			}
+		}
+		opts := e.dhcpServMgr.ListOptions()
+		tbl := NewTable("#", "NAME", "CODE", "VALUE", "COMMENT")
+		for idx, o := range opts {
+			tbl.AddRow(fmt.Sprintf("%d", idx), o.Name, fmt.Sprintf("%d", o.Code), o.Value, o.Comment)
 		}
 		return tbl.String()
 
@@ -2091,21 +2260,90 @@ func (e *Executor) handleIPDNS(parts []string, user *auth.PublicUser) string {
 				name := params["name"]
 				addr := params["address"]
 				if name == "" || addr == "" {
-					return ColorRed + "Usage: /ip dns static add name=<domain> address=<ip> [ttl=300]\n" + ColorReset
+					return ColorRed + "Usage: /ip dns static add name=<domain> address=<ip> [type=A|AAAA|CNAME|TXT] [ttl=300] [comment=...] [disabled=yes|no]\n" + ColorReset
 				}
 				ttl := 300
 				if v, ok := params["ttl"]; ok {
 					fmt.Sscanf(v, "%d", &ttl)
 				}
+				recType := "A"
+				if t, ok := params["type"]; ok && t != "" {
+					recType = strings.ToUpper(t)
+				}
+				disabled := false
+				if d, ok := params["disabled"]; ok {
+					disabled = parseCLIEnableDisable(d, false)
+				}
 				rec := dns.StaticRecord{
-					Name:    name,
-					Address: addr,
-					TTL:     ttl,
+					Name:     name,
+					Address:  addr,
+					Type:     recType,
+					TTL:      ttl,
+					Comment:  params["comment"],
+					Disabled: disabled,
 				}
 				if err := e.dnsMgr.SaveStaticRecord(rec); err != nil {
 					return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
 				}
 				return ColorGreen + fmt.Sprintf("DNS static record %s -> %s added.\n", name, addr) + ColorReset
+			}
+			if act == "set" {
+				if user.Role == auth.RoleRead {
+					return ColorRed + "Permission denied\n" + ColorReset
+				}
+				pos, params := parseArgs(parts[2:])
+				if len(pos) == 0 && params["name"] == "" && params["id"] == "" {
+					return ColorRed + "Usage: /ip dns static set <#|name|id> [name=...] [address=...] [type=A|AAAA|CNAME|TXT] [ttl=...] [comment=...] [disabled=yes|no]\n" + ColorReset
+				}
+				target := ""
+				if len(pos) > 0 {
+					target = pos[0]
+				} else if id, ok := params["id"]; ok {
+					target = id
+				} else {
+					target = params["name"]
+				}
+				recs := e.dnsMgr.ListStaticRecords()
+				var targetRec *dns.StaticRecord
+				if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(recs) {
+					targetRec = &recs[idx]
+				} else {
+					for i := range recs {
+						if strings.EqualFold(recs[i].Name, target) || recs[i].ID == target {
+							targetRec = &recs[i]
+							break
+						}
+					}
+				}
+				if targetRec == nil {
+					return ColorRed + fmt.Sprintf("DNS static record %q not found\n", target) + ColorReset
+				}
+				rec := *targetRec
+				if v, ok := params["name"]; ok && v != "" {
+					rec.Name = v
+				}
+				if v, ok := params["address"]; ok && v != "" {
+					rec.Address = v
+				}
+				if v, ok := params["type"]; ok && v != "" {
+					rec.Type = strings.ToUpper(v)
+				}
+				if v, ok := params["ttl"]; ok && v != "" {
+					var ttlVal int
+					if _, err := fmt.Sscanf(v, "%d", &ttlVal); err == nil && ttlVal > 0 {
+						rec.TTL = ttlVal
+					}
+				}
+				if v, ok := params["comment"]; ok {
+					rec.Comment = v
+				}
+				if v, ok := params["disabled"]; ok {
+					rec.Disabled = parseCLIEnableDisable(v, false)
+				}
+				if err := e.dnsMgr.SaveStaticRecord(rec); err != nil {
+					return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+				}
+				return ColorGreen + fmt.Sprintf("DNS static record %s updated.\n", rec.Name) + ColorReset
 			}
 			if act == "remove" || act == "rem" || act == "delete" {
 				if user.Role == auth.RoleRead {
@@ -2167,13 +2405,17 @@ func (e *Executor) handleIPDNS(parts []string, user *auth.PublicUser) string {
 			}
 		}
 		records := e.dnsMgr.ListStaticRecords()
-		tbl := NewTable("#", "NAME", "ADDRESS", "TTL", "STATUS")
+		tbl := NewTable("#", "FLAGS", "NAME", "TYPE", "ADDRESS", "TTL", "COMMENT")
 		for idx, r := range records {
-			st := "enabled"
+			flags := " "
 			if r.Disabled {
-				st = "disabled"
+				flags = "X"
 			}
-			tbl.AddRow(fmt.Sprintf("%d", idx), r.Name, r.Address, fmt.Sprintf("%d", r.TTL), st)
+			t := r.Type
+			if t == "" {
+				t = "A"
+			}
+			tbl.AddRow(fmt.Sprintf("%d", idx), flags, r.Name, t, r.Address, fmt.Sprintf("%d", r.TTL), r.Comment)
 		}
 		return tbl.String()
 
@@ -2205,7 +2447,7 @@ func (e *Executor) handleIPFirewall(parts []string, user *auth.PublicUser) strin
 	}
 
 	if len(parts) == 0 {
-		return ColorYellow + "Firewall subsystem. Available: filter, nat, mangle, address-list, app-monitor, app-control\n" + ColorReset
+		return ColorYellow + "Firewall subsystem. Available: filter, nat, mangle, address-list, connection\n" + ColorReset
 	}
 
 	tableType := strings.ToLower(parts[0])
@@ -2530,8 +2772,60 @@ func (e *Executor) handleFirewallFilter(parts []string, user *auth.PublicUser) s
 		}
 		return ColorGreen + fmt.Sprintf("Filter rule %s disabled.\n", ruleID) + ColorReset
 
+	case "move":
+		pos, params := parseArgs(parts[1:])
+		target := resolveFirewallTarget(pos, params)
+		if target == "" {
+			return ColorRed + "Usage: /ip firewall filter move <id|#> [destination=<#|id>|up|down]\n" + ColorReset
+		}
+		rules := e.fwMgr.ListFilterRules()
+		ruleID, _ := resolveFilterRuleID(rules, target)
+		if ruleID == "" {
+			return ColorRed + fmt.Sprintf("Filter rule %q not found\n", target) + ColorReset
+		}
+		dest := ""
+		if len(pos) > 1 {
+			dest = pos[1]
+		} else if d, ok := params["destination"]; ok {
+			dest = d
+		}
+		if dest == "up" || dest == "down" {
+			if err := e.fwMgr.MoveFilterRule(ruleID, dest); err != nil {
+				return ColorRed + "Error moving rule: " + err.Error() + ColorReset + "\n"
+			}
+			return ColorGreen + fmt.Sprintf("Filter rule %s moved %s.\n", ruleID, dest) + ColorReset
+		}
+		destIdx := -1
+		if idx, err := strconv.Atoi(dest); err == nil {
+			destIdx = idx
+		} else {
+			for i, r := range rules {
+				if r.ID == dest {
+					destIdx = i
+					break
+				}
+			}
+		}
+		if destIdx < 0 || destIdx >= len(rules) {
+			return ColorRed + "Invalid destination index or rule.\n" + ColorReset
+		}
+		var newIDs []string
+		for _, r := range rules {
+			if r.ID != ruleID {
+				newIDs = append(newIDs, r.ID)
+			}
+		}
+		if destIdx > len(newIDs) {
+			destIdx = len(newIDs)
+		}
+		newIDs = append(newIDs[:destIdx], append([]string{ruleID}, newIDs[destIdx:]...)...)
+		if err := e.fwMgr.ReorderFilterRules(newIDs); err != nil {
+			return ColorRed + "Error reordering rules: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Filter rule %s moved to position %d.\n", ruleID, destIdx) + ColorReset
+
 	default:
-		return ColorRed + "Usage: /ip firewall filter [print|add|set|remove|enable|disable]\n" + ColorReset
+		return ColorRed + "Usage: /ip firewall filter [print|add|set|remove|enable|disable|move]\n" + ColorReset
 	}
 }
 
@@ -2695,8 +2989,60 @@ func (e *Executor) handleFirewallNAT(parts []string, user *auth.PublicUser) stri
 		}
 		return ColorGreen + fmt.Sprintf("NAT rule %s disabled.\n", ruleID) + ColorReset
 
+	case "move":
+		pos, params := parseArgs(parts[1:])
+		target := resolveFirewallTarget(pos, params)
+		if target == "" {
+			return ColorRed + "Usage: /ip firewall nat move <id|#> [destination=<#|id>|up|down]\n" + ColorReset
+		}
+		rules := e.fwMgr.ListNATRules()
+		ruleID, _ := resolveNATRuleID(rules, target)
+		if ruleID == "" {
+			return ColorRed + fmt.Sprintf("NAT rule %q not found\n", target) + ColorReset
+		}
+		dest := ""
+		if len(pos) > 1 {
+			dest = pos[1]
+		} else if d, ok := params["destination"]; ok {
+			dest = d
+		}
+		if dest == "up" || dest == "down" {
+			if err := e.fwMgr.MoveNATRule(ruleID, dest); err != nil {
+				return ColorRed + "Error moving rule: " + err.Error() + ColorReset + "\n"
+			}
+			return ColorGreen + fmt.Sprintf("NAT rule %s moved %s.\n", ruleID, dest) + ColorReset
+		}
+		destIdx := -1
+		if idx, err := strconv.Atoi(dest); err == nil {
+			destIdx = idx
+		} else {
+			for i, r := range rules {
+				if r.ID == dest {
+					destIdx = i
+					break
+				}
+			}
+		}
+		if destIdx < 0 || destIdx >= len(rules) {
+			return ColorRed + "Invalid destination index or rule.\n" + ColorReset
+		}
+		var newIDs []string
+		for _, r := range rules {
+			if r.ID != ruleID {
+				newIDs = append(newIDs, r.ID)
+			}
+		}
+		if destIdx > len(newIDs) {
+			destIdx = len(newIDs)
+		}
+		newIDs = append(newIDs[:destIdx], append([]string{ruleID}, newIDs[destIdx:]...)...)
+		if err := e.fwMgr.ReorderNATRules(newIDs); err != nil {
+			return ColorRed + "Error reordering rules: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("NAT rule %s moved to position %d.\n", ruleID, destIdx) + ColorReset
+
 	default:
-		return ColorRed + "Usage: /ip firewall nat [print|add|set|remove|enable|disable]\n" + ColorReset
+		return ColorRed + "Usage: /ip firewall nat [print|add|set|remove|enable|disable|move]\n" + ColorReset
 	}
 }
 
@@ -2886,8 +3232,60 @@ func (e *Executor) handleFirewallMangle(parts []string, user *auth.PublicUser) s
 		}
 		return ColorGreen + fmt.Sprintf("Mangle rule %s disabled.\n", ruleID) + ColorReset
 
+	case "move":
+		pos, params := parseArgs(parts[1:])
+		target := resolveFirewallTarget(pos, params)
+		if target == "" {
+			return ColorRed + "Usage: /ip firewall mangle move <id|#> [destination=<#|id>|up|down]\n" + ColorReset
+		}
+		rules := e.fwMgr.ListMangleRules()
+		ruleID, _ := resolveMangleRuleID(rules, target)
+		if ruleID == "" {
+			return ColorRed + fmt.Sprintf("Mangle rule %q not found\n", target) + ColorReset
+		}
+		dest := ""
+		if len(pos) > 1 {
+			dest = pos[1]
+		} else if d, ok := params["destination"]; ok {
+			dest = d
+		}
+		if dest == "up" || dest == "down" {
+			if err := e.fwMgr.MoveMangleRule(ruleID, dest); err != nil {
+				return ColorRed + "Error moving rule: " + err.Error() + ColorReset + "\n"
+			}
+			return ColorGreen + fmt.Sprintf("Mangle rule %s moved %s.\n", ruleID, dest) + ColorReset
+		}
+		destIdx := -1
+		if idx, err := strconv.Atoi(dest); err == nil {
+			destIdx = idx
+		} else {
+			for i, r := range rules {
+				if r.ID == dest {
+					destIdx = i
+					break
+				}
+			}
+		}
+		if destIdx < 0 || destIdx >= len(rules) {
+			return ColorRed + "Invalid destination index or rule.\n" + ColorReset
+		}
+		var newIDs []string
+		for _, r := range rules {
+			if r.ID != ruleID {
+				newIDs = append(newIDs, r.ID)
+			}
+		}
+		if destIdx > len(newIDs) {
+			destIdx = len(newIDs)
+		}
+		newIDs = append(newIDs[:destIdx], append([]string{ruleID}, newIDs[destIdx:]...)...)
+		if err := e.fwMgr.ReorderMangleRules(newIDs); err != nil {
+			return ColorRed + "Error reordering rules: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Mangle rule %s moved to position %d.\n", ruleID, destIdx) + ColorReset
+
 	default:
-		return ColorRed + "Usage: /ip firewall mangle [print|add|set|remove|enable|disable]\n" + ColorReset
+		return ColorRed + "Usage: /ip firewall mangle [print|add|set|remove|enable|disable|move]\n" + ColorReset
 	}
 }
 
@@ -7425,14 +7823,13 @@ func (e *Executor) showHelp() string {
 	b.WriteString("    /ip dhcp-server              - Local DHCP server & leases (print, add, lease, network)\n")
 	b.WriteString("    /ip dns                      - Router DNS resolver (print, set, cache flush)\n")
 	b.WriteString("    /ip firewall                 - Netfilter / iptables firewall\n")
-	b.WriteString("      /ip firewall filter        - Traffic filtering rules (print, add, remove)\n")
-	b.WriteString("      /ip firewall app-monitor   - Passive nDPI monitoring (status, flows, signatures, set, clear)\n")
-	b.WriteString("      /ip firewall app-control   - Inline AppID policies (status, catalog, add, remove, set, events)\n")
-	b.WriteString("      /ip firewall nat           - Source & destination NAT rules (print, add, remove)\n")
-	b.WriteString("      /ip firewall mangle        - Packet marking and QoS (print, add, remove)\n")
-	b.WriteString("      /ip firewall address-list  - Dynamic & static address groups (print, add, remove)\n")
+	b.WriteString("      /ip firewall filter        - Traffic filtering rules (print, add, set, remove, enable, disable, move)\n")
+	b.WriteString("      /ip firewall nat           - Source & destination NAT rules (print, add, set, remove, enable, disable, move)\n")
+	b.WriteString("      /ip firewall mangle        - Packet marking and QoS (print, add, set, remove, enable, disable, move)\n")
+	b.WriteString("      /ip firewall address-list  - Dynamic & static address groups (print, add, set, remove, enable, disable)\n")
 	b.WriteString("    /ip service                  - Management services: Telnet, SSH, Web (print, enable, disable, set)\n")
-	b.WriteString("    /ip reverse-proxy            - HTTP/HTTPS Reverse Proxy & Path Router (print, add, set, remove, enable, disable)\n")
+	b.WriteString("    /ip reverse-proxy            - HTTP/HTTPS Reverse Proxy & Path Router (print, status, add, set, remove, enable, disable, config)\n")
+	b.WriteString("    /ip webfilter                - DNS Content & Threat web filter (print, set, enable, disable, policy, rule, category, log, sync)\n")
 	b.WriteString("    /ip sdwan                    - Software-Defined WAN multi-link aggregation (print, status, add, set, remove, enable, disable, member)\n")
 	b.WriteString("  /routing                       - Dynamic routing engine\n")
 	b.WriteString("    /routing bgp                 - BGP instance, peers, networks, routes (instance, peer, network, routes)\n")
@@ -8200,4 +8597,581 @@ func (e *Executor) handleSDWANMember(parts []string, user *auth.PublicUser) stri
 // Helpers for sorting/filtering
 func sortStrings(s []string) {
 	sort.Strings(s)
+}
+
+// ==================== WEB FILTER (/ip webfilter) ====================
+
+func (e *Executor) handleWebFilter(parts []string, user *auth.PublicUser) string {
+	if e.webfilterMgr == nil {
+		e.webfilterMgr = webfilter.NewManager()
+	}
+
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" || parts[0] == "status" {
+		st := e.webfilterMgr.GetStatus()
+		cfg := e.webfilterMgr.GetSettings()
+
+		var out strings.Builder
+		stateStr := ColorGreen + "running" + ColorReset
+		if !st.Running || !cfg.Enabled {
+			stateStr = ColorRed + "disabled" + ColorReset
+		}
+		safeStr := "disabled"
+		if cfg.SafeSearch {
+			safeStr = "enabled"
+		}
+		dohStr := "disabled"
+		if cfg.BlockDoH {
+			dohStr = "enabled"
+		}
+
+		out.WriteString(fmt.Sprintf("Web Filter Engine: %s | Intercept Port: %d | Action: %s\n", stateStr, st.Port, cfg.BlockedAction))
+		out.WriteString(fmt.Sprintf("  Upstream DNS:         %s\n", cfg.UpstreamDNS))
+		out.WriteString(fmt.Sprintf("  SafeSearch:           %s\n", safeStr))
+		out.WriteString(fmt.Sprintf("  Block DoH / DoT:      %s\n", dohStr))
+
+		if len(cfg.InterceptInterfaces) > 0 {
+			out.WriteString(fmt.Sprintf("  Intercept Interfaces: %s\n", strings.Join(cfg.InterceptInterfaces, ", ")))
+		} else {
+			out.WriteString("  Intercept Interfaces: all (default)\n")
+		}
+		if len(cfg.InterceptSubnets) > 0 {
+			out.WriteString(fmt.Sprintf("  Intercept Subnets:    %s\n", strings.Join(cfg.InterceptSubnets, ", ")))
+		}
+		if len(cfg.BypassIPs) > 0 {
+			out.WriteString(fmt.Sprintf("  Bypass IPs:           %s\n", strings.Join(cfg.BypassIPs, ", ")))
+		}
+		out.WriteString(fmt.Sprintf("  Active Policies:      %d\n", st.ActivePolicies))
+		out.WriteString(fmt.Sprintf("  Total Threat Domains: %d\n", st.TotalDomains))
+		out.WriteString(fmt.Sprintf("  Queries Processed:    %d (Blocked: %d)\n", st.QueriesTotal, st.QueriesBlocked))
+		return out.String()
+	}
+
+	sub := strings.ToLower(parts[0])
+	switch sub {
+	case "enable":
+		if user.Role == auth.RoleRead {
+			return ColorRed + "Permission denied: viewer role cannot modify web filter\n" + ColorReset
+		}
+		s := e.webfilterMgr.GetSettings()
+		s.Enabled = true
+		if err := e.webfilterMgr.SaveSettings(s); err != nil {
+			return ColorRed + "Error saving settings: " + err.Error() + ColorReset + "\n"
+		}
+		if err := e.webfilterMgr.Apply(); err != nil {
+			return ColorRed + "Error applying web filter: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + "Web filter enabled successfully.\n" + ColorReset
+
+	case "disable":
+		if user.Role == auth.RoleRead {
+			return ColorRed + "Permission denied: viewer role cannot modify web filter\n" + ColorReset
+		}
+		s := e.webfilterMgr.GetSettings()
+		s.Enabled = false
+		if err := e.webfilterMgr.SaveSettings(s); err != nil {
+			return ColorRed + "Error saving settings: " + err.Error() + ColorReset + "\n"
+		}
+		if err := e.webfilterMgr.Apply(); err != nil {
+			return ColorRed + "Error applying web filter: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + "Web filter disabled successfully.\n" + ColorReset
+
+	case "set":
+		if user.Role == auth.RoleRead {
+			return ColorRed + "Permission denied: viewer role cannot modify web filter\n" + ColorReset
+		}
+		_, params := parseArgs(parts[1:])
+		if len(params) == 0 {
+			return ColorRed + "Usage: /ip webfilter set [enabled=yes|no] [blocked-action=blockpage|sinkhole|nxdomain] [safe-search=yes|no] [block-doh=yes|no] [upstream-dns=127.0.0.1:53] [intercept-interfaces=eth1,eth2] [intercept-subnets=192.168.1.0/24] [bypass-ips=192.168.1.50]\n" + ColorReset
+		}
+		s := e.webfilterMgr.GetSettings()
+		if v, ok := params["enabled"]; ok {
+			s.Enabled = parseCLIEnableDisable(v, false)
+		}
+		if v, ok := params["blocked-action"]; ok {
+			s.BlockedAction = v
+		}
+		if v, ok := params["block-page-ip"]; ok {
+			s.BlockPageIP = v
+		}
+		if v, ok := params["safe-search"]; ok {
+			s.SafeSearch = parseCLIEnableDisable(v, false)
+			s.SafeSearchEnabled = s.SafeSearch
+		}
+		if v, ok := params["block-doh"]; ok {
+			s.BlockDoH = parseCLIEnableDisable(v, false)
+			s.BlockDoHDot = s.BlockDoH
+		}
+		if v, ok := params["upstream-dns"]; ok {
+			s.UpstreamDNS = v
+		}
+		if v, ok := params["intercept-interfaces"]; ok {
+			var list []string
+			for _, item := range strings.Split(v, ",") {
+				if item = strings.TrimSpace(item); item != "" {
+					list = append(list, item)
+				}
+			}
+			s.InterceptInterfaces = list
+		}
+		if v, ok := params["intercept-subnets"]; ok {
+			var list []string
+			for _, item := range strings.Split(v, ",") {
+				if item = strings.TrimSpace(item); item != "" {
+					list = append(list, item)
+				}
+			}
+			s.InterceptSubnets = list
+		}
+		if v, ok := params["bypass-ips"]; ok {
+			var list []string
+			for _, item := range strings.Split(v, ",") {
+				if item = strings.TrimSpace(item); item != "" {
+					list = append(list, item)
+				}
+			}
+			s.BypassIPs = list
+		}
+		if err := e.webfilterMgr.SaveSettings(s); err != nil {
+			return ColorRed + "Error saving settings: " + err.Error() + ColorReset + "\n"
+		}
+		if err := e.webfilterMgr.Apply(); err != nil {
+			return ColorRed + "Error applying web filter: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + "Web filter settings updated.\n" + ColorReset
+
+	case "update-feeds", "sync":
+		if user.Role == auth.RoleRead {
+			return ColorRed + "Permission denied: viewer role cannot trigger feed update\n" + ColorReset
+		}
+		res, err := e.webfilterMgr.UpdateFeeds()
+		if err != nil {
+			return ColorRed + "Error updating threat feeds: " + err.Error() + ColorReset + "\n"
+		}
+		var out strings.Builder
+		out.WriteString(ColorGreen + "Web filter threat feeds updated successfully:\n" + ColorReset)
+		for cat, count := range res {
+			out.WriteString(fmt.Sprintf("  %-20s: %d domains\n", cat, count))
+		}
+		return out.String()
+
+	case "policy", "policies":
+		return e.handleWebFilterPolicy(parts[1:], user)
+
+	case "rule", "rules":
+		return e.handleWebFilterRule(parts[1:], user)
+
+	case "category", "categories":
+		st := e.webfilterMgr.GetStatus()
+		tbl := NewTable("#", "ID", "NAME", "DOMAINS", "CUSTOM", "DESCRIPTION")
+		for idx, cat := range st.Categories {
+			cStr := "no"
+			if cat.Custom {
+				cStr = "yes"
+			}
+			tbl.AddRow(fmt.Sprintf("%d", idx), cat.ID, cat.Name, fmt.Sprintf("%d", cat.DomainCount), cStr, cat.Description)
+		}
+		return tbl.String()
+
+	case "log", "logs":
+		limit := 50
+		actionFilter := ""
+		args := parts[1:]
+		if len(args) > 0 && (args[0] == "print" || args[0] == "pr" || args[0] == "show") {
+			args = args[1:]
+		}
+		_, params := parseArgs(args)
+		if lStr, ok := params["limit"]; ok {
+			if lVal, err := strconv.Atoi(lStr); err == nil && lVal > 0 {
+				limit = lVal
+			}
+		}
+		if fStr, ok := params["where"]; ok {
+			actionFilter = fStr
+		} else if fStr, ok := params["action"]; ok {
+			actionFilter = fStr
+		}
+		entries := e.webfilterMgr.GetLogs(limit, actionFilter)
+		if len(entries) == 0 {
+			return ColorYellow + "No web filter log records found.\n" + ColorReset
+		}
+		tbl := NewTable("TIME", "CLIENT-IP", "DOMAIN", "CATEGORY", "POLICY", "ACTION", "REASON")
+		for _, l := range entries {
+			timeStr := l.Timestamp.Format("Jan/02 15:04:05")
+			actStr := ColorGreen + l.Action + ColorReset
+			if l.Action == "blocked" {
+				actStr = ColorRed + l.Action + ColorReset
+			}
+			cat := l.Category
+			if cat == "" {
+				cat = "-"
+			}
+			pol := l.Policy
+			if pol == "" {
+				pol = "-"
+			}
+			tbl.AddRow(timeStr, l.ClientIP, l.Domain, cat, pol, actStr, l.Reason)
+		}
+		return tbl.String()
+
+	default:
+		return ColorRed + "Usage: /ip webfilter [print|set|enable|disable|policy|rule|category|log|sync]\n" + ColorReset
+	}
+}
+
+func (e *Executor) handleWebFilterPolicy(parts []string, user *auth.PublicUser) string {
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" || parts[0] == "show" {
+		pols := e.webfilterMgr.ListPolicies()
+		tbl := NewTable("#", "ID", "FLAGS", "NAME", "PRIORITY", "TARGETS", "CATEGORIES", "COMMENT")
+		for idx, p := range pols {
+			flags := " "
+			if !p.Enabled {
+				flags = "X"
+			}
+			targets := strings.Join(p.Targets, ", ")
+			if targets == "" {
+				targets = "*"
+			}
+			cats := strings.Join(p.BlockedCategories, ", ")
+			if cats == "" {
+				cats = "-"
+			}
+			tbl.AddRow(fmt.Sprintf("%d", idx), p.ID, flags, p.Name, fmt.Sprintf("%d", p.Priority), targets, cats, p.Comment)
+		}
+		return tbl.String()
+	}
+
+	if user.Role == auth.RoleRead {
+		return ColorRed + "Permission denied: viewer role cannot modify web filter policies\n" + ColorReset
+	}
+
+	sub := strings.ToLower(parts[0])
+	switch sub {
+	case "add":
+		_, params := parseArgs(parts[1:])
+		name := params["name"]
+		if name == "" {
+			return ColorRed + "Usage: /ip webfilter policy add name=<name> [priority=10] [targets=192.168.1.0/24] [categories=adult,gambling] [enabled=yes|no] [comment=...]\n" + ColorReset
+		}
+		priority := 10
+		if pStr, ok := params["priority"]; ok {
+			if pVal, err := strconv.Atoi(pStr); err == nil && pVal > 0 {
+				priority = pVal
+			}
+		}
+		var targets []string
+		if tStr, ok := params["targets"]; ok && tStr != "" {
+			for _, item := range strings.Split(tStr, ",") {
+				if item = strings.TrimSpace(item); item != "" {
+					targets = append(targets, item)
+				}
+			}
+		} else {
+			targets = []string{"*"}
+		}
+		var cats []string
+		if cStr, ok := params["categories"]; ok && cStr != "" {
+			for _, item := range strings.Split(cStr, ",") {
+				if item = strings.TrimSpace(item); item != "" {
+					cats = append(cats, item)
+				}
+			}
+		}
+		enabled := true
+		if eStr, ok := params["enabled"]; ok {
+			enabled = parseCLIEnableDisable(eStr, true)
+		}
+		pol := webfilter.Policy{
+			ID:                fmt.Sprintf("policy-%d", time.Now().UnixNano()),
+			Name:              name,
+			Priority:          priority,
+			Enabled:           enabled,
+			Targets:           targets,
+			TargetSubnets:     targets,
+			BlockedCategories: cats,
+			Categories:        cats,
+			Comment:           params["comment"],
+		}
+		if err := e.webfilterMgr.SavePolicy(pol); err != nil {
+			return ColorRed + "Error saving policy: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Web filter policy %q created.\n", name) + ColorReset
+
+	case "set":
+		pos, params := parseArgs(parts[1:])
+		if len(pos) == 0 && params["name"] == "" && params["id"] == "" {
+			return ColorRed + "Usage: /ip webfilter policy set <id|#|name> [name=...] [priority=...] [targets=...] [categories=...] [enabled=yes|no] [comment=...]\n" + ColorReset
+		}
+		target := ""
+		if len(pos) > 0 {
+			target = pos[0]
+		} else if id, ok := params["id"]; ok {
+			target = id
+		} else {
+			target = params["name"]
+		}
+		pols := e.webfilterMgr.ListPolicies()
+		var pol *webfilter.Policy
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(pols) {
+			pol = &pols[idx]
+		} else {
+			for i := range pols {
+				if pols[i].ID == target || strings.EqualFold(pols[i].Name, target) {
+					pol = &pols[i]
+					break
+				}
+			}
+		}
+		if pol == nil {
+			return ColorRed + fmt.Sprintf("Policy %q not found\n", target) + ColorReset
+		}
+		updated := *pol
+		if v, ok := params["name"]; ok && v != "" {
+			updated.Name = v
+		}
+		if v, ok := params["priority"]; ok {
+			if pVal, err := strconv.Atoi(v); err == nil && pVal > 0 {
+				updated.Priority = pVal
+			}
+		}
+		if v, ok := params["targets"]; ok {
+			var targets []string
+			for _, item := range strings.Split(v, ",") {
+				if item = strings.TrimSpace(item); item != "" {
+					targets = append(targets, item)
+				}
+			}
+			updated.Targets = targets
+			updated.TargetSubnets = targets
+		}
+		if v, ok := params["categories"]; ok {
+			var cats []string
+			for _, item := range strings.Split(v, ",") {
+				if item = strings.TrimSpace(item); item != "" {
+					cats = append(cats, item)
+				}
+			}
+			updated.BlockedCategories = cats
+			updated.Categories = cats
+		}
+		if v, ok := params["enabled"]; ok {
+			updated.Enabled = parseCLIEnableDisable(v, updated.Enabled)
+		}
+		if v, ok := params["comment"]; ok {
+			updated.Comment = v
+		}
+		if err := e.webfilterMgr.SavePolicy(updated); err != nil {
+			return ColorRed + "Error saving policy: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Web filter policy %q updated.\n", updated.Name) + ColorReset
+
+	case "remove", "rem", "delete":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /ip webfilter policy remove <id|#|name>\n" + ColorReset
+		}
+		target := pos[0]
+		pols := e.webfilterMgr.ListPolicies()
+		targetID := ""
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(pols) {
+			targetID = pols[idx].ID
+		} else {
+			for _, p := range pols {
+				if p.ID == target || strings.EqualFold(p.Name, target) {
+					targetID = p.ID
+					break
+				}
+			}
+		}
+		if targetID == "" {
+			targetID = target
+		}
+		if err := e.webfilterMgr.DeletePolicy(targetID); err != nil {
+			return ColorRed + "Error deleting policy: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Web filter policy %s removed.\n", target) + ColorReset
+
+	case "enable", "disable":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /ip webfilter policy " + sub + " <id|#|name>\n" + ColorReset
+		}
+		target := pos[0]
+		pols := e.webfilterMgr.ListPolicies()
+		var pol *webfilter.Policy
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(pols) {
+			pol = &pols[idx]
+		} else {
+			for i := range pols {
+				if pols[i].ID == target || strings.EqualFold(pols[i].Name, target) {
+					pol = &pols[i]
+					break
+				}
+			}
+		}
+		if pol == nil {
+			return ColorRed + fmt.Sprintf("Policy %q not found\n", target) + ColorReset
+		}
+		updated := *pol
+		updated.Enabled = (sub == "enable")
+		if err := e.webfilterMgr.SavePolicy(updated); err != nil {
+			return ColorRed + "Error saving policy: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Web filter policy %q %sd.\n", updated.Name, sub) + ColorReset
+
+	default:
+		return ColorRed + "Usage: /ip webfilter policy [print|add|set|remove|enable|disable]\n" + ColorReset
+	}
+}
+
+func (e *Executor) handleWebFilterRule(parts []string, user *auth.PublicUser) string {
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" || parts[0] == "show" {
+		rules := e.webfilterMgr.ListCustomRules()
+		tbl := NewTable("#", "ID", "FLAGS", "DOMAIN", "TYPE", "COMMENT")
+		for idx, r := range rules {
+			flags := " "
+			if !r.Enabled {
+				flags = "X"
+			}
+			tStr := ColorGreen + r.Type + ColorReset
+			if r.Type == "block" {
+				tStr = ColorRed + r.Type + ColorReset
+			}
+			tbl.AddRow(fmt.Sprintf("%d", idx), r.ID, flags, r.Domain, tStr, r.Comment)
+		}
+		return tbl.String()
+	}
+
+	if user.Role == auth.RoleRead {
+		return ColorRed + "Permission denied: viewer role cannot modify web filter rules\n" + ColorReset
+	}
+
+	sub := strings.ToLower(parts[0])
+	switch sub {
+	case "add":
+		_, params := parseArgs(parts[1:])
+		domain := params["domain"]
+		ruleType := strings.ToLower(params["type"])
+		if domain == "" || (ruleType != "allow" && ruleType != "block") {
+			return ColorRed + "Usage: /ip webfilter rule add domain=<domain> type=allow|block [enabled=yes|no] [comment=...]\n" + ColorReset
+		}
+		enabled := true
+		if eStr, ok := params["enabled"]; ok {
+			enabled = parseCLIEnableDisable(eStr, true)
+		}
+		r := webfilter.CustomRule{
+			ID:      fmt.Sprintf("rule-%d", time.Now().UnixNano()),
+			Domain:  domain,
+			Type:    ruleType,
+			Enabled: enabled,
+			Comment: params["comment"],
+		}
+		if err := e.webfilterMgr.SaveCustomRule(r); err != nil {
+			return ColorRed + "Error saving rule: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Web filter rule for %q (%s) added.\n", domain, ruleType) + ColorReset
+
+	case "set":
+		pos, params := parseArgs(parts[1:])
+		if len(pos) == 0 && params["domain"] == "" && params["id"] == "" {
+			return ColorRed + "Usage: /ip webfilter rule set <id|#|domain> [domain=...] [type=allow|block] [enabled=yes|no] [comment=...]\n" + ColorReset
+		}
+		target := ""
+		if len(pos) > 0 {
+			target = pos[0]
+		} else if id, ok := params["id"]; ok {
+			target = id
+		} else {
+			target = params["domain"]
+		}
+		rules := e.webfilterMgr.ListCustomRules()
+		var targetRule *webfilter.CustomRule
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(rules) {
+			targetRule = &rules[idx]
+		} else {
+			for i := range rules {
+				if rules[i].ID == target || strings.EqualFold(rules[i].Domain, target) {
+					targetRule = &rules[i]
+					break
+				}
+			}
+		}
+		if targetRule == nil {
+			return ColorRed + fmt.Sprintf("Rule %q not found\n", target) + ColorReset
+		}
+		updated := *targetRule
+		if v, ok := params["domain"]; ok && v != "" {
+			updated.Domain = v
+		}
+		if v, ok := params["type"]; ok && (v == "allow" || v == "block") {
+			updated.Type = v
+		}
+		if v, ok := params["enabled"]; ok {
+			updated.Enabled = parseCLIEnableDisable(v, updated.Enabled)
+		}
+		if v, ok := params["comment"]; ok {
+			updated.Comment = v
+		}
+		if err := e.webfilterMgr.SaveCustomRule(updated); err != nil {
+			return ColorRed + "Error saving rule: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Web filter rule %s updated.\n", updated.Domain) + ColorReset
+
+	case "remove", "rem", "delete":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /ip webfilter rule remove <id|#|domain>\n" + ColorReset
+		}
+		target := pos[0]
+		rules := e.webfilterMgr.ListCustomRules()
+		targetID := ""
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(rules) {
+			targetID = rules[idx].ID
+		} else {
+			for _, r := range rules {
+				if r.ID == target || strings.EqualFold(r.Domain, target) {
+					targetID = r.ID
+					break
+				}
+			}
+		}
+		if targetID == "" {
+			targetID = target
+		}
+		if err := e.webfilterMgr.DeleteCustomRule(targetID); err != nil {
+			return ColorRed + "Error deleting rule: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Web filter rule %s removed.\n", target) + ColorReset
+
+	case "enable", "disable":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /ip webfilter rule " + sub + " <id|#|domain>\n" + ColorReset
+		}
+		target := pos[0]
+		rules := e.webfilterMgr.ListCustomRules()
+		var targetRule *webfilter.CustomRule
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(rules) {
+			targetRule = &rules[idx]
+		} else {
+			for i := range rules {
+				if rules[i].ID == target || strings.EqualFold(rules[i].Domain, target) {
+					targetRule = &rules[i]
+					break
+				}
+			}
+		}
+		if targetRule == nil {
+			return ColorRed + fmt.Sprintf("Rule %q not found\n", target) + ColorReset
+		}
+		updated := *targetRule
+		updated.Enabled = (sub == "enable")
+		if err := e.webfilterMgr.SaveCustomRule(updated); err != nil {
+			return ColorRed + "Error saving rule: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Web filter rule %s %sd.\n", updated.Domain, sub) + ColorReset
+
+	default:
+		return ColorRed + "Usage: /ip webfilter rule [print|add|set|remove|enable|disable]\n" + ColorReset
+	}
 }

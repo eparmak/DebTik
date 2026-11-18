@@ -343,13 +343,13 @@ func colorizeCandidate(s string) string {
 		return ColorYellow + s + ColorReset
 	}
 	switch s {
-	case "print", "add", "remove", "enable", "disable", "set", "reboot", "flush", "renew", "release", "connect", "disconnect", "status":
+	case "print", "add", "remove", "enable", "disable", "set", "reboot", "flush", "renew", "release", "connect", "disconnect", "status", "move", "make-static", "sync", "update-feeds", "save", "load":
 		return ColorGreen + s + ColorReset
 	case "interface", "ip", "routing", "tool", "log", "user", "system", "certificate", "certificates", "ppp",
-		"vlan", "bridge", "wireguard", "eoip", "vxlan", "vrrp", "pppoe-client", "l2tp-server", "pptp-server", "pppoe-server",
+		"vlan", "bridge", "bonding", "bond", "wireguard", "eoip", "vxlan", "vrrp", "pppoe-client", "l2tp-server", "pptp-server", "pppoe-server",
 		"profile", "secret", "active",
-		"address", "route", "dhcp-client", "dhcp-server", "dns", "firewall", "service", "reverse-proxy", "sdwan", "sd-wan", "member", "members",
-		"filter", "nat", "mangle", "address-list", "bgp", "ospf", "port", "peers", "lease", "network", "cache", "static", "rule", "table", "instance", "area", "neighbor", "resource", "identity":
+		"address", "route", "dhcp-client", "dhcp-server", "dns", "firewall", "service", "reverse-proxy", "sdwan", "sd-wan", "webfilter", "wf", "member", "members",
+		"filter", "nat", "mangle", "address-list", "bgp", "ospf", "port", "peers", "lease", "network", "option", "options", "policy", "policies", "category", "categories", "cache", "static", "rule", "table", "instance", "area", "neighbor", "resource", "identity", "backup":
 		return ColorCyan + s + ColorReset
 	case "www", "www-ssl", "ssh", "telnet", "web", "web-ssl":
 		return ColorMagenta + s + ColorReset
@@ -453,6 +453,41 @@ func (c *Completer) buildCommandTree() *Node {
 		return nil
 	}
 
+	dynBondingInterfaces := func() []string {
+		if c.executor != nil && c.executor.bondMgr != nil {
+			var names []string
+			if bonds, err := c.executor.bondMgr.ListBonds(); err == nil {
+				for _, b := range bonds {
+					names = append(names, b.Name)
+				}
+			}
+			return names
+		}
+		return nil
+	}
+
+	dynWebFilterCategories := func() []string {
+		if c.executor != nil && c.executor.webfilterMgr != nil {
+			var names []string
+			for _, cat := range c.executor.webfilterMgr.GetStatus().Categories {
+				names = append(names, cat.ID)
+			}
+			return names
+		}
+		return []string{"adult", "gambling", "malware", "social_media", "streaming"}
+	}
+
+	dynWebFilterPolicies := func() []string {
+		if c.executor != nil && c.executor.webfilterMgr != nil {
+			var names []string
+			for _, p := range c.executor.webfilterMgr.ListPolicies() {
+				names = append(names, p.Name)
+			}
+			return names
+		}
+		return nil
+	}
+
 	// Common standard actions
 	addPrint := func(n *Node) {
 		n.AddChild(&Node{Name: "print", Aliases: []string{"pr", "show", "list"}})
@@ -500,6 +535,38 @@ func (c *Completer) buildCommandTree() *Node {
 	bridgePortAdd.AddChild(&Node{Name: "bridge="})
 	bridgePortAdd.AddChild(&Node{Name: "interface=", Dynamic: dynInterfaces})
 	bridgePortAdd.AddChild(&Node{Name: "pvid="})
+
+	// /interface bonding
+	bondNode := ifaceNode.AddChild(&Node{Name: "bonding", Aliases: []string{"bond", "bonds"}})
+	addPrint(bondNode)
+	addRemove(bondNode)
+	addEnableDisable(bondNode)
+	bondAdd := bondNode.AddChild(&Node{Name: "add"})
+	bondAdd.AddChild(&Node{Name: "name="})
+	bondAdd.AddChild(&Node{Name: "mode=", Dynamic: func() []string {
+		return []string{"802.3ad", "balance-rr", "active-backup", "balance-xor", "broadcast", "balance-tlb", "balance-alb"}
+	}})
+	bondAdd.AddChild(&Node{Name: "slaves="})
+	bondAdd.AddChild(&Node{Name: "primary="})
+	bondAdd.AddChild(&Node{Name: "lacp-rate=", Dynamic: func() []string { return []string{"slow", "fast"} }})
+	bondAdd.AddChild(&Node{Name: "hash-policy=", Dynamic: func() []string { return []string{"layer2", "layer2+3", "layer3+4", "encap2+3", "encap3+4"} }})
+	bondAdd.AddChild(&Node{Name: "miimon="})
+	bondAdd.AddChild(&Node{Name: "mtu="})
+	bondAdd.AddChild(&Node{Name: "comment="})
+
+	bondSet := bondNode.AddChild(&Node{Name: "set", Dynamic: dynBondingInterfaces})
+	bondSet.AddChild(&Node{Name: "mode=", Dynamic: func() []string {
+		return []string{"802.3ad", "balance-rr", "active-backup", "balance-xor", "broadcast", "balance-tlb", "balance-alb"}
+	}})
+	bondSet.AddChild(&Node{Name: "slaves="})
+	bondSet.AddChild(&Node{Name: "primary="})
+	bondSet.AddChild(&Node{Name: "lacp-rate=", Dynamic: func() []string { return []string{"slow", "fast"} }})
+	bondSet.AddChild(&Node{Name: "hash-policy=", Dynamic: func() []string { return []string{"layer2", "layer2+3", "layer3+4", "encap2+3", "encap3+4"} }})
+	bondSet.AddChild(&Node{Name: "miimon="})
+	bondSet.AddChild(&Node{Name: "mtu="})
+	bondSet.AddChild(&Node{Name: "comment="})
+
+	root.AddChild(bondNode)
 
 	// /interface wireguard
 	wgNode := ifaceNode.AddChild(&Node{Name: "wireguard", Aliases: []string{"wg"}})
@@ -775,6 +842,16 @@ func (c *Completer) buildCommandTree() *Node {
 	dhcpLeaseNode := dhcpSrvNode.AddChild(&Node{Name: "lease", Aliases: []string{"leases"}})
 	addPrint(dhcpLeaseNode)
 	addRemove(dhcpLeaseNode)
+	dhcpLeaseAdd := dhcpLeaseNode.AddChild(&Node{Name: "add"})
+	dhcpLeaseAdd.AddChild(&Node{Name: "address="})
+	dhcpLeaseAdd.AddChild(&Node{Name: "mac-address="})
+	dhcpLeaseAdd.AddChild(&Node{Name: "hostname="})
+	dhcpLeaseAdd.AddChild(&Node{Name: "comment="})
+	dhcpLeaseStatic := dhcpLeaseNode.AddChild(&Node{Name: "make-static", Aliases: []string{"makestatic"}})
+	dhcpLeaseStatic.AddChild(&Node{Name: "address="})
+	dhcpLeaseStatic.AddChild(&Node{Name: "mac-address="})
+	dhcpLeaseStatic.AddChild(&Node{Name: "hostname="})
+	dhcpLeaseStatic.AddChild(&Node{Name: "comment="})
 
 	// /ip dhcp-server network
 	dhcpNetNode := dhcpSrvNode.AddChild(&Node{Name: "network", Aliases: []string{"networks"}})
@@ -784,6 +861,15 @@ func (c *Completer) buildCommandTree() *Node {
 	dhcpNetAdd.AddChild(&Node{Name: "address="})
 	dhcpNetAdd.AddChild(&Node{Name: "gateway="})
 	dhcpNetAdd.AddChild(&Node{Name: "dns-server="})
+
+	// /ip dhcp-server option
+	dhcpOptNode := dhcpSrvNode.AddChild(&Node{Name: "option", Aliases: []string{"options"}})
+	addPrint(dhcpOptNode)
+	addRemove(dhcpOptNode)
+	dhcpOptAdd := dhcpOptNode.AddChild(&Node{Name: "add"})
+	dhcpOptAdd.AddChild(&Node{Name: "name="})
+	dhcpOptAdd.AddChild(&Node{Name: "code="})
+	dhcpOptAdd.AddChild(&Node{Name: "value="})
 
 	// /ip dns
 	dnsNode := ipNode.AddChild(&Node{Name: "dns"})
@@ -799,9 +885,22 @@ func (c *Completer) buildCommandTree() *Node {
 	dnsStatic := dnsNode.AddChild(&Node{Name: "static"})
 	addPrint(dnsStatic)
 	addRemove(dnsStatic)
+	addEnableDisable(dnsStatic)
 	dnsStaticAdd := dnsStatic.AddChild(&Node{Name: "add"})
 	dnsStaticAdd.AddChild(&Node{Name: "name="})
 	dnsStaticAdd.AddChild(&Node{Name: "address="})
+	dnsStaticAdd.AddChild(&Node{Name: "type=", Dynamic: func() []string { return []string{"A", "AAAA", "CNAME", "TXT"} }})
+	dnsStaticAdd.AddChild(&Node{Name: "ttl="})
+	dnsStaticAdd.AddChild(&Node{Name: "comment="})
+	dnsStaticAdd.AddChild(&Node{Name: "disabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
+
+	dnsStaticSet := dnsStatic.AddChild(&Node{Name: "set"})
+	dnsStaticSet.AddChild(&Node{Name: "name="})
+	dnsStaticSet.AddChild(&Node{Name: "address="})
+	dnsStaticSet.AddChild(&Node{Name: "type=", Dynamic: func() []string { return []string{"A", "AAAA", "CNAME", "TXT"} }})
+	dnsStaticSet.AddChild(&Node{Name: "ttl="})
+	dnsStaticSet.AddChild(&Node{Name: "comment="})
+	dnsStaticSet.AddChild(&Node{Name: "disabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
 
 	// /ip firewall
 	fwNode := ipNode.AddChild(&Node{Name: "firewall"})
@@ -812,6 +911,7 @@ func (c *Completer) buildCommandTree() *Node {
 	addPrint(fwFilter)
 	addRemove(fwFilter)
 	addEnableDisable(fwFilter)
+	fwFilter.AddChild(&Node{Name: "move", Children: []*Node{{Name: "destination="}}})
 	fwFilterAdd := fwFilter.AddChild(&Node{Name: "add"})
 	fwFilterAdd.AddChild(&Node{Name: "chain=", Dynamic: func() []string { return []string{"forward", "input", "output"} }})
 	fwFilterAdd.AddChild(&Node{Name: "action=", Dynamic: func() []string { return []string{"accept", "drop", "reject", "jump", "log", "passthrough"} }})
@@ -844,6 +944,7 @@ func (c *Completer) buildCommandTree() *Node {
 	addPrint(fwNat)
 	addRemove(fwNat)
 	addEnableDisable(fwNat)
+	fwNat.AddChild(&Node{Name: "move", Children: []*Node{{Name: "destination="}}})
 	fwNatAdd := fwNat.AddChild(&Node{Name: "add"})
 	fwNatAdd.AddChild(&Node{Name: "chain=", Dynamic: func() []string { return []string{"dstnat", "srcnat"} }})
 	fwNatAdd.AddChild(&Node{Name: "action=", Dynamic: func() []string { return []string{"accept", "dst-nat", "masquerade", "redirect", "src-nat"} }})
@@ -878,6 +979,7 @@ func (c *Completer) buildCommandTree() *Node {
 	addPrint(fwMangle)
 	addRemove(fwMangle)
 	addEnableDisable(fwMangle)
+	fwMangle.AddChild(&Node{Name: "move", Children: []*Node{{Name: "destination="}}})
 	fwMangleAdd := fwMangle.AddChild(&Node{Name: "add"})
 	fwMangleAdd.AddChild(&Node{Name: "chain=", Dynamic: func() []string { return []string{"forward", "input", "output", "postrouting", "prerouting"} }})
 	fwMangleAdd.AddChild(&Node{Name: "action=", Dynamic: func() []string { return []string{"accept", "mark-packet", "mark-routing", "mark-connection"} }})
@@ -995,6 +1097,104 @@ func (c *Completer) buildCommandTree() *Node {
 
 	// Also accessible directly at root /sdwan
 	root.AddChild(sdwanNode)
+
+	// /ip reverse-proxy
+	proxyNode := ipNode.AddChild(&Node{Name: "reverse-proxy", Aliases: []string{"reverseproxy", "proxy"}})
+	addPrint(proxyNode)
+	proxyNode.AddChild(&Node{Name: "status"})
+	addRemove(proxyNode)
+	addEnableDisable(proxyNode)
+	proxyAdd := proxyNode.AddChild(&Node{Name: "add"})
+	proxyAdd.AddChild(&Node{Name: "name="})
+	proxyAdd.AddChild(&Node{Name: "target="})
+	proxyAdd.AddChild(&Node{Name: "domains="})
+	proxyAdd.AddChild(&Node{Name: "path="})
+	proxyAdd.AddChild(&Node{Name: "protocol=", Dynamic: func() []string { return []string{"http", "https", "both"} }})
+	proxyAdd.AddChild(&Node{Name: "certificate=", Dynamic: dynCertificates})
+	proxyAdd.AddChild(&Node{Name: "strip-path=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	proxyAdd.AddChild(&Node{Name: "http-to-https=", Dynamic: func() []string { return []string{"yes", "no"} }})
+
+	proxySet := proxyNode.AddChild(&Node{Name: "set"})
+	proxySet.AddChild(&Node{Name: "target="})
+	proxySet.AddChild(&Node{Name: "domains="})
+	proxySet.AddChild(&Node{Name: "path="})
+	proxySet.AddChild(&Node{Name: "protocol=", Dynamic: func() []string { return []string{"http", "https", "both"} }})
+	proxySet.AddChild(&Node{Name: "certificate=", Dynamic: dynCertificates})
+	proxySet.AddChild(&Node{Name: "strip-path=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	proxySet.AddChild(&Node{Name: "http-to-https=", Dynamic: func() []string { return []string{"yes", "no"} }})
+
+	proxyCfg := proxyNode.AddChild(&Node{Name: "config"})
+	proxyCfg.AddChild(&Node{Name: "enabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	proxyCfg.AddChild(&Node{Name: "http-port="})
+	proxyCfg.AddChild(&Node{Name: "https-port="})
+	proxyCfg.AddChild(&Node{Name: "default-cert=", Dynamic: dynCertificates})
+	root.AddChild(proxyNode)
+
+	// /ip webfilter
+	wfNode := ipNode.AddChild(&Node{Name: "webfilter", Aliases: []string{"wf"}})
+	addPrint(wfNode)
+	addEnableDisable(wfNode)
+	wfNode.AddChild(&Node{Name: "update-feeds", Aliases: []string{"sync"}})
+	wfSet := wfNode.AddChild(&Node{Name: "set"})
+	wfSet.AddChild(&Node{Name: "enabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	wfSet.AddChild(&Node{Name: "blocked-action=", Dynamic: func() []string { return []string{"blockpage", "sinkhole", "nxdomain"} }})
+	wfSet.AddChild(&Node{Name: "block-page-ip="})
+	wfSet.AddChild(&Node{Name: "safe-search=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	wfSet.AddChild(&Node{Name: "block-doh=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	wfSet.AddChild(&Node{Name: "upstream-dns="})
+	wfSet.AddChild(&Node{Name: "intercept-interfaces=", Dynamic: dynInterfaces})
+	wfSet.AddChild(&Node{Name: "intercept-subnets="})
+	wfSet.AddChild(&Node{Name: "bypass-ips="})
+
+	// /ip webfilter policy
+	wfPolicy := wfNode.AddChild(&Node{Name: "policy", Aliases: []string{"policies"}})
+	addPrint(wfPolicy)
+	addRemove(wfPolicy)
+	addEnableDisable(wfPolicy)
+	wfPolicyAdd := wfPolicy.AddChild(&Node{Name: "add"})
+	wfPolicyAdd.AddChild(&Node{Name: "name="})
+	wfPolicyAdd.AddChild(&Node{Name: "priority="})
+	wfPolicyAdd.AddChild(&Node{Name: "targets="})
+	wfPolicyAdd.AddChild(&Node{Name: "categories=", Dynamic: dynWebFilterCategories})
+	wfPolicyAdd.AddChild(&Node{Name: "enabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	wfPolicyAdd.AddChild(&Node{Name: "comment="})
+
+	wfPolicySet := wfPolicy.AddChild(&Node{Name: "set", Dynamic: dynWebFilterPolicies})
+	wfPolicySet.AddChild(&Node{Name: "name="})
+	wfPolicySet.AddChild(&Node{Name: "priority="})
+	wfPolicySet.AddChild(&Node{Name: "targets="})
+	wfPolicySet.AddChild(&Node{Name: "categories=", Dynamic: dynWebFilterCategories})
+	wfPolicySet.AddChild(&Node{Name: "enabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	wfPolicySet.AddChild(&Node{Name: "comment="})
+
+	// /ip webfilter rule
+	wfRule := wfNode.AddChild(&Node{Name: "rule", Aliases: []string{"rules"}})
+	addPrint(wfRule)
+	addRemove(wfRule)
+	addEnableDisable(wfRule)
+	wfRuleAdd := wfRule.AddChild(&Node{Name: "add"})
+	wfRuleAdd.AddChild(&Node{Name: "domain="})
+	wfRuleAdd.AddChild(&Node{Name: "type=", Dynamic: func() []string { return []string{"allow", "block"} }})
+	wfRuleAdd.AddChild(&Node{Name: "enabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	wfRuleAdd.AddChild(&Node{Name: "comment="})
+
+	wfRuleSet := wfRule.AddChild(&Node{Name: "set"})
+	wfRuleSet.AddChild(&Node{Name: "domain="})
+	wfRuleSet.AddChild(&Node{Name: "type=", Dynamic: func() []string { return []string{"allow", "block"} }})
+	wfRuleSet.AddChild(&Node{Name: "enabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	wfRuleSet.AddChild(&Node{Name: "comment="})
+
+	// /ip webfilter category
+	wfCat := wfNode.AddChild(&Node{Name: "category", Aliases: []string{"categories"}})
+	addPrint(wfCat)
+
+	// /ip webfilter log
+	wfLog := wfNode.AddChild(&Node{Name: "log", Aliases: []string{"logs"}})
+	wfLogPrint := wfLog.AddChild(&Node{Name: "print", Aliases: []string{"pr", "show", "list"}})
+	wfLogPrint.AddChild(&Node{Name: "limit="})
+	wfLogPrint.AddChild(&Node{Name: "where="})
+
+	root.AddChild(wfNode)
 
 	// 3. /routing
 	routingNode := root.AddChild(&Node{Name: "routing"})
@@ -1315,6 +1515,16 @@ func (c *Completer) buildCommandTree() *Node {
 	addPrint(sysIdent)
 	sysIdentSet := sysIdent.AddChild(&Node{Name: "set"})
 	sysIdentSet.AddChild(&Node{Name: "name="})
+
+	sysBackup := sysNode.AddChild(&Node{Name: "backup"})
+	addPrint(sysBackup)
+	sysBackupSave := sysBackup.AddChild(&Node{Name: "save"})
+	sysBackupSave.AddChild(&Node{Name: "name="})
+	sysBackupSave.AddChild(&Node{Name: "comment="})
+	sysBackupLoad := sysBackup.AddChild(&Node{Name: "load", Aliases: []string{"restore"}})
+	sysBackupLoad.AddChild(&Node{Name: "name="})
+	sysBackupRem := sysBackup.AddChild(&Node{Name: "remove", Aliases: []string{"rem", "delete"}})
+	sysBackupRem.AddChild(&Node{Name: "name="})
 
 	sysPkg := sysNode.AddChild(&Node{Name: "package", Aliases: []string{"upgrade"}})
 	addPrint(sysPkg)
