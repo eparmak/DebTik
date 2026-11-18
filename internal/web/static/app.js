@@ -85,8 +85,6 @@ function stopSessionPolling() {
   stopFwStatPolling();
   stopNATStatPolling();
   stopMangleStatPolling();
-  stopAppMonitorPolling();
-  appMonitorFormLoaded = false;
   telemetryHealth.failures.clear();
   telemetryHealth.successes.clear();
   telemetryHealth.lastSuccess = 0;
@@ -4658,10 +4656,6 @@ async function loadFirewall(populateDropdowns = true) {
       renderAddressLists();
     }
     renderGeoCountries();
-    if (state.fwSubTab === 'applications') {
-      renderApplications();
-      startAppMonitorPolling();
-    }
 
     if (state.fwSubTab === 'connections') {
       loadConnections();
