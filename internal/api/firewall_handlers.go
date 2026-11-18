@@ -63,14 +63,43 @@ func (s *Server) handleDeleteFilterRule(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleMoveFilterRule(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req struct {
-		Direction string `json:"direction"` // "up" or "down"
+		Direction string   `json:"direction"` // "up" or "down"
+		RuleIDs   []string `json:"rule_ids"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
+	if len(req.RuleIDs) > 0 {
+		if err := s.fwMgr.ReorderFilterRules(req.RuleIDs); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"success": true})
+		return
+	}
 	if err := s.fwMgr.MoveFilterRule(id, req.Direction); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "id": id})
+}
+
+func (s *Server) handleReorderFilterRules(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RuleIDs []string `json:"rule_ids"`
+		IDs     []string `json:"ids"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	ids := req.RuleIDs
+	if len(ids) == 0 {
+		ids = req.IDs
+	}
+	if err := s.fwMgr.ReorderFilterRules(ids); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
 func (s *Server) handleSetFilterRuleState(w http.ResponseWriter, r *http.Request) {
@@ -126,14 +155,43 @@ func (s *Server) handleDeleteNATRule(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleMoveNATRule(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req struct {
-		Direction string `json:"direction"`
+		Direction string   `json:"direction"`
+		RuleIDs   []string `json:"rule_ids"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
+	if len(req.RuleIDs) > 0 {
+		if err := s.fwMgr.ReorderNATRules(req.RuleIDs); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"success": true})
+		return
+	}
 	if err := s.fwMgr.MoveNATRule(id, req.Direction); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "id": id})
+}
+
+func (s *Server) handleReorderNATRules(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RuleIDs []string `json:"rule_ids"`
+		IDs     []string `json:"ids"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	ids := req.RuleIDs
+	if len(ids) == 0 {
+		ids = req.IDs
+	}
+	if err := s.fwMgr.ReorderNATRules(ids); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
 func (s *Server) handleSetNATRuleState(w http.ResponseWriter, r *http.Request) {
@@ -189,14 +247,43 @@ func (s *Server) handleDeleteMangleRule(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleMoveMangleRule(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req struct {
-		Direction string `json:"direction"`
+		Direction string   `json:"direction"`
+		RuleIDs   []string `json:"rule_ids"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
+	if len(req.RuleIDs) > 0 {
+		if err := s.fwMgr.ReorderMangleRules(req.RuleIDs); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"success": true})
+		return
+	}
 	if err := s.fwMgr.MoveMangleRule(id, req.Direction); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"success": true, "id": id})
+}
+
+func (s *Server) handleReorderMangleRules(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RuleIDs []string `json:"rule_ids"`
+		IDs     []string `json:"ids"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	ids := req.RuleIDs
+	if len(ids) == 0 {
+		ids = req.IDs
+	}
+	if err := s.fwMgr.ReorderMangleRules(ids); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
 func (s *Server) handleSetMangleRuleState(w http.ResponseWriter, r *http.Request) {

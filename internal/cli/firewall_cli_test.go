@@ -9,6 +9,8 @@ import (
 )
 
 func TestFirewallCLI_FilterCRUD(t *testing.T) {
+	t.Setenv("DEBTIK_FIREWALL_DIR", t.TempDir())
+	t.Setenv("DEBTIK_NO_IPTABLES_APPLY", "1")
 	fwMgr := firewall.NewFirewallManager()
 	for _, r := range fwMgr.ListFilterRules() {
 		_ = fwMgr.DeleteFilterRule(r.ID)
@@ -68,6 +70,8 @@ func TestFirewallCLI_FilterCRUD(t *testing.T) {
 }
 
 func TestFirewallCLI_NATAndMangleCRUD(t *testing.T) {
+	t.Setenv("DEBTIK_FIREWALL_DIR", t.TempDir())
+	t.Setenv("DEBTIK_NO_IPTABLES_APPLY", "1")
 	fwMgr := firewall.NewFirewallManager()
 	for _, r := range fwMgr.ListNATRules() {
 		_ = fwMgr.DeleteNATRule(r.ID)
@@ -130,6 +134,8 @@ func TestFirewallCLI_NATAndMangleCRUD(t *testing.T) {
 }
 
 func TestFirewallCLI_AddressListCRUD(t *testing.T) {
+	t.Setenv("DEBTIK_FIREWALL_DIR", t.TempDir())
+	t.Setenv("DEBTIK_NO_IPTABLES_APPLY", "1")
 	fwMgr := firewall.NewFirewallManager()
 	for _, r := range fwMgr.ListAddressLists() {
 		_ = fwMgr.DeleteAddressListEntry(r.ID)

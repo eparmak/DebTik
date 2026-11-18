@@ -10,6 +10,8 @@ import (
 )
 
 func TestExport_FullAndSubsections(t *testing.T) {
+	t.Setenv("DEBTIK_FIREWALL_DIR", t.TempDir())
+	t.Setenv("DEBTIK_NO_IPTABLES_APPLY", "1")
 	fwMgr := firewall.NewFirewallManager()
 	exec := &Executor{
 		fwMgr: fwMgr,
@@ -44,6 +46,8 @@ func TestExport_FullAndSubsections(t *testing.T) {
 }
 
 func TestExport_FileAndImport(t *testing.T) {
+	t.Setenv("DEBTIK_FIREWALL_DIR", t.TempDir())
+	t.Setenv("DEBTIK_NO_IPTABLES_APPLY", "1")
 	tmpFile := "/tmp/debtik_test_backup.rsc"
 	defer os.Remove(tmpFile)
 
@@ -93,6 +97,8 @@ func TestExport_FileAndImport(t *testing.T) {
 }
 
 func TestExport_Permissions(t *testing.T) {
+	t.Setenv("DEBTIK_FIREWALL_DIR", t.TempDir())
+	t.Setenv("DEBTIK_NO_IPTABLES_APPLY", "1")
 	fwMgr := firewall.NewFirewallManager()
 	exec := &Executor{
 		fwMgr: fwMgr,

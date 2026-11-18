@@ -138,6 +138,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/firewall/filter", s.handleSaveFilterRule)
 	s.mux.HandleFunc("DELETE /api/firewall/filter/{id}", s.handleDeleteFilterRule)
 	s.mux.HandleFunc("POST /api/firewall/filter/{id}/move", s.handleMoveFilterRule)
+	s.mux.HandleFunc("POST /api/firewall/filter/reorder", s.handleReorderFilterRules)
 	s.mux.HandleFunc("POST /api/firewall/filter/{id}/state", s.handleSetFilterRuleState)
 
 	// NAT Rules
@@ -145,6 +146,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/firewall/nat", s.handleSaveNATRule)
 	s.mux.HandleFunc("DELETE /api/firewall/nat/{id}", s.handleDeleteNATRule)
 	s.mux.HandleFunc("POST /api/firewall/nat/{id}/move", s.handleMoveNATRule)
+	s.mux.HandleFunc("POST /api/firewall/nat/reorder", s.handleReorderNATRules)
 	s.mux.HandleFunc("POST /api/firewall/nat/{id}/state", s.handleSetNATRuleState)
 
 	// Mangle Rules
@@ -152,6 +154,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/firewall/mangle", s.handleSaveMangleRule)
 	s.mux.HandleFunc("DELETE /api/firewall/mangle/{id}", s.handleDeleteMangleRule)
 	s.mux.HandleFunc("POST /api/firewall/mangle/{id}/move", s.handleMoveMangleRule)
+	s.mux.HandleFunc("POST /api/firewall/mangle/reorder", s.handleReorderMangleRules)
 	s.mux.HandleFunc("POST /api/firewall/mangle/{id}/state", s.handleSetMangleRuleState)
 
 	// Address Lists

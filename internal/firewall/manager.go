@@ -7,17 +7,31 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 )
 
-const (
+var (
+	FirewallBaseDir       = "/etc/debtik/firewall"
 	FilterStorePath       = "/etc/debtik/firewall/filter.json"
 	NATStorePath          = "/etc/debtik/firewall/nat.json"
 	MangleStorePath       = "/etc/debtik/firewall/mangle.json"
 	AddressListsStorePath = "/etc/debtik/firewall/address_lists.json"
 )
+
+func getStorePaths() (string, string, string, string, string) {
+	baseDir := FirewallBaseDir
+	if d := os.Getenv("DEBTIK_FIREWALL_DIR"); d != "" {
+		baseDir = d
+	}
+	return baseDir,
+		filepath.Join(baseDir, "filter.json"),
+		filepath.Join(baseDir, "nat.json"),
+		filepath.Join(baseDir, "mangle.json"),
+		filepath.Join(baseDir, "address_lists.json")
+}
 
 type FirewallManager struct {
 	mu           sync.Mutex
@@ -50,7 +64,8 @@ func NewFirewallManager() *FirewallManager {
 	// Defaults are installed only once, never because a user intentionally saved
 	// an empty list or deleted all rules.
 	fresh := true
-	for _, path := range []string{FilterStorePath, NATStorePath, MangleStorePath, AddressListsStorePath} {
+	_, fPath, nPath, mPath, aPath := getStorePaths()
+	for _, path := range []string{fPath, nPath, mPath, aPath} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			fresh = false
 		}
@@ -110,7 +125,8 @@ func (m *FirewallManager) initDefaultRules() error {
 
 func (m *FirewallManager) load() error {
 	var failures []error
-	for path, target := range map[string]any{FilterStorePath: &m.filterRules, NATStorePath: &m.natRules, MangleStorePath: &m.mangleRules, AddressListsStorePath: &m.addressLists} {
+	_, fPath, nPath, mPath, aPath := getStorePaths()
+	for path, target := range map[string]any{fPath: &m.filterRules, nPath: &m.natRules, mPath: &m.mangleRules, aPath: &m.addressLists} {
 		data, err := os.ReadFile(path)
 		if os.IsNotExist(err) {
 			continue
@@ -161,11 +177,12 @@ func (m *FirewallManager) restore(data []byte) {
 	}
 }
 func (m *FirewallManager) save() error {
-	if err := os.MkdirAll("/etc/debtik/firewall", 0755); err != nil {
+	baseDir, fPath, nPath, mPath, aPath := getStorePaths()
+	if err := os.MkdirAll(baseDir, 0755); err != nil {
 		return err
 	}
 	files := map[string][]byte{}
-	for path, value := range map[string]any{FilterStorePath: m.filterRules, NATStorePath: m.natRules, MangleStorePath: m.mangleRules, AddressListsStorePath: m.addressLists} {
+	for path, value := range map[string]any{fPath: m.filterRules, nPath: m.natRules, mPath: m.mangleRules, aPath: m.addressLists} {
 		data, err := json.MarshalIndent(value, "", "  ")
 		if err != nil {
 			return err
@@ -219,6 +236,11 @@ func (m *FirewallManager) Apply() (result error) {
 		if err := validateRule("mangle", r); err != nil {
 			return err
 		}
+	}
+
+	if os.Getenv("DEBTIK_NO_IPTABLES_APPLY") == "1" {
+		m.applied = true
+		return nil
 	}
 
 	// Sync GeoIP country sets
@@ -883,4 +905,88 @@ func neighboringChainRule(chains []string, index int, direction string, nat bool
 		}
 	}
 	return -1, nil
+}
+
+// ReorderFilterRules reorders filter rules according to a list of rule IDs.
+// Supports full table reordering or subset (e.g. filtered by chain) reordering.
+func (m *FirewallManager) ReorderFilterRules(ids []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.filterRules = reorderRulesSubset(
+		m.filterRules,
+		func(r FilterRule) string { return r.ID },
+		func(r *FilterRule, order int) { r.Order = order },
+		ids,
+	)
+	return m.commitChange()
+}
+
+// ReorderNATRules reorders NAT rules according to a list of rule IDs.
+func (m *FirewallManager) ReorderNATRules(ids []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.natRules = reorderRulesSubset(
+		m.natRules,
+		func(r NATRule) string { return r.ID },
+		func(r *NATRule, order int) { r.Order = order },
+		ids,
+	)
+	return m.commitChange()
+}
+
+// ReorderMangleRules reorders mangle rules according to a list of rule IDs.
+func (m *FirewallManager) ReorderMangleRules(ids []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.mangleRules = reorderRulesSubset(
+		m.mangleRules,
+		func(r MangleRule) string { return r.ID },
+		func(r *MangleRule, order int) { r.Order = order },
+		ids,
+	)
+	return m.commitChange()
+}
+
+// reorderRulesSubset reorders items matching the given IDs in-place without disturbing
+// the relative positions of items not included in ids.
+func reorderRulesSubset[T any](rules []T, getID func(T) string, setOrder func(*T, int), ids []string) []T {
+	if len(ids) == 0 || len(rules) == 0 {
+		return rules
+	}
+
+	idSet := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		idSet[id] = true
+	}
+
+	itemMap := make(map[string]T, len(rules))
+	for _, r := range rules {
+		itemMap[getID(r)] = r
+	}
+
+	queue := make([]T, 0, len(ids))
+	for _, id := range ids {
+		if item, ok := itemMap[id]; ok {
+			queue = append(queue, item)
+		}
+	}
+
+	qIdx := 0
+	res := make([]T, len(rules))
+	for i, r := range rules {
+		if idSet[getID(r)] && qIdx < len(queue) {
+			res[i] = queue[qIdx]
+			qIdx++
+		} else {
+			res[i] = r
+		}
+	}
+
+	for i := range res {
+		setOrder(&res[i], i+1)
+	}
+	return res
 }

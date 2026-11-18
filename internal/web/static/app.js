@@ -4217,6 +4217,10 @@ function renderFilterRules() {
     const r = safeFirewallRow(raw);
     const tr = document.createElement('tr');
     tr.className = `hover:bg-slate-800/40 transition text-xs ${r.disabled ? 'opacity-50' : ''}`;
+    tr.setAttribute('draggable', 'true');
+    tr.dataset.ruleId = r.id;
+    tr.dataset.ruleOrder = r.order || (idx + 1);
+
     const ports = [r.src_port ? 's:' + r.src_port : '', r.dst_port ? 'd:' + r.dst_port : ''].filter(Boolean).join(' ');
     const ifaces = [r.in_interface ? 'in:' + r.in_interface : '', r.out_interface ? 'out:' + r.out_interface : ''].filter(Boolean).join(' ');
 
@@ -4232,7 +4236,13 @@ function renderFilterRules() {
     }
 
     tr.innerHTML = `
-      <td class="py-2.5 px-3 text-center text-slate-500 font-bold">${r.order || idx + 1}<span class="block text-[9px] text-slate-500 font-mono select-all" title="Rule ID">${r.id}</span></td>
+      <td class="py-2.5 px-3 text-center">
+        <div class="flex items-center justify-center gap-1.5">
+          <span class="fw-drag-handle text-slate-500 hover:text-cyan-400 font-mono text-sm leading-none cursor-grab" title="Drag to reorder rule">⠿</span>
+          <span class="fw-order-badge inline-flex items-center justify-center min-w-[28px] px-1.5 py-0.5 rounded text-xs font-mono font-bold bg-cyan-950/80 text-cyan-300 border border-cyan-800/60 shadow-sm" title="Rule Execution Order #${r.order || idx + 1}">#${r.order || idx + 1}</span>
+        </div>
+        <span class="block text-[9px] text-slate-500 font-mono select-all mt-0.5" title="Rule ID">${r.id}</span>
+      </td>
       <td class="py-2.5 px-3 text-center">${renderRuleFlag(r.disabled, !!r.comment)}</td>
       <td class="py-2.5 px-3 font-bold text-white">${(r.chain || '').toUpperCase()}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.src_address, r.src_address_list, r.src_geoip)}</td>
@@ -4256,6 +4266,7 @@ function renderFilterRules() {
     `;
     tbody.appendChild(tr);
   });
+  setupFirewallDragAndDrop(tbody, 'filter');
 }
 
 function formatTarget(addr, list, geo) {
@@ -5228,6 +5239,108 @@ function renderFwSparkline(svgId, dataArray, unit, legendId) {
   `;
 }
 
+function setupFirewallDragAndDrop(tbody, tableType) {
+  if (!tbody) return;
+  const rows = tbody.querySelectorAll('tr[data-rule-id]');
+  if (rows.length <= 1) return;
+
+  rows.forEach(row => {
+    row.addEventListener('dragstart', (e) => {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', row.dataset.ruleId);
+      row.classList.add('fw-row-dragging');
+      window._fwDragRow = row;
+      window._fwDragType = tableType;
+    });
+
+    row.addEventListener('dragend', () => {
+      row.classList.remove('fw-row-dragging');
+      clearFirewallDragIndicators(tbody);
+      window._fwDragRow = null;
+      window._fwDragType = null;
+    });
+
+    row.addEventListener('dragover', (e) => {
+      if (!window._fwDragRow || window._fwDragType !== tableType || window._fwDragRow === row) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+
+      const rect = row.getBoundingClientRect();
+      const midY = rect.top + rect.height / 2;
+      clearFirewallDragIndicators(tbody);
+      if (e.clientY < midY) {
+        row.classList.add('fw-row-drop-top');
+      } else {
+        row.classList.add('fw-row-drop-bottom');
+      }
+    });
+
+    row.addEventListener('dragleave', (e) => {
+      if (!row.contains(e.relatedTarget)) {
+        row.classList.remove('fw-row-drop-top', 'fw-row-drop-bottom');
+      }
+    });
+
+    row.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      const draggedRow = window._fwDragRow;
+      if (!draggedRow || window._fwDragType !== tableType || draggedRow === row) return;
+
+      const rect = row.getBoundingClientRect();
+      const midY = rect.top + rect.height / 2;
+      clearFirewallDragIndicators(tbody);
+
+      if (e.clientY < midY) {
+        tbody.insertBefore(draggedRow, row);
+      } else {
+        tbody.insertBefore(draggedRow, row.nextSibling);
+      }
+
+      updateFirewallTableOrderBadges(tbody);
+
+      const orderedIds = Array.from(tbody.querySelectorAll('tr[data-rule-id]')).map(tr => tr.dataset.ruleId);
+      try {
+        const res = await fetch(`${API_BASE}/firewall/${tableType}/reorder`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rule_ids: orderedIds })
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          showToast('Reorder Failed', err.message || 'Could not save new rule order', 'error');
+          loadFirewall(false);
+          return;
+        }
+        showToast('Reordered', 'Firewall rules reordered successfully', 'success');
+        loadFirewall(false);
+      } catch (err) {
+        showToast('Error', 'Network error reordering rules', 'error');
+        loadFirewall(false);
+      }
+    });
+  });
+}
+
+function clearFirewallDragIndicators(tbody) {
+  if (!tbody) return;
+  tbody.querySelectorAll('.fw-row-drop-top, .fw-row-drop-bottom').forEach(el => {
+    el.classList.remove('fw-row-drop-top', 'fw-row-drop-bottom');
+  });
+}
+
+function updateFirewallTableOrderBadges(tbody) {
+  if (!tbody) return;
+  const rows = tbody.querySelectorAll('tr[data-rule-id]');
+  rows.forEach((tr, i) => {
+    const badge = tr.querySelector('.fw-order-badge');
+    if (badge) {
+      badge.innerText = `#${i + 1}`;
+      badge.title = `Rule Execution Order #${i + 1}`;
+    }
+    tr.dataset.ruleOrder = i + 1;
+  });
+}
+
 async function moveFilterRule(id, dir) {
   id = decodeURIComponent(id);
   try {
@@ -5294,6 +5407,9 @@ function renderNATRules() {
     const r = safeFirewallRow(raw);
     const tr = document.createElement('tr');
     tr.className = `hover:bg-slate-800/40 transition text-xs ${r.disabled ? 'opacity-50' : ''}`;
+    tr.setAttribute('draggable', 'true');
+    tr.dataset.ruleId = r.id;
+    tr.dataset.ruleOrder = r.order || (idx + 1);
     
     let toTarget = '-';
     if (r.action === 'jump') {
@@ -5313,7 +5429,13 @@ function renderNATRules() {
     const ifaces = [r.out_interface ? 'out:' + r.out_interface : r.out_interface_list ? 'out-list:' + r.out_interface_list : '', r.in_interface ? 'in:' + r.in_interface : r.in_interface_list ? 'in-list:' + r.in_interface_list : ''].filter(Boolean).join(' ');
 
     tr.innerHTML = `
-      <td class="py-2.5 px-3 text-center text-slate-500 font-bold">${r.order || idx + 1}<span class="block text-[9px] text-slate-500 font-mono select-all" title="Rule ID">${r.id}</span></td>
+      <td class="py-2.5 px-3 text-center">
+        <div class="flex items-center justify-center gap-1.5">
+          <span class="fw-drag-handle text-slate-500 hover:text-cyan-400 font-mono text-sm leading-none cursor-grab" title="Drag to reorder rule">⠿</span>
+          <span class="fw-order-badge inline-flex items-center justify-center min-w-[28px] px-1.5 py-0.5 rounded text-xs font-mono font-bold bg-cyan-950/80 text-cyan-300 border border-cyan-800/60 shadow-sm" title="Rule Execution Order #${r.order || idx + 1}">#${r.order || idx + 1}</span>
+        </div>
+        <span class="block text-[9px] text-slate-500 font-mono select-all mt-0.5" title="Rule ID">${r.id}</span>
+      </td>
       <td class="py-2.5 px-3 text-center">${renderRuleFlag(r.disabled, !!r.comment)}</td>
       <td class="py-2.5 px-3 font-bold text-amber-400">${escapeHtml(nativeNATChain(raw.chain).toUpperCase())}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.src_address, r.src_address_list, r.src_geoip)}</td>
@@ -5337,6 +5459,7 @@ function renderNATRules() {
     `;
     tbody.appendChild(tr);
   });
+  setupFirewallDragAndDrop(tbody, 'nat');
 }
 
 // ==================== FIREWALL NAT MODAL (DEBTIK WEBFIG / WINBOX V4) ====================
@@ -6106,6 +6229,10 @@ function renderMangleRules() {
     const r = safeFirewallRow(raw);
     const tr = document.createElement('tr');
     tr.className = `hover:bg-slate-800/40 transition text-xs ${r.disabled ? 'opacity-50' : ''}`;
+    tr.setAttribute('draggable', 'true');
+    tr.dataset.ruleId = r.id;
+    tr.dataset.ruleOrder = r.order || (idx + 1);
+
     let markVal = '<span class="text-slate-500">-</span>';
     if (r.new_connection_mark) markVal = `<span class="text-cyan-300 font-mono font-bold">${r.new_connection_mark}</span>`;
     else if (r.new_routing_mark) markVal = `<span class="text-amber-300 font-mono font-bold">${r.new_routing_mark}</span>`;
@@ -6121,7 +6248,13 @@ function renderMangleRules() {
     else if (r.action === 'log') markVal = `<span class="text-slate-400 font-mono font-bold">${r.log_prefix || 'log'}</span>`;
 
     tr.innerHTML = `
-      <td class="py-2.5 px-3 text-center text-slate-500 font-bold">${r.order || idx + 1}<span class="block text-[9px] text-slate-500 font-mono select-all" title="Rule ID">${r.id}</span></td>
+      <td class="py-2.5 px-3 text-center">
+        <div class="flex items-center justify-center gap-1.5">
+          <span class="fw-drag-handle text-slate-500 hover:text-cyan-400 font-mono text-sm leading-none cursor-grab" title="Drag to reorder rule">⠿</span>
+          <span class="fw-order-badge inline-flex items-center justify-center min-w-[28px] px-1.5 py-0.5 rounded text-xs font-mono font-bold bg-cyan-950/80 text-cyan-300 border border-cyan-800/60 shadow-sm" title="Rule Execution Order #${r.order || idx + 1}">#${r.order || idx + 1}</span>
+        </div>
+        <span class="block text-[9px] text-slate-500 font-mono select-all mt-0.5" title="Rule ID">${r.id}</span>
+      </td>
       <td class="py-2.5 px-3 text-center">${renderRuleFlag(r.disabled, !!r.comment)}</td>
       <td class="py-2.5 px-3 font-bold text-purple-400">${(r.chain || '').toUpperCase()}</td>
       <td class="py-2.5 px-3 text-slate-300">${formatTarget(r.src_address, r.src_address_list, r.src_geoip)}</td>
@@ -6144,6 +6277,7 @@ function renderMangleRules() {
     `;
     tbody.appendChild(tr);
   });
+  setupFirewallDragAndDrop(tbody, 'mangle');
 }
 
 // ==================== FIREWALL MANGLE MODAL (DEBTIK WEBFIG / WINBOX V4) ====================

@@ -177,5 +177,30 @@ nav .nav-link .badge-counter,
   visibility: hidden !important;
 }
 
+/* Firewall Drag & Drop Row Reordering */
+.fw-row-dragging {
+  opacity: 0.45 !important;
+  background-color: rgba(6, 182, 212, 0.15) !important;
+  outline: 1px dashed rgba(6, 182, 212, 0.6) !important;
+}
+
+.fw-row-drop-top {
+  border-top: 2px solid #06b6d4 !important;
+}
+
+.fw-row-drop-bottom {
+  border-bottom: 2px solid #06b6d4 !important;
+}
+
+.fw-drag-handle {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.fw-drag-handle:active {
+  cursor: grabbing;
+}
+
 
 
