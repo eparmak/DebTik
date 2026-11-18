@@ -300,6 +300,22 @@ func (m *Manager) ListInterfaces() ([]InterfaceInfo, error) {
 			}
 		}
 
+		// Check master interface (Bridge or Bond)
+		if attrs.MasterIndex > 0 {
+			info.MasterIndex = attrs.MasterIndex
+			if master, exists := linkMap[attrs.MasterIndex]; exists {
+				info.MasterName = master.Attrs().Name
+			}
+		}
+
+		// Check if interface is a Bond
+		if linkType == "bond" {
+			info.IsBond = true
+			if bond, ok := link.(*netlink.Bond); ok {
+				info.BondMode = bond.Mode.String()
+			}
+		}
+
 		// Check if interface is a VLAN
 		if vlan, ok := link.(*netlink.Vlan); ok {
 			info.IsVLAN = true
@@ -340,6 +356,8 @@ func (m *Manager) ListInterfaces() ([]InterfaceInfo, error) {
 		if info.Role == "" {
 			if attrs.Name == "lo" {
 				info.Role = "LOOPBACK"
+			} else if info.IsBond {
+				info.Role = "BOND"
 			} else if info.IsVLAN {
 				info.Role = "VLAN"
 			} else if strings.HasPrefix(attrs.Name, "eth0") || strings.HasPrefix(attrs.Name, "ens") {
@@ -383,6 +401,19 @@ func (m *Manager) ListInterfaces() ([]InterfaceInfo, error) {
 		}
 
 		result = append(result, info)
+	}
+
+	// Populate BondSlaves on bonds
+	for i := range result {
+		if result[i].IsBond {
+			slaves := make([]string, 0)
+			for _, child := range result {
+				if (child.MasterIndex > 0 && child.MasterIndex == result[i].Index) || (child.MasterName != "" && child.MasterName == result[i].Name) {
+					slaves = append(slaves, child.Name)
+				}
+			}
+			result[i].BondSlaves = slaves
+		}
 	}
 
 	return result, nil

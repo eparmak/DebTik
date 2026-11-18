@@ -12,7 +12,8 @@ let lastSummaryRefresh = 0;
 function viewUsesEndpoint(tab, path) {
   const endpoints = {
     dashboard: ['/system/status', '/interfaces', '/vpn/status', '/firewall/summary'],
-    interfaces: ['/interfaces', '/vlans', '/roles'],
+    interfaces: ['/interfaces', '/vlans', '/roles', '/bonding'],
+    bonding: ['/bonding', '/interfaces'],
     firewall: ['/firewall/summary', '/firewall/filter', '/firewall/nat', '/firewall/mangle', '/firewall/address-lists'],
     routes: ['/routes', '/routing/rules', '/routing/tables'],
     'routing-filters': ['/routing/filters', '/routing/filters/community-lists', '/routing/filters/as-lists'],
@@ -165,6 +166,8 @@ let state = {
   bridgeVLANs: [],
   bridgeHosts: [],
   bridgeSummary: null,
+  bonds: [],
+  expandedBonds: new Set(),
   routesSubTab: 'routes',
   pppSubTab: 'secrets',
   eoipTunnels: [],
@@ -501,6 +504,11 @@ function navigate(tabName) {
     navigate('interfaces');
     return;
   }
+  if (tabName === 'bonding') {
+    navigate('interfaces');
+    switchIfaceSubTab('bonding');
+    return;
+  }
   if (tabName === 'persistence') {
     navigate('dashboard');
     return;
@@ -688,7 +696,7 @@ async function refreshCoreData(isManual = false) {
   try {
     const refreshSummaries = isManual || Date.now() - lastSummaryRefresh > 30000;
     const summaryFetch = path => (refreshSummaries || (state.activeTab === 'interfaces' && ['/vlans', '/roles'].includes(path))) ? fetch(`${API_BASE}${path}`).catch(() => ({ ok: false })) : Promise.resolve({ ok: false });
-    const [statusRes, ifacesRes, vlansRes, vpnRes, fwRes, dynRes, brSummaryRes, dhcpSumRes, dhcpClientsRes, vrrpSumRes, rolesRes] = await Promise.all([
+    const [statusRes, ifacesRes, vlansRes, vpnRes, fwRes, dynRes, brSummaryRes, dhcpSumRes, dhcpClientsRes, vrrpSumRes, rolesRes, bondsRes] = await Promise.all([
       fetch(`${API_BASE}/system/status`).catch(() => ({ ok: false })),
       fetch(`${API_BASE}/interfaces`).catch(() => ({ ok: false })),
       summaryFetch('/vlans'),
@@ -699,7 +707,8 @@ async function refreshCoreData(isManual = false) {
       summaryFetch('/dhcp/clients/summary'),
       summaryFetch('/dhcp/clients'),
       summaryFetch('/vrrp/summary').catch(() => null),
-      summaryFetch('/roles').catch(() => null)
+      summaryFetch('/roles').catch(() => null),
+      summaryFetch('/bonding').catch(() => null)
     ]);
 
     if (refreshSummaries && [vlansRes, vpnRes, fwRes, dynRes, brSummaryRes, dhcpSumRes, dhcpClientsRes, vrrpSumRes, rolesRes].every(r => r && r.ok)) lastSummaryRefresh = Date.now();
@@ -708,6 +717,17 @@ async function refreshCoreData(isManual = false) {
       state.roles = await rolesRes.json();
       const countEl = document.getElementById('badge-roles-count');
       if (countEl) countEl.innerText = (state.roles || []).length;
+    }
+
+    if (bondsRes && bondsRes.ok) {
+      state.bonds = await bondsRes.json();
+      const bBond = document.getElementById('badge-bonds-count');
+      if (bBond) bBond.innerText = (state.bonds || []).length;
+      const bNavBond = document.getElementById('badge-nav-bonding');
+      if (bNavBond) bNavBond.innerText = (state.bonds || []).length;
+      if (state.activeIfaceSubTab === 'bonding') {
+        renderBondsTable();
+      }
     }
 
     if (vrrpSumRes && vrrpSumRes.ok) {
@@ -1248,27 +1268,32 @@ function switchIfaceSubTab(subTab) {
   state.activeIfaceSubTab = subTab;
   const treeTab = document.getElementById('ifaces-subtab-tree');
   const rolesTab = document.getElementById('ifaces-subtab-roles');
+  const bondingTab = document.getElementById('ifaces-subtab-bonding');
   const btnTree = document.getElementById('ifaces-subtab-btn-tree');
   const btnRoles = document.getElementById('ifaces-subtab-btn-roles');
+  const btnBonding = document.getElementById('ifaces-subtab-btn-bonding');
+
+  [treeTab, rolesTab, bondingTab].forEach(el => el?.classList.add('hidden'));
+  [btnTree, btnRoles, btnBonding].forEach(btn => {
+    if (btn) btn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition flex items-center gap-1.5';
+  });
 
   if (subTab === 'roles') {
-    treeTab?.classList.add('hidden');
     rolesTab?.classList.remove('hidden');
     if (btnRoles) {
       btnRoles.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-brand-500/10 text-brand-400 border border-brand-500/20 transition flex items-center gap-1.5';
     }
-    if (btnTree) {
-      btnTree.className = 'px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition flex items-center gap-1.5';
-    }
     loadRoles();
+  } else if (subTab === 'bonding') {
+    bondingTab?.classList.remove('hidden');
+    if (btnBonding) {
+      btnBonding.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-brand-500/10 text-brand-400 border border-brand-500/20 transition flex items-center gap-1.5';
+    }
+    loadBonds();
   } else {
-    rolesTab?.classList.add('hidden');
     treeTab?.classList.remove('hidden');
     if (btnTree) {
       btnTree.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-brand-500/10 text-brand-400 border border-brand-500/20 transition flex items-center gap-1.5';
-    }
-    if (btnRoles) {
-      btnRoles.className = 'px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition flex items-center gap-1.5';
     }
     renderInterfacesList();
   }
@@ -1454,6 +1479,341 @@ async function deleteRoleTag(id, name) {
   }
 }
 
+// ================= Bonding Management =================
+
+async function loadBonds() {
+  try {
+    const res = await fetch(`${API_BASE}/bonding`);
+    if (res.ok) {
+      state.bonds = await res.json();
+      const bBond = document.getElementById('badge-bonds-count');
+      if (bBond) bBond.innerText = (state.bonds || []).length;
+      const bNavBond = document.getElementById('badge-nav-bonding');
+      if (bNavBond) bNavBond.innerText = (state.bonds || []).length;
+      renderBondsTable();
+    }
+  } catch (err) {
+    console.error('Failed to load bonds:', err);
+  }
+}
+
+function renderBondsTable() {
+  const tbody = document.getElementById('bonding-table-tbody');
+  const emptyState = document.getElementById('bonding-empty-state');
+  if (!tbody) return;
+
+  const bonds = state.bonds || [];
+  if (bonds.length === 0) {
+    tbody.innerHTML = '';
+    emptyState?.classList.remove('hidden');
+    return;
+  }
+  emptyState?.classList.add('hidden');
+
+  tbody.innerHTML = bonds.map(b => {
+    const isUp = b.running && !b.disabled;
+    const flags = (b.disabled ? 'X' : '') + (b.running ? 'R' : '');
+    const slavesChips = (b.slaves && b.slaves.length > 0)
+      ? b.slaves.map(s => `<span class="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-cyan-300 border border-slate-700 mr-1 mb-1 inline-block">↳ ${escapeHtml(s)}</span>`).join('')
+      : '<span class="text-slate-600 font-sans">None</span>';
+
+    return `
+      <tr class="hover:bg-slate-800/50 transition border-b border-slate-800">
+        <td class="py-3 px-4 font-mono font-bold text-amber-400">
+          ${flags ? `<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-xs">${flags}</span>` : '-'}
+        </td>
+        <td class="py-3 px-4 font-bold text-white flex items-center gap-2">
+          <div class="w-6 h-6 rounded bg-cyan-950 border border-cyan-800/70 flex items-center justify-center text-cyan-400 text-[10px]">
+            ⚓
+          </div>
+          <span class="cursor-pointer hover:text-cyan-400" onclick="openBondModal('${escapeHtml(b.name)}')">${escapeHtml(b.name)}</span>
+        </td>
+        <td class="py-3 px-4">
+          <span class="px-2 py-0.5 rounded text-xs font-bold bg-cyan-950 text-cyan-300 border border-cyan-800/80">
+            ${escapeHtml(b.mode)}
+          </span>
+        </td>
+        <td class="py-3 px-4 font-sans">
+          <div class="flex flex-wrap items-center">
+            ${slavesChips}
+          </div>
+        </td>
+        <td class="py-3 px-4 font-mono text-slate-300 text-xs">
+          ${b.active_slave ? `<span class="text-emerald-400 font-bold">${escapeHtml(b.active_slave)}</span>` : '<span class="text-slate-600">-</span>'}
+        </td>
+        <td class="py-3 px-4 text-xs font-mono text-slate-400">
+          <div>${b.xmit_hash_policy || 'layer2'}</div>
+          ${b.lacp_rate ? `<div class="text-[10px] text-slate-500">LACP: ${escapeHtml(b.lacp_rate)}</div>` : ''}
+        </td>
+        <td class="py-3 px-4 text-xs">
+          <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full font-semibold ${b.mii_status === 'up' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-slate-800 text-slate-400 border border-slate-700'}">
+            <span class="w-1.5 h-1.5 rounded-full ${b.mii_status === 'up' ? 'bg-emerald-400' : 'bg-slate-500'}"></span>
+            <span>${b.mii_status ? b.mii_status.toUpperCase() : 'MII 100ms'}</span>
+          </span>
+        </td>
+        <td class="py-3 px-4 text-[11px] font-mono">
+          <div class="text-emerald-400">↓ ${b.rx_human || '0 B'}</div>
+          <div class="text-cyan-400">↑ ${b.tx_human || '0 B'}</div>
+        </td>
+        <td class="py-3 px-4 text-right space-x-1.5 font-sans whitespace-nowrap">
+          <button onclick="openBondModal('${escapeHtml(b.name)}')"
+                  class="text-xs bg-slate-800 hover:bg-slate-700 text-cyan-300 px-2.5 py-1 rounded-lg border border-slate-700 transition">
+            Edit
+          </button>
+          <button onclick="toggleBondState('${escapeHtml(b.name)}', ${b.disabled})"
+                  class="text-xs px-2.5 py-1 rounded-lg font-medium transition ${b.disabled ? 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30'}">
+            ${b.disabled ? 'Enable' : 'Disable'}
+          </button>
+          <button onclick="deleteBond('${escapeHtml(b.name)}')"
+                  class="text-xs bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 px-2.5 py-1 rounded-lg border border-rose-500/30 transition">
+            Delete
+          </button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function openBondModal(bondName = null) {
+  const modal = document.getElementById('bond-modal');
+  if (!modal) return;
+
+  const titleEl = document.getElementById('bond-modal-title');
+  const isEditInput = document.getElementById('bond-modal-is-edit');
+  const nameInput = document.getElementById('bond-modal-name');
+  const modeSelect = document.getElementById('bond-modal-mode');
+  const primarySelect = document.getElementById('bond-modal-primary');
+  const lacpRateSelect = document.getElementById('bond-modal-lacp-rate');
+  const xmitHashSelect = document.getElementById('bond-modal-xmit-hash');
+  const miimonInput = document.getElementById('bond-modal-miimon');
+  const updelayInput = document.getElementById('bond-modal-updelay');
+  const downdelayInput = document.getElementById('bond-modal-downdelay');
+  const mtuInput = document.getElementById('bond-modal-mtu');
+  const macInput = document.getElementById('bond-modal-mac');
+  const commentInput = document.getElementById('bond-modal-comment');
+  const disabledCheckbox = document.getElementById('bond-modal-disabled');
+  const slavesContainer = document.getElementById('bond-modal-slaves-container');
+
+  const bond = bondName ? (state.bonds || []).find(b => b.name === bondName) : null;
+  const isEdit = !!bond;
+
+  if (isEditInput) isEditInput.value = isEdit ? 'true' : 'false';
+  if (titleEl) titleEl.innerText = isEdit ? `Edit Bond Interface: ${bond.name}` : 'Create Bond Interface';
+
+  if (nameInput) {
+    nameInput.value = isEdit ? bond.name : 'bond0';
+    nameInput.readOnly = isEdit;
+  }
+  if (modeSelect) modeSelect.value = isEdit ? bond.mode : '802.3ad';
+  if (lacpRateSelect) lacpRateSelect.value = isEdit ? (bond.lacp_rate || 'slow') : 'slow';
+  if (xmitHashSelect) xmitHashSelect.value = isEdit ? (bond.xmit_hash_policy || 'layer2') : 'layer2';
+  if (miimonInput) miimonInput.value = isEdit ? bond.miimon : 100;
+  if (updelayInput) updelayInput.value = isEdit ? bond.updelay : 0;
+  if (downdelayInput) downdelayInput.value = isEdit ? bond.downdelay : 0;
+  if (mtuInput) mtuInput.value = isEdit ? bond.mtu : 1500;
+  if (macInput) macInput.value = isEdit ? (bond.mac_address || '') : '';
+  if (commentInput) commentInput.value = isEdit ? (bond.comment || '') : '';
+  if (disabledCheckbox) disabledCheckbox.checked = isEdit ? bond.disabled : false;
+
+  // Populate candidate member interfaces
+  const selectedSlaves = new Set(isEdit ? (bond.slaves || []) : []);
+  const candidateIfaces = (state.interfaces || []).filter(i => {
+    if (i.name === 'lo') return false;
+    if (i.is_vlan || i.name.includes('.')) return false;
+    if (i.type === 'bond' || i.is_bond) return false;
+    if (bond && i.name === bond.name) return false;
+    // Don't show if enslaved to ANOTHER master
+    if (i.master_name && i.master_name !== (bond?.name || '')) return false;
+    return true;
+  });
+
+  if (slavesContainer) {
+    if (candidateIfaces.length === 0) {
+      slavesContainer.innerHTML = '<div class="text-slate-500 p-2 text-center">No available physical interfaces found to bundle.</div>';
+    } else {
+      slavesContainer.innerHTML = candidateIfaces.map(iface => {
+        const isChecked = selectedSlaves.has(iface.name);
+        return `
+          <label class="flex items-center justify-between p-1.5 rounded hover:bg-slate-800/80 cursor-pointer transition">
+            <div class="flex items-center space-x-2.5">
+              <input type="checkbox" name="bond-slave" value="${escapeHtml(iface.name)}" ${isChecked ? 'checked' : ''} onchange="updateBondPrimaryOptions()"
+                     class="rounded bg-slate-800 border-slate-700 text-cyan-500 focus:ring-0">
+              <span class="font-bold text-white text-xs">${escapeHtml(iface.name)}</span>
+              <span class="text-[10px] text-slate-400">(${iface.type || 'ethernet'})</span>
+            </div>
+            <div class="flex items-center space-x-2 text-[10px]">
+              <span class="text-slate-500 font-mono">${iface.mac || ''}</span>
+              <span class="px-1.5 py-0.2 rounded font-semibold ${iface.state === 'UP' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-slate-800 text-slate-500'}">${iface.state}</span>
+            </div>
+          </label>
+        `;
+      }).join('');
+    }
+  }
+
+  updateBondPrimaryOptions(isEdit ? bond.primary : '');
+  onBondModeChanged();
+  modal.classList.remove('hidden');
+}
+
+function updateBondPrimaryOptions(preselected = '') {
+  const primarySelect = document.getElementById('bond-modal-primary');
+  if (!primarySelect) return;
+
+  const checkedBoxes = Array.from(document.querySelectorAll('#bond-modal-slaves-container input[name="bond-slave"]:checked'));
+  const currentVal = preselected || primarySelect.value || '';
+
+  let html = '<option value="">(None - auto select)</option>';
+  checkedBoxes.forEach(cb => {
+    html += `<option value="${escapeHtml(cb.value)}">${escapeHtml(cb.value)}</option>`;
+  });
+  primarySelect.innerHTML = html;
+  if (currentVal) primarySelect.value = currentVal;
+}
+
+function onBondModeChanged() {
+  const mode = document.getElementById('bond-modal-mode')?.value || '802.3ad';
+  const lacpOpts = document.getElementById('bond-modal-lacp-options');
+  const abOpts = document.getElementById('bond-modal-active-backup-options');
+
+  if (mode === '802.3ad') {
+    lacpOpts?.classList.remove('hidden');
+    abOpts?.classList.add('hidden');
+  } else if (mode === 'balance-xor') {
+    lacpOpts?.classList.remove('hidden');
+    abOpts?.classList.add('hidden');
+  } else if (mode === 'active-backup') {
+    lacpOpts?.classList.add('hidden');
+    abOpts?.classList.remove('hidden');
+    updateBondPrimaryOptions();
+  } else {
+    lacpOpts?.classList.add('hidden');
+    abOpts?.classList.add('hidden');
+  }
+}
+
+function closeBondModal() {
+  document.getElementById('bond-modal')?.classList.add('hidden');
+}
+
+async function submitSaveBond(e) {
+  e.preventDefault();
+  const isEdit = document.getElementById('bond-modal-is-edit')?.value === 'true';
+  const name = document.getElementById('bond-modal-name')?.value.trim();
+  const mode = document.getElementById('bond-modal-mode')?.value;
+  const miimon = parseInt(document.getElementById('bond-modal-miimon')?.value) || 100;
+  const updelay = parseInt(document.getElementById('bond-modal-updelay')?.value) || 0;
+  const downdelay = parseInt(document.getElementById('bond-modal-downdelay')?.value) || 0;
+  const mtu = parseInt(document.getElementById('bond-modal-mtu')?.value) || 1500;
+  const mac = document.getElementById('bond-modal-mac')?.value.trim();
+  const comment = document.getElementById('bond-modal-comment')?.value.trim();
+  const disabled = document.getElementById('bond-modal-disabled')?.checked || false;
+  const primary = document.getElementById('bond-modal-primary')?.value.trim();
+  const lacpRate = document.getElementById('bond-modal-lacp-rate')?.value;
+  const xmitHash = document.getElementById('bond-modal-xmit-hash')?.value;
+
+  const checkedBoxes = Array.from(document.querySelectorAll('#bond-modal-slaves-container input[name="bond-slave"]:checked'));
+  const slaves = checkedBoxes.map(cb => cb.value);
+
+  const payload = {
+    name,
+    mode,
+    slaves,
+    primary,
+    lacp_rate: lacpRate,
+    xmit_hash_policy: xmitHash,
+    miimon,
+    updelay,
+    downdelay,
+    mtu,
+    mac_address: mac,
+    comment,
+    disabled
+  };
+
+  try {
+    const url = isEdit ? `${API_BASE}/bonding/${encodeURIComponent(name)}` : `${API_BASE}/bonding`;
+    const method = isEdit ? 'PUT' : 'POST';
+    const res = await fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    if (res.ok) {
+      showToast('Bond Saved', `Bond interface ${name} saved successfully`, 'success');
+      closeBondModal();
+      await loadBonds();
+      await refreshCoreData(true);
+    } else {
+      const err = await res.json();
+      showToast('Error', err.error || err.message || 'Failed to save bond', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function deleteBond(bondName) {
+  if (!confirm(`Are you sure you want to delete bond interface "${bondName}"?\nAll slave member interfaces will be detached and released.`)) return;
+
+  try {
+    const res = await fetch(`${API_BASE}/bonding/${encodeURIComponent(bondName)}`, {
+      method: 'DELETE'
+    });
+    if (res.ok) {
+      showToast('Bond Deleted', `Bond interface ${bondName} deleted`, 'success');
+      await loadBonds();
+      await refreshCoreData(true);
+    } else {
+      const err = await res.json();
+      showToast('Error', err.error || err.message || 'Failed to delete bond', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function toggleBondState(bondName, currentState) {
+  try {
+    const res = await fetch(`${API_BASE}/bonding/${encodeURIComponent(bondName)}/state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ disabled: !currentState })
+    });
+    if (res.ok) {
+      showToast('Status Updated', `Bond ${bondName} ${!currentState ? 'disabled' : 'enabled'}`, 'success');
+      await loadBonds();
+      await refreshCoreData(true);
+    } else {
+      const err = await res.json();
+      showToast('Error', err.error || 'Failed to update bond state', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function detachBondSlave(bondName, slaveName) {
+  if (!confirm(`Detach interface "${slaveName}" from bond "${bondName}"?`)) return;
+
+  try {
+    const res = await fetch(`${API_BASE}/bonding/${encodeURIComponent(bondName)}/slaves/${encodeURIComponent(slaveName)}`, {
+      method: 'DELETE'
+    });
+    if (res.ok) {
+      showToast('Slave Detached', `Interface ${slaveName} detached from ${bondName}`, 'success');
+      await loadBonds();
+      await refreshCoreData(true);
+    } else {
+      const err = await res.json();
+      showToast('Error', err.error || 'Failed to detach slave', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
 function populateRoleSelects(selectedRole = '') {
   const ifaceSelect = document.getElementById('modal-iface-role');
   const vlanSelect = document.getElementById('vlan-role');
@@ -1500,10 +1860,32 @@ function renderInterfacesList() {
     !i.name.startsWith('ep_')
   );
   const allVlans = state.vlans || [];
+  const bondNames = new Set((state.bonds || []).map(b => b.name));
+  allIfaces.forEach(i => {
+    if (i.is_bond || i.type === 'bond') bondNames.add(i.name);
+  });
 
-  const parentIfaces = allIfaces.filter(i => !i.is_vlan);
+  const isSlaveOfBond = (iface) => {
+    if (iface.master_name && bondNames.has(iface.master_name)) return true;
+    for (const b of (state.bonds || [])) {
+      if ((b.slaves || []).includes(iface.name)) return true;
+    }
+    for (const i of allIfaces) {
+      if (i.is_bond && (i.bond_slaves || []).includes(iface.name)) return true;
+    }
+    return false;
+  };
+
+  const parentIfaces = allIfaces.filter(i => !i.is_vlan && !isSlaveOfBond(i));
 
   const filteredParents = parentIfaces.filter(parent => {
+    const isBond = parent.is_bond || parent.type === 'bond' || bondNames.has(parent.name);
+    const bondConf = (state.bonds || []).find(b => b.name === parent.name);
+    const bondSlaves = allIfaces.filter(i => 
+      (i.master_name && i.master_name === parent.name) ||
+      (parent.bond_slaves && parent.bond_slaves.includes(i.name)) ||
+      (bondConf && (bondConf.slaves || []).includes(i.name))
+    );
     const childVlans = allVlans.filter(v => v.parent_name === parent.name || v.name.startsWith(parent.name + '.'));
 
     if (query) {
@@ -1511,13 +1893,14 @@ function renderInterfacesList() {
       const matchIp = (parent.ipv4 || []).some(ip => ip.toLowerCase().includes(query));
       const matchRole = (parent.role || '').toLowerCase().includes(query);
       const matchType = (parent.type || '').toLowerCase().includes(query);
+      const matchSlaves = bondSlaves.some(s => s.name.toLowerCase().includes(query) || (s.ipv4 || []).some(ip => ip.toLowerCase().includes(query)));
       const matchVlan = childVlans.some(v => 
         v.name.toLowerCase().includes(query) || 
         String(v.vlan_id).includes(query) || 
         (v.ipv4 || []).some(ip => ip.toLowerCase().includes(query)) ||
         (v.description || '').toLowerCase().includes(query)
       );
-      if (!matchName && !matchIp && !matchRole && !matchType && !matchVlan) return false;
+      if (!matchName && !matchIp && !matchRole && !matchType && !matchSlaves && !matchVlan) return false;
     }
 
     if (state.ifaceFilter === 'has_vlans') return childVlans.length > 0;
@@ -1551,9 +1934,18 @@ function renderInterfacesList() {
 
   filteredParents.forEach(parent => {
     const isUp = parent.state === 'UP';
+    const isBond = parent.is_bond || parent.type === 'bond' || bondNames.has(parent.name);
+    const bondConf = (state.bonds || []).find(b => b.name === parent.name);
+    const bondSlaves = allIfaces.filter(i => 
+      (i.master_name && i.master_name === parent.name) ||
+      (parent.bond_slaves && parent.bond_slaves.includes(i.name)) ||
+      (bondConf && (bondConf.slaves || []).includes(i.name))
+    );
     const childVlans = allVlans.filter(v => v.parent_name === parent.name || v.name.startsWith(parent.name + '.'));
+    const hasSlaves = isBond && bondSlaves.length > 0;
     const hasVlans = childVlans.length > 0;
-    const isExpanded = hasVlans && state.expandedParents.has(parent.name);
+    const hasChildren = hasVlans || hasSlaves;
+    const isExpanded = hasChildren && state.expandedParents.has(parent.name);
     const canHaveVlan = supportsVLAN(parent);
 
     const parentRow = document.createElement('tr');
@@ -1561,8 +1953,8 @@ function renderInterfacesList() {
 
     parentRow.innerHTML = `
       <td class="py-3 px-3 text-center">
-        ${hasVlans ? `
-          <button onclick="toggleExpand('${parent.name}')" title="${isExpanded ? 'Collapse VLANs' : 'Expand VLANs'}"
+        ${hasChildren ? `
+          <button onclick="toggleExpand('${parent.name}')" title="${isExpanded ? 'Collapse Children' : 'Expand Children'}"
                   class="w-6 h-6 rounded flex items-center justify-center hover:bg-slate-800 text-slate-400 hover:text-white transition">
             <svg class="w-4 h-4 chevron-icon ${isExpanded ? 'chevron-open text-cyan-400' : 'text-slate-500'}" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
@@ -1576,22 +1968,26 @@ function renderInterfacesList() {
       </td>
       <td class="py-3 px-4">
         <div class="flex items-center space-x-2.5">
-          <div class="w-7 h-7 rounded-lg bg-slate-800 border border-slate-700/80 flex items-center justify-center text-[10px] font-bold text-slate-300">
-            ${parent.type === 'loopback' ? 'LO' : (parent.type === 'wireguard' ? 'WG' : (parent.type === 'bridge' ? 'BR' : 'NIC'))}
+          <div class="w-7 h-7 rounded-lg ${isBond ? 'bg-cyan-950/80 border border-cyan-800 text-cyan-300' : 'bg-slate-800 border border-slate-700/80 text-slate-300'} flex items-center justify-center text-[10px] font-bold">
+            ${isBond ? 'BOND' : (parent.type === 'loopback' ? 'LO' : (parent.type === 'wireguard' ? 'WG' : (parent.type === 'bridge' ? 'BR' : 'NIC')))}
           </div>
           <div>
             <div class="flex items-center gap-2">
-              <span class="font-bold text-white text-sm cursor-pointer hover:text-cyan-400 flex items-center gap-1.5" onclick="${hasVlans ? `toggleExpand('${parent.name}')` : `openIfaceModal('${parent.name}')`}" title="${hasVlans ? 'Click to expand VLANs, or click pencil to rename' : 'Click to configure or rename interface'}">
+              <span class="font-bold text-white text-sm cursor-pointer hover:text-cyan-400 flex items-center gap-1.5" onclick="${hasChildren ? `toggleExpand('${parent.name}')` : (isBond ? `openBondModal('${parent.name}')` : `openIfaceModal('${parent.name}')`)}" title="${hasChildren ? 'Click to expand' : 'Click to configure'}">
                 <span>${parent.name}</span>
-                <svg onclick="event.stopPropagation(); openIfaceModal('${parent.name}')" class="w-3.5 h-3.5 text-slate-500 hover:text-cyan-400 opacity-60 hover:opacity-100 cursor-pointer" title="Configure / Rename ${parent.name}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+                <svg onclick="event.stopPropagation(); ${isBond ? `openBondModal('${parent.name}')` : `openIfaceModal('${parent.name}')`}" class="w-3.5 h-3.5 text-slate-500 hover:text-cyan-400 opacity-60 hover:opacity-100 cursor-pointer" title="Configure ${parent.name}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
               </span>
+              ${isBond ? `
+                <span class="text-[10px] bg-cyan-950 text-cyan-300 border border-cyan-800/80 px-2 py-0.5 rounded-full font-bold">${bondConf?.mode || parent.bond_mode || '802.3ad'}</span>
+                <span onclick="toggleExpand('${parent.name}')" class="cursor-pointer text-[10px] bg-slate-800 text-slate-300 border border-slate-700 px-2 py-0.5 rounded-full font-mono hover:bg-slate-700 transition">${bondSlaves.length} Slave${bondSlaves.length !== 1 ? 's' : ''}</span>
+              ` : ''}
               ${hasVlans ? `
                 <span onclick="toggleExpand('${parent.name}')" class="cursor-pointer text-[10px] bg-cyan-950 text-cyan-400 border border-cyan-800/60 px-2 py-0.5 rounded-full font-bold hover:bg-cyan-900 transition">${childVlans.length} VLAN${childVlans.length > 1 ? 's' : ''}</span>
-              ` : `
+              ` : (!isBond ? `
                 <span class="text-[10px] bg-slate-800/40 text-slate-500 px-1.5 py-0.5 rounded font-mono select-none">0 VLANs</span>
-              `}
+              ` : '')}
             </div>
-            <div class="text-[10px] text-slate-500 font-sans mt-0.5">${parent.type}</div>
+            <div class="text-[10px] text-slate-500 font-sans mt-0.5">${isBond ? 'Linux Link Aggregation (Bond)' : parent.type}</div>
           </div>
         </div>
       </td>
@@ -1649,10 +2045,17 @@ function renderInterfacesList() {
             + Add VLAN
           </button>
         ` : ''}
-        <button onclick="openIfaceModal('${parent.name}')"
-                class="text-xs bg-slate-800 hover:bg-slate-700 text-white font-medium px-2.5 py-1 rounded-lg border border-slate-700 transition">
-          Edit
-        </button>
+        ${isBond ? `
+          <button onclick="openBondModal('${parent.name}')"
+                  class="text-xs bg-slate-800 hover:bg-slate-700 text-cyan-300 font-medium px-2.5 py-1 rounded-lg border border-slate-700 transition">
+            Edit Bond
+          </button>
+        ` : `
+          <button onclick="openIfaceModal('${parent.name}')"
+                  class="text-xs bg-slate-800 hover:bg-slate-700 text-white font-medium px-2.5 py-1 rounded-lg border border-slate-700 transition">
+            Edit
+          </button>
+        `}
       </td>
     `;
     tbody.appendChild(parentRow);
@@ -1666,111 +2069,183 @@ function renderInterfacesList() {
       drawerCell.className = 'p-0';
 
       drawerCell.innerHTML = `
-        <div class="py-4 pl-12 pr-6 border-l-4 border-cyan-500 bg-gradient-to-r from-cyan-950/20 via-slate-900/40 to-transparent">
-          <div class="flex items-center justify-between mb-3">
-            <div class="flex items-center space-x-3">
-              <span class="font-bold text-xs text-white uppercase tracking-wider flex items-center gap-1.5 font-sans">
-                <span>VLAN Sub-interfaces on <code class="text-cyan-300 lowercase">${parent.name}</code></span>
-              </span>
-              <span class="text-[11px] bg-cyan-950 text-cyan-400 px-2 py-0.5 rounded-full border border-cyan-800/60 font-mono">
-                ${childVlans.length} Attached
-              </span>
-            </div>
-            <button onclick="openVlanModal('${parent.name}')"
-                    class="flex items-center space-x-1.5 text-xs bg-cyan-600 hover:bg-cyan-500 text-white font-semibold px-3 py-1.5 rounded-lg shadow-md shadow-cyan-500/20 transition font-sans">
-              <span>+ Create VLAN on ${parent.name}</span>
-            </button>
-          </div>
+        <div class="py-4 pl-12 pr-6 border-l-4 border-cyan-500 bg-gradient-to-r from-cyan-950/20 via-slate-900/40 to-transparent space-y-4">
+          ${isBond ? `
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <div class="flex items-center space-x-2.5">
+                  <span class="font-bold text-xs text-white uppercase tracking-wider flex items-center gap-1.5 font-sans">
+                    <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
+                    <span>Member Slaves (Underlying Ports) under <code class="text-cyan-300 lowercase">${parent.name}</code></span>
+                  </span>
+                  <span class="text-[11px] bg-cyan-950 text-cyan-400 px-2 py-0.5 rounded-full border border-cyan-800/60 font-mono">
+                    ${bondSlaves.length} Ports
+                  </span>
+                </div>
+                <button onclick="openBondModal('${parent.name}')"
+                        class="text-xs bg-cyan-950/80 hover:bg-cyan-900 text-cyan-300 font-semibold px-2.5 py-1 rounded-lg border border-cyan-800 transition font-sans">
+                  Manage Slaves
+                </button>
+              </div>
 
-          ${childVlans.length === 0 ? `
-            <div class="p-6 text-center border border-dashed border-slate-800 rounded-xl bg-slate-900/40 font-sans">
-              <p class="text-xs text-slate-400 mb-2">No 802.1Q tagged VLANs have been created under <strong class="text-white">${parent.name}</strong> yet.</p>
-              <button onclick="openVlanModal('${parent.name}')" class="inline-flex items-center space-x-1.5 text-xs text-cyan-400 hover:text-cyan-300 bg-cyan-950/60 border border-cyan-800/70 px-3 py-1.5 rounded-lg transition font-medium">
-                <span>+ Create Your First VLAN on ${parent.name}</span>
+              ${bondSlaves.length === 0 ? `
+                <div class="p-4 text-center border border-dashed border-slate-800 rounded-xl bg-slate-900/40 font-sans text-xs text-slate-400">
+                  No slave interfaces attached yet. Click "Manage Slaves" to attach physical ports.
+                </div>
+              ` : `
+                <div class="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900/90 shadow-inner">
+                  <table class="w-full text-left text-xs font-mono">
+                    <thead class="text-slate-400 bg-slate-950/70 border-b border-slate-800 uppercase tracking-wider text-[10px] font-sans">
+                      <tr>
+                        <th class="py-2.5 px-4">Slave Interface</th>
+                        <th class="py-2.5 px-4">Link State</th>
+                        <th class="py-2.5 px-4">MAC & MTU</th>
+                        <th class="py-2.5 px-4">Throughput (RX/TX)</th>
+                        <th class="py-2.5 px-4">Aggregator Role</th>
+                        <th class="py-2.5 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-800/70">
+                      ${bondSlaves.map(slave => {
+                        const slaveUp = slave.state === 'UP';
+                        return `
+                          <tr class="hover:bg-slate-800/40 transition">
+                            <td class="py-2.5 px-4 font-bold text-white flex items-center gap-2">
+                              <span class="text-cyan-400 font-mono text-sm">↳</span>
+                              <span>${slave.name}</span>
+                              <span class="text-[10px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 border border-slate-700">Slave</span>
+                            </td>
+                            <td class="py-2.5 px-4">
+                              <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-full ${slaveUp ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'}">
+                                <span class="w-1.5 h-1.5 rounded-full ${slaveUp ? 'bg-emerald-400' : 'bg-rose-400'}"></span>
+                                <span>${slave.state}</span>
+                              </span>
+                            </td>
+                            <td class="py-2.5 px-4 text-slate-400 text-[11px]">${slave.mac || 'N/A'} (MTU ${slave.mtu})</td>
+                            <td class="py-2.5 px-4 text-[11px]">
+                              <span class="text-emerald-400">↓ ${slave.rate?.rx_human || '0 B/s'}</span>
+                              <span class="text-cyan-400 ml-2">↑ ${slave.rate?.tx_human || '0 B/s'}</span>
+                            </td>
+                            <td class="py-2.5 px-4 text-slate-300 text-[11px]">Slave of ${parent.name}</td>
+                            <td class="py-2.5 px-4 text-right">
+                              <button onclick="detachBondSlave('${parent.name}', '${slave.name}')" class="text-rose-400 hover:text-rose-300 font-sans hover:underline text-[11px]">
+                                Detach
+                              </button>
+                            </td>
+                          </tr>
+                        `;
+                      }).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              `}
+            </div>
+          ` : ''}
+
+          <!-- VLAN Sub-interfaces Section -->
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <div class="flex items-center space-x-3">
+                <span class="font-bold text-xs text-white uppercase tracking-wider flex items-center gap-1.5 font-sans">
+                  <span>VLAN Sub-interfaces on <code class="text-cyan-300 lowercase">${parent.name}</code></span>
+                </span>
+                <span class="text-[11px] bg-cyan-950 text-cyan-400 px-2 py-0.5 rounded-full border border-cyan-800/60 font-mono">
+                  ${childVlans.length} Attached
+                </span>
+              </div>
+              <button onclick="openVlanModal('${parent.name}')"
+                      class="flex items-center space-x-1.5 text-xs bg-cyan-600 hover:bg-cyan-500 text-white font-semibold px-3 py-1.5 rounded-lg shadow-md shadow-cyan-500/20 transition font-sans">
+                <span>+ Create VLAN on ${parent.name}</span>
               </button>
             </div>
-          ` : `
-            <div class="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900/90 shadow-inner">
-              <table class="w-full text-left text-xs font-mono">
-                <thead class="text-slate-400 bg-slate-950/70 border-b border-slate-800 uppercase tracking-wider text-[10px] font-sans">
-                  <tr>
-                    <th class="py-2.5 px-4">VLAN ID</th>
-                    <th class="py-2.5 px-4">Interface Device</th>
-                    <th class="py-2.5 px-4">Subnet Gateway</th>
-                    <th class="py-2.5 px-4">Role / Alias</th>
-                    <th class="py-2.5 px-4">MTU</th>
-                    <th class="py-2.5 px-4">Throughput</th>
-                    <th class="py-2.5 px-4">Status</th>
-                    <th class="py-2.5 px-4 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-800/70">
-                  ${childVlans.map(v => {
-                    const isVlanUp = v.state === 'UP';
-                    return `
-                      <tr class="hover:bg-slate-800/40 transition">
-                        <td class="py-2.5 px-4">
-                          <span class="px-2 py-0.5 rounded text-xs font-bold bg-cyan-950 text-cyan-300 border border-cyan-800 shadow-sm">
-                            VLAN ${v.vlan_id}
-                          </span>
-                        </td>
-                        <td class="py-2.5 px-4 font-bold text-white flex items-center gap-1.5">
-                          <span class="text-cyan-500">└─</span>
-                          <span class="cursor-pointer hover:text-cyan-400 flex items-center gap-1" onclick="openIfaceModal('${v.name}')" title="Configure / Rename ${v.name}">
-                            <span>${v.name}</span>
-                            <svg class="w-3 h-3 text-slate-500 hover:text-cyan-400 opacity-60 hover:opacity-100" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
-                          </span>
-                        </td>
-                        <td class="py-2.5 px-4 text-emerald-400 font-medium">
-                          ${v.ipv4 && v.ipv4.length > 0 ? v.ipv4[0] : '<span class="text-slate-600 font-sans">Unassigned</span>'}
-                          ${(() => {
-                            const c = (state.dhcpClients || []).find(dc => dc.interface === v.name);
-                            if (!c) return '';
-                            const statusCls = c.status === 'bound' ? 'bg-amber-500/20 text-amber-300 border-amber-500/30' : 'bg-slate-800 text-slate-400 border-slate-700';
-                            return `<div class="mt-0.5"><span class="px-1.5 py-0.2 rounded text-[9px] font-mono border ${statusCls} cursor-pointer hover:underline" onclick="navigate('dhcp-client')" title="DHCP Client: ${c.status.toUpperCase()}">⚡ DHCP: ${c.status.toUpperCase()}</span></div>`;
-                          })()}
-                        </td>
-                        <td class="py-2.5 px-4 font-sans text-slate-300">
-                          <div class="flex items-center gap-1.5">
-                            ${getRoleBadge(v.role || 'LAN')}
-                            <span class="text-slate-400 text-xs">${v.description || '-'}</span>
-                          </div>
-                        </td>
-                        <td class="py-2.5 px-4 text-slate-400">${v.mtu}</td>
-                        <td class="py-2.5 px-4 text-[11px]">
-                          <span id="vlan-rate-rx-${v.name}" class="text-emerald-400">↓ ${v.rate?.rx_human || '0 B/s'}</span>
-                          <span id="vlan-rate-tx-${v.name}" class="text-cyan-400 ml-1.5">↑ ${v.rate?.tx_human || '0 B/s'}</span>
-                        </td>
-                        <td class="py-2.5 px-4 font-sans">
-                          <button onclick="toggleInterfaceState('${v.name}', '${isVlanUp ? 'down' : 'up'}')"
-                                  class="flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-                                    isVlanUp ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'
-                                  }">
-                            <span class="w-1.5 h-1.5 rounded-full ${isVlanUp ? 'bg-emerald-400' : 'bg-rose-400'}"></span>
-                            <span>${v.state}</span>
-                          </button>
-                        </td>
-                        <td class="py-2.5 px-4 text-right space-x-1.5 font-sans">
-                          ${(() => {
-                            const c = (state.dhcpClients || []).find(dc => dc.interface === v.name);
-                            if (c) {
-                              return `<button onclick="navigate('dhcp-client')" class="text-xs text-amber-400 hover:text-amber-300 px-2 py-0.5 rounded bg-amber-950/40 border border-amber-800/50">⚡ DHCP</button>`;
-                            }
-                            if (!supportsDHCPClient(v)) {
-                              return '';
-                            }
-                            return `<button onclick="openDHCPClientModalForIface('${v.name}')" class="text-xs text-slate-400 hover:text-amber-400 px-1.5 py-0.5 rounded border border-slate-700">+ DHCP</button>`;
-                          })()}
-                          <button onclick="openIfaceModal('${v.name}')" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-2 py-0.5 rounded border border-slate-700">Edit</button>
-                          <button onclick="confirmDeleteVlan('${v.name}')" class="text-xs text-rose-400 hover:text-rose-300 hover:bg-rose-950/40 px-2 py-0.5 rounded transition">Delete</button>
-                        </td>
-                      </tr>
-                    `;
-                  }).join('')}
-                </tbody>
-              </table>
-            </div>
-          `}
+
+            ${childVlans.length === 0 ? `
+              <div class="p-4 text-center border border-dashed border-slate-800 rounded-xl bg-slate-900/40 font-sans text-xs text-slate-400">
+                No 802.1Q tagged VLANs have been created under <strong class="text-white">${parent.name}</strong> yet.
+              </div>
+            ` : `
+              <div class="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900/90 shadow-inner">
+                <table class="w-full text-left text-xs font-mono">
+                  <thead class="text-slate-400 bg-slate-950/70 border-b border-slate-800 uppercase tracking-wider text-[10px] font-sans">
+                    <tr>
+                      <th class="py-2.5 px-4">VLAN ID</th>
+                      <th class="py-2.5 px-4">Interface Device</th>
+                      <th class="py-2.5 px-4">Subnet Gateway</th>
+                      <th class="py-2.5 px-4">Role / Alias</th>
+                      <th class="py-2.5 px-4">MTU</th>
+                      <th class="py-2.5 px-4">Throughput</th>
+                      <th class="py-2.5 px-4">Status</th>
+                      <th class="py-2.5 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-800/70">
+                    ${childVlans.map(v => {
+                      const isVlanUp = v.state === 'UP';
+                      return `
+                        <tr class="hover:bg-slate-800/40 transition">
+                          <td class="py-2.5 px-4">
+                            <span class="px-2 py-0.5 rounded text-xs font-bold bg-cyan-950 text-cyan-300 border border-cyan-800 shadow-sm">
+                              VLAN ${v.vlan_id}
+                            </span>
+                          </td>
+                          <td class="py-2.5 px-4 font-bold text-white flex items-center gap-1.5">
+                            <span class="text-cyan-500">└─</span>
+                            <span class="cursor-pointer hover:text-cyan-400 flex items-center gap-1" onclick="openIfaceModal('${v.name}')" title="Configure / Rename ${v.name}">
+                              <span>${v.name}</span>
+                              <svg class="w-3 h-3 text-slate-500 hover:text-cyan-400 opacity-60 hover:opacity-100" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+                            </span>
+                          </td>
+                          <td class="py-2.5 px-4 text-emerald-400 font-medium">
+                            ${v.ipv4 && v.ipv4.length > 0 ? v.ipv4[0] : '<span class="text-slate-600 font-sans">Unassigned</span>'}
+                            ${(() => {
+                              const c = (state.dhcpClients || []).find(dc => dc.interface === v.name);
+                              if (!c) return '';
+                              const statusCls = c.status === 'bound' ? 'bg-amber-500/20 text-amber-300 border-amber-500/30' : 'bg-slate-800 text-slate-400 border-slate-700';
+                              return `<div class="mt-0.5"><span class="px-1.5 py-0.2 rounded text-[9px] font-mono border ${statusCls} cursor-pointer hover:underline" onclick="navigate('dhcp-client')" title="DHCP Client: ${c.status.toUpperCase()}">⚡ DHCP: ${c.status.toUpperCase()}</span></div>`;
+                            })()}
+                          </td>
+                          <td class="py-2.5 px-4 font-sans text-slate-300">
+                            <div class="flex items-center gap-1.5">
+                              ${getRoleBadge(v.role || 'LAN')}
+                              <span class="text-slate-400 text-xs">${v.description || '-'}</span>
+                            </div>
+                          </td>
+                          <td class="py-2.5 px-4 text-slate-400">${v.mtu}</td>
+                          <td class="py-2.5 px-4 text-[11px]">
+                            <span id="vlan-rate-rx-${v.name}" class="text-emerald-400">↓ ${v.rate?.rx_human || '0 B/s'}</span>
+                            <span id="vlan-rate-tx-${v.name}" class="text-cyan-400 ml-1.5">↑ ${v.rate?.tx_human || '0 B/s'}</span>
+                          </td>
+                          <td class="py-2.5 px-4 font-sans">
+                            <button onclick="toggleInterfaceState('${v.name}', '${isVlanUp ? 'down' : 'up'}')"
+                                    class="flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                                      isVlanUp ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-rose-500/10 text-rose-400 border border-rose-500/30'
+                                    }">
+                              <span class="w-1.5 h-1.5 rounded-full ${isVlanUp ? 'bg-emerald-400' : 'bg-rose-400'}"></span>
+                              <span>${v.state}</span>
+                            </button>
+                          </td>
+                          <td class="py-2.5 px-4 text-right space-x-1.5 font-sans">
+                            ${(() => {
+                              const c = (state.dhcpClients || []).find(dc => dc.interface === v.name);
+                              if (c) {
+                                return `<button onclick="navigate('dhcp-client')" class="text-xs text-amber-400 hover:text-amber-300 px-2 py-0.5 rounded bg-amber-950/40 border border-amber-800/50">⚡ DHCP</button>`;
+                              }
+                              if (!supportsDHCPClient(v)) {
+                                return '';
+                              }
+                              return `<button onclick="openDHCPClientModalForIface('${v.name}')" class="text-xs text-slate-400 hover:text-amber-400 px-1.5 py-0.5 rounded border border-slate-700">+ DHCP</button>`;
+                            })()}
+                            <button onclick="openIfaceModal('${v.name}')" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-2 py-0.5 rounded border border-slate-700">Edit</button>
+                            <button onclick="confirmDeleteVlan('${v.name}')" class="text-xs text-rose-400 hover:text-rose-300 hover:bg-rose-950/40 px-2 py-0.5 rounded transition">Delete</button>
+                          </td>
+                        </tr>
+                      `;
+                    }).join('')}
+                  </tbody>
+                </table>
+              </div>
+            `}
+          </div>
         </div>
       `;
       drawerRow.appendChild(drawerCell);

@@ -15,6 +15,7 @@ import (
 	release "debtik"
 	"debtik/internal/auth"
 	"debtik/internal/backup"
+	"debtik/internal/bonding"
 	"debtik/internal/bridge"
 	"debtik/internal/bwtest"
 	"debtik/internal/certs"
@@ -43,6 +44,7 @@ type Executor struct {
 	dhcpServMgr   *dhcp.ServerManager
 	dnsMgr        *dns.Manager
 	bridgeMgr     *bridge.BridgeManager
+	bondMgr       *bonding.BondingManager
 	vpnMgr        *vpn.Manager
 	vrrpMgr       *vrrp.Manager
 	bwtestMgr     *bwtest.Manager
@@ -88,6 +90,7 @@ func NewExecutor(
 		dhcpServMgr:   dhcpServMgr,
 		dnsMgr:        dnsMgr,
 		bridgeMgr:     bridgeMgr,
+		bondMgr:       bonding.NewBondingManager(),
 		vpnMgr:        vpnMgr,
 		vrrpMgr:       vrrpMgr,
 		bwtestMgr:     bwtestMgr,
@@ -266,6 +269,9 @@ func (e *Executor) handleInterface(parts []string, user *auth.PublicUser) string
 
 	case "bridge":
 		return e.handleInterfaceBridge(parts[1:], user)
+
+	case "bonding", "bond":
+		return e.handleInterfaceBonding(parts[1:], user)
 
 	case "wireguard":
 		return e.handleInterfaceWireGuard(parts[1:], user)
@@ -576,6 +582,175 @@ func (e *Executor) handleBridgePort(parts []string, user *auth.PublicUser) strin
 
 	default:
 		return ColorRed + "Usage: /interface bridge port [print|add|remove]\n" + ColorReset
+	}
+}
+
+// --- Bonding ---
+func (e *Executor) handleInterfaceBonding(parts []string, user *auth.PublicUser) string {
+	if e.bondMgr == nil {
+		return ColorRed + "Bonding subsystem not available.\n" + ColorReset
+	}
+
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
+		bonds, err := e.bondMgr.ListBonds()
+		if err != nil {
+			return ColorRed + "Error listing bonds: " + err.Error() + ColorReset + "\n"
+		}
+		tbl := NewTable("FLAGS", "NAME", "MODE", "SLAVES", "ACTIVE-SLAVE", "PRIMARY", "LACP-RATE", "COMMENT")
+		for _, b := range bonds {
+			flags := ""
+			if b.Disabled {
+				flags += "X"
+			}
+			if b.Running {
+				flags += "R"
+			}
+			slaves := strings.Join(b.Slaves, ", ")
+			if slaves == "" {
+				slaves = "-"
+			}
+			active := b.ActiveSlave
+			if active == "" {
+				active = "-"
+			}
+			prim := b.Primary
+			if prim == "" {
+				prim = "-"
+			}
+			rate := b.LacpRate
+			if rate == "" {
+				rate = "-"
+			}
+			tbl.AddRow(flags, b.Name, b.Mode, slaves, active, prim, rate, b.Comment)
+		}
+		return tbl.String()
+	}
+
+	sub := strings.ToLower(parts[0])
+	if user.Role == auth.RoleRead {
+		return ColorRed + "Permission denied: viewer role cannot modify bonds\n" + ColorReset
+	}
+
+	switch sub {
+	case "add":
+		_, params := parseArgs(parts[1:])
+		name := params["name"]
+		mode := params["mode"]
+		if name == "" || mode == "" {
+			return ColorRed + "Usage: /interface bonding add name=<name> mode=<mode> [slaves=eth1,eth2] [primary=eth1] [lacp-rate=slow|fast] [hash-policy=layer2] [miimon=100]\n" + ColorReset
+		}
+		var slaves []string
+		if s, ok := params["slaves"]; ok && s != "" {
+			for _, item := range strings.Split(s, ",") {
+				if item = strings.TrimSpace(item); item != "" {
+					slaves = append(slaves, item)
+				}
+			}
+		}
+		miimon := 100
+		if mStr, ok := params["miimon"]; ok {
+			if m, err := strconv.Atoi(mStr); err == nil && m > 0 {
+				miimon = m
+			}
+		}
+		mtu := 1500
+		if mtuStr, ok := params["mtu"]; ok {
+			if m, err := strconv.Atoi(mtuStr); err == nil && m > 0 {
+				mtu = m
+			}
+		}
+		req := bonding.CreateBondRequest{
+			Name:           name,
+			Mode:           mode,
+			Slaves:         slaves,
+			Primary:        params["primary"],
+			LacpRate:       params["lacp-rate"],
+			XmitHashPolicy: params["hash-policy"],
+			Miimon:         miimon,
+			MTU:            mtu,
+			Comment:        params["comment"],
+		}
+		created, err := e.bondMgr.CreateBond(req)
+		if err != nil {
+			return ColorRed + "Error adding bond: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Bond interface %s (mode %s) created.\n", created.Name, created.Mode) + ColorReset
+
+	case "set":
+		pos, params := parseArgs(parts[1:])
+		name := ""
+		if len(pos) > 0 {
+			name = pos[0]
+		} else if n, ok := params["name"]; ok {
+			name = n
+		}
+		if name == "" {
+			return ColorRed + "Usage: /interface bonding set <name> [mode=...] [slaves=eth1,eth2] [primary=...] [lacp-rate=...] [hash-policy=...] [comment=...]\n" + ColorReset
+		}
+		var slaves []string
+		if s, ok := params["slaves"]; ok {
+			for _, item := range strings.Split(s, ",") {
+				if item = strings.TrimSpace(item); item != "" {
+					slaves = append(slaves, item)
+				}
+			}
+		}
+		req := bonding.UpdateBondRequest{
+			Mode:           params["mode"],
+			Slaves:         slaves,
+			Primary:        params["primary"],
+			LacpRate:       params["lacp-rate"],
+			XmitHashPolicy: params["hash-policy"],
+			Comment:        params["comment"],
+		}
+		if mStr, ok := params["miimon"]; ok {
+			if m, err := strconv.Atoi(mStr); err == nil && m > 0 {
+				req.Miimon = m
+			}
+		}
+		if mtuStr, ok := params["mtu"]; ok {
+			if m, err := strconv.Atoi(mtuStr); err == nil && m > 0 {
+				req.MTU = m
+			}
+		}
+		updated, err := e.bondMgr.UpdateBond(name, req)
+		if err != nil {
+			return ColorRed + "Error updating bond: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Bond interface %s updated.\n", updated.Name) + ColorReset
+
+	case "remove", "rem", "delete":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /interface bonding remove <name>\n" + ColorReset
+		}
+		if err := e.bondMgr.DeleteBond(pos[0]); err != nil {
+			return ColorRed + "Error deleting bond: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Bond interface %s removed.\n", pos[0]) + ColorReset
+
+	case "enable":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /interface bonding enable <name>\n" + ColorReset
+		}
+		if _, err := e.bondMgr.SetBondState(pos[0], false); err != nil {
+			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Bond interface %s enabled.\n", pos[0]) + ColorReset
+
+	case "disable":
+		pos, _ := parseArgs(parts[1:])
+		if len(pos) == 0 {
+			return ColorRed + "Usage: /interface bonding disable <name>\n" + ColorReset
+		}
+		if _, err := e.bondMgr.SetBondState(pos[0], true); err != nil {
+			return ColorRed + "Error: " + err.Error() + ColorReset + "\n"
+		}
+		return ColorGreen + fmt.Sprintf("Bond interface %s disabled.\n", pos[0]) + ColorReset
+
+	default:
+		return ColorRed + "Usage: /interface bonding [print|add|set|remove|enable|disable]\n" + ColorReset
 	}
 }
 
@@ -7229,6 +7404,7 @@ func (e *Executor) showHelp() string {
 	b.WriteString("  /interface                     - Network interface manager (print, enable, disable, set)\n")
 	b.WriteString("    /interface vlan              - VLAN virtual interfaces (print, add, remove)\n")
 	b.WriteString("    /interface bridge            - L2 Bridge and ports (print, add, remove, port)\n")
+	b.WriteString("    /interface bonding           - Link Aggregation bonding interfaces (print, add, set, remove, enable, disable)\n")
 	b.WriteString("    /interface aerotun           - Encrypted tunnels (print detail=yes, add, set, enable, disable, start, stop, remove, genkey)\n")
 	b.WriteString("    /interface wireguard         - WireGuard tunnels & peers (print, add, peers)\n")
 	b.WriteString("    /interface eoip              - Ethernet over IP GRE tunnels (print, add, remove)\n")

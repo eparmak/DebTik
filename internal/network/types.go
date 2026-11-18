@@ -16,6 +16,11 @@ type InterfaceInfo struct {
 	VlanID      int         `json:"vlan_id,omitempty"`
 	ParentName  string      `json:"parent_name,omitempty"`
 	ParentIndex int         `json:"parent_index,omitempty"`
+	IsBond      bool        `json:"is_bond"`
+	BondMode    string      `json:"bond_mode,omitempty"`
+	BondSlaves  []string    `json:"bond_slaves,omitempty"`
+	MasterName  string      `json:"master_name,omitempty"`
+	MasterIndex int         `json:"master_index,omitempty"`
 	Role        string      `json:"role"` // "WAN", "LAN", "DMZ", "GUEST", "IOT", "MGMT"
 	Description string      `json:"description"`
 	Stats       NetStats    `json:"stats"`

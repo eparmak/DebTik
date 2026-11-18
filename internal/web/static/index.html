@@ -197,6 +197,11 @@
                    class="nav-link flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
                   <span>Bridge</span>
                 </a>
+                <a href="#bonding" onclick="navigate('bonding')" id="nav-interfaces-bonding"
+                   class="nav-link flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
+                  <span>Bonding</span>
+                  <span id="badge-nav-bonding" class="px-1.5 py-0.2 rounded text-[10px] font-mono bg-slate-800 text-slate-400">0</span>
+                </a>
               </div>
             </div>
 
@@ -916,6 +921,12 @@
                 <span>Role Tags Management</span>
                 <span id="badge-roles-count" class="px-1.5 py-0.2 rounded text-[10px] font-mono bg-slate-800 text-slate-300 border border-slate-700">0</span>
               </button>
+              <button id="ifaces-subtab-btn-bonding" onclick="switchIfaceSubTab('bonding')"
+                      class="px-3.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
+                <span>Bonding (Link Aggregation)</span>
+                <span id="badge-bonds-count" class="px-1.5 py-0.2 rounded text-[10px] font-mono bg-slate-800 text-slate-300 border border-slate-700">0</span>
+              </button>
             </div>
           </div>
 
@@ -941,6 +952,10 @@
                 <button onclick="expandAllIfaces(false)" class="text-xs text-slate-400 hover:text-slate-300 font-medium px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 transition flex items-center gap-1.5">
                   <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/></svg>
                   <span>Collapse All</span>
+                </button>
+                <button onclick="openBondModal()" class="text-xs text-white bg-blue-600 hover:bg-blue-500 font-medium px-3.5 py-2 rounded-lg transition flex items-center gap-1.5 shadow-sm">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                  <span>+ Add Bond</span>
                 </button>
               </div>
             </div>
@@ -1014,6 +1029,51 @@
 
               <div id="roles-empty-state" class="hidden p-12 text-center text-slate-500 font-sans">
                 No role tags defined. Click "+ Add Role Tag" to create one.
+              </div>
+            </div>
+          </div>
+
+          <!-- SUBTAB 3: Bonding Management -->
+          <div id="ifaces-subtab-bonding" class="hidden space-y-6">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+              <div class="flex items-center space-x-3">
+                <div class="w-8 h-8 rounded-lg bg-cyan-950/70 border border-cyan-800/80 flex items-center justify-center text-cyan-400">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
+                </div>
+                <div>
+                  <h3 class="text-sm font-bold text-white">Bonding Interfaces (IEEE 802.3ad / LACP & Failover)</h3>
+                  <p class="text-[11px] text-slate-400 mt-0.5">Aggregate multiple physical Ethernet ports into a single high-bandwidth redundant channel</p>
+                </div>
+              </div>
+              <div class="flex items-center space-x-2">
+                <button onclick="openBondModal()" class="text-xs text-white bg-blue-600 hover:bg-blue-500 font-medium px-3.5 py-2 rounded-lg transition flex items-center gap-1.5 shadow-sm">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                  <span>+ Add Bond Interface</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl overflow-hidden shadow-2xl">
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                  <thead class="text-slate-400 bg-slate-950/80 border-b border-slate-800 uppercase tracking-wider text-[11px]">
+                    <tr>
+                      <th class="py-3 px-4 font-semibold">Flags</th>
+                      <th class="py-3 px-4 font-semibold">Name</th>
+                      <th class="py-3 px-4 font-semibold">Mode</th>
+                      <th class="py-3 px-4 font-semibold">Slaves (Members)</th>
+                      <th class="py-3 px-4 font-semibold">Active Slave</th>
+                      <th class="py-3 px-4 font-semibold">LACP / Hash Policy</th>
+                      <th class="py-3 px-4 font-semibold">MII Status</th>
+                      <th class="py-3 px-4 font-semibold">Traffic (RX/TX)</th>
+                      <th class="py-3 px-4 font-semibold text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bonding-table-tbody" class="divide-y divide-slate-800 font-mono"></tbody>
+                </table>
+              </div>
+              <div id="bonding-empty-state" class="hidden p-12 text-center text-slate-500">
+                No bonding interfaces configured yet. Click "+ Add Bond Interface" to aggregate physical ports.
               </div>
             </div>
           </div>
@@ -13715,6 +13775,127 @@
         <div class="pt-4 border-t border-slate-800 flex justify-end space-x-3">
           <button type="button" onclick="closeBridgeModal()" class="px-4 py-2 rounded-lg text-slate-400 hover:bg-slate-800">Cancel</button>
           <button type="submit" class="px-5 py-2 rounded-lg font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow-lg shadow-sky-500/20">Save Bridge</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: ADD / EDIT BOND INTERFACE ================= -->
+  <div id="bond-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden animate-in">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/40">
+        <div class="flex items-center space-x-2.5">
+          <div class="w-7 h-7 rounded-lg bg-cyan-950/70 border border-cyan-800/80 flex items-center justify-center text-cyan-400">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
+          </div>
+          <h3 id="bond-modal-title" class="text-sm font-bold text-white">Create Bond Interface</h3>
+        </div>
+        <button onclick="closeBondModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form onsubmit="submitSaveBond(event)" class="p-6 space-y-4 text-xs max-h-[80vh] overflow-y-auto">
+        <input type="hidden" id="bond-modal-id">
+        <input type="hidden" id="bond-modal-is-edit" value="false">
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Name *</label>
+            <input type="text" id="bond-modal-name" placeholder="e.g. bond0" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:border-cyan-500 focus:outline-none">
+            <p class="text-[10px] text-slate-500 mt-1">Linux bonding net_device name</p>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Mode *</label>
+            <select id="bond-modal-mode" onchange="onBondModeChanged()" required class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:border-cyan-500 focus:outline-none">
+              <option value="802.3ad">802.3ad (IEEE 802.3ad Dynamic LACP)</option>
+              <option value="balance-rr">balance-rr (Round-Robin)</option>
+              <option value="active-backup">active-backup (Failover)</option>
+              <option value="balance-xor">balance-xor (Hash-based)</option>
+              <option value="broadcast">broadcast (Fault-tolerant)</option>
+              <option value="balance-tlb">balance-tlb (Adaptive Transmit LB)</option>
+              <option value="balance-alb">balance-alb (Adaptive Load Balancing)</option>
+            </select>
+            <p class="text-[10px] text-slate-500 mt-1">Link aggregation or redundancy mode</p>
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1.5">Member Slaves (Underlying Interfaces) *</label>
+          <div id="bond-modal-slaves-container" class="max-h-36 overflow-y-auto bg-slate-950/60 border border-slate-800 rounded-lg p-2.5 space-y-1.5 font-mono text-[11px]">
+            <!-- Checkboxes generated dynamically -->
+          </div>
+          <p class="text-[10px] text-slate-500 mt-1">Select interfaces to bundle into this bond.</p>
+        </div>
+
+        <div id="bond-modal-active-backup-options" class="hidden grid grid-cols-2 gap-4 p-3 bg-slate-950/40 border border-slate-800/80 rounded-xl">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Primary Slave</label>
+            <select id="bond-modal-primary" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:border-cyan-500 focus:outline-none">
+              <option value="">(None - auto)</option>
+            </select>
+            <p class="text-[10px] text-slate-500 mt-1">Preferred active port in active-backup mode</p>
+          </div>
+        </div>
+
+        <div id="bond-modal-lacp-options" class="grid grid-cols-2 gap-4 p-3 bg-slate-950/40 border border-slate-800/80 rounded-xl">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">LACP Rate</label>
+            <select id="bond-modal-lacp-rate" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:border-cyan-500 focus:outline-none">
+              <option value="slow">Slow (30 seconds heartbeat)</option>
+              <option value="fast">Fast (1 second heartbeat)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Transmit Hash Policy</label>
+            <select id="bond-modal-xmit-hash" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:border-cyan-500 focus:outline-none">
+              <option value="layer2">layer2 (MAC SA/DA)</option>
+              <option value="layer2+3">layer2+3 (MAC + IP)</option>
+              <option value="layer3+4">layer3+4 (IP + Port TCP/UDP)</option>
+              <option value="encap2+3">encap2+3 (Tunnel Encap + L2/L3)</option>
+              <option value="encap3+4">encap3+4 (Tunnel Encap + L3/L4)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">MII Interval (ms)</label>
+            <input type="number" id="bond-modal-miimon" value="100" min="0" max="10000" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:border-cyan-500 focus:outline-none">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Up Delay (ms)</label>
+            <input type="number" id="bond-modal-updelay" value="0" min="0" max="10000" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:border-cyan-500 focus:outline-none">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Down Delay (ms)</label>
+            <input type="number" id="bond-modal-downdelay" value="0" min="0" max="10000" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:border-cyan-500 focus:outline-none">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">MTU</label>
+            <input type="number" id="bond-modal-mtu" value="1500" min="576" max="9216" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:border-cyan-500 focus:outline-none">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1.5">Forced MAC (Optional)</label>
+            <input type="text" id="bond-modal-mac" placeholder="Auto or 02:XX:XX:XX:XX:XX" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono focus:border-cyan-500 focus:outline-none">
+          </div>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1.5">Comment</label>
+          <input type="text" id="bond-modal-comment" placeholder="e.g. LACP Uplink to Core Switch" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white focus:border-cyan-500 focus:outline-none">
+        </div>
+
+        <div class="pt-1">
+          <label class="flex items-center space-x-2 cursor-pointer">
+            <input type="checkbox" id="bond-modal-disabled" class="rounded bg-slate-800 border-slate-700 text-rose-500">
+            <span class="font-medium text-slate-300">Disabled (X)</span>
+          </label>
+        </div>
+
+        <div class="pt-4 border-t border-slate-800 flex justify-end space-x-3">
+          <button type="button" onclick="closeBondModal()" class="px-4 py-2 rounded-lg text-slate-400 hover:bg-slate-800">Cancel</button>
+          <button type="submit" class="px-5 py-2 rounded-lg font-semibold bg-cyan-600 hover:bg-cyan-500 text-white shadow-lg shadow-cyan-500/20">Save Bond</button>
         </div>
       </form>
     </div>

@@ -11,6 +11,7 @@ import (
 
 	"debtik/internal/auth"
 	"debtik/internal/backup"
+	"debtik/internal/bonding"
 	"debtik/internal/bridge"
 	"debtik/internal/bwtest"
 	"debtik/internal/certs"
@@ -41,6 +42,7 @@ type Server struct {
 	routingMgr    *routing.RoutingManager
 	dynRoutingMgr *dynamicrouting.Manager
 	bridgeMgr     *bridge.BridgeManager
+	bondMgr       *bonding.BondingManager
 	toolsMgr      *tools.Manager
 	dhcpMgr       *dhcp.Manager
 	dhcpServerMgr *dhcp.ServerManager
@@ -76,6 +78,7 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 		routingMgr:    routingMgr,
 		dynRoutingMgr: dynRoutingMgr,
 		bridgeMgr:     bridgeMgr,
+		bondMgr:       bonding.NewBondingManager(),
 		toolsMgr:      toolsMgr,
 		dhcpMgr:       dhcpMgr,
 		dhcpServerMgr: dhcpServerMgr,
@@ -219,6 +222,17 @@ func (s *Server) registerRoutes() {
 
 	s.mux.HandleFunc("GET /api/bridge/hosts", s.handleListBridgeHosts)
 	s.mux.HandleFunc("POST /api/bridge/hosts/flush", s.handleFlushBridgeHosts)
+
+	// Bonding Endpoints (/interface bonding)
+	s.mux.HandleFunc("GET /api/bonding", s.handleListBonds)
+	s.mux.HandleFunc("POST /api/bonding", s.handleCreateBond)
+	s.mux.HandleFunc("GET /api/bonding/{name}", s.handleGetBond)
+	s.mux.HandleFunc("PUT /api/bonding/{name}", s.handleUpdateBond)
+	s.mux.HandleFunc("POST /api/bonding/{name}", s.handleUpdateBond)
+	s.mux.HandleFunc("DELETE /api/bonding/{name}", s.handleDeleteBond)
+	s.mux.HandleFunc("POST /api/bonding/{name}/state", s.handleSetBondState)
+	s.mux.HandleFunc("POST /api/bonding/{name}/slaves", s.handleAddBondSlave)
+	s.mux.HandleFunc("DELETE /api/bonding/{name}/slaves/{slave}", s.handleRemoveBondSlave)
 
 	s.mux.HandleFunc("GET /api/debian/config", s.handleGetDebianConfig)
 	s.mux.HandleFunc("POST /api/debian/apply", s.handleSaveDebianConfig)
