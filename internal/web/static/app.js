@@ -20588,6 +20588,216 @@ function onProxyProtoChange() {
   }
 }
 
+// ----------------- Reverse Proxy Modal ACL List Helpers -----------------
+let proxyModalAcl = {
+  allowedCountries: ['ALL'],
+  deniedCountries: ['NONE'],
+  allowedIPs: ['ALL'],
+  deniedIPs: ['NONE']
+};
+
+async function ensureFirewallGeoAndListsLoaded() {
+  const promises = [];
+  if (!state.addressLists || state.addressLists.length === 0) {
+    promises.push(fetch(`${API_BASE}/firewall/address-lists`).then(r => r.ok ? r.json() : []).then(data => { state.addressLists = data; }).catch(() => {}));
+  }
+  if (!state.geoCountries || state.geoCountries.length === 0) {
+    promises.push(fetch(`${API_BASE}/firewall/geoip/countries`).then(r => r.ok ? r.json() : []).then(data => { state.geoCountries = data; }).catch(() => {}));
+  }
+  if (promises.length > 0) {
+    await Promise.all(promises);
+  }
+}
+
+async function populateProxyAclDropdowns() {
+  await ensureFirewallGeoAndListsLoaded();
+
+  const populateGeoSelect = (sel, placeholder) => {
+    if (!sel) return;
+    sel.innerHTML = `<option value="">${placeholder}</option>`;
+
+    // Presets
+    const grpPresets = document.createElement('optgroup');
+    grpPresets.label = '⚡ Regional Presets';
+    const presets = [
+      { code: 'EU', label: '🇪🇺 European Union (EU - 27 countries)' },
+      { code: 'BALKANS', label: '🏛️ Balkans (GR, CY, BG, RO, AL, etc.)' },
+      { code: 'BLOCKLIST', label: '🛡️ High-Risk Blocklist (CN, RU, IR, KP, BY)' }
+    ];
+    presets.forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p.code;
+      opt.innerText = p.label;
+      grpPresets.appendChild(opt);
+    });
+    sel.appendChild(grpPresets);
+
+    // Countries
+    const grpCountries = document.createElement('optgroup');
+    grpCountries.label = '🌍 All Countries';
+    const countries = (state.geoCountries || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+    countries.forEach(c => {
+      const opt = document.createElement('option');
+      opt.value = c.code;
+      const subnets = c.subnet_count ? ` [${c.subnet_count.toLocaleString()} subnets]` : '';
+      opt.innerText = `${c.name} (${c.code})${subnets}`;
+      grpCountries.appendChild(opt);
+    });
+    sel.appendChild(grpCountries);
+  };
+
+  populateGeoSelect(document.getElementById('proxy-sel-allowed-country'), '-- Choose Geo Location Country / Preset --');
+  populateGeoSelect(document.getElementById('proxy-sel-denied-country'), '-- Choose Geo Location Country / Preset to Block --');
+
+  const populateAddrSelect = (sel, placeholder) => {
+    if (!sel) return;
+    sel.innerHTML = `<option value="">${placeholder}</option>`;
+
+    const customNames = Array.from(new Set((state.addressLists || []).map(a => a.name))).sort();
+    if (customNames.length > 0) {
+      const grp = document.createElement('optgroup');
+      grp.label = '📋 Firewall Address Lists';
+      customNames.forEach(name => {
+        const count = (state.addressLists || []).filter(a => a.name === name).length;
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.innerText = `${name} (${count} entries)`;
+        grp.appendChild(opt);
+      });
+      sel.appendChild(grp);
+    } else {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.disabled = true;
+      opt.innerText = '(No Address Lists found in Firewall)';
+      sel.appendChild(opt);
+    }
+  };
+
+  populateAddrSelect(document.getElementById('proxy-sel-allowed-addrlist'), '-- Select Firewall Address List --');
+  populateAddrSelect(document.getElementById('proxy-sel-denied-addrlist'), '-- Select Firewall Address List to Block --');
+}
+
+function renderProxyModalAclChips() {
+  const cAllow = document.getElementById('proxy-chips-allowed-countries');
+  if (cAllow) {
+    if (proxyModalAcl.allowedCountries.length === 0 || (proxyModalAcl.allowedCountries.length === 1 && proxyModalAcl.allowedCountries[0].toUpperCase() === 'ALL')) {
+      cAllow.innerHTML = '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono bg-emerald-950/80 text-emerald-300 border border-emerald-800/50">🌍 ALL (All Countries Allowed)</span>';
+    } else {
+      cAllow.innerHTML = proxyModalAcl.allowedCountries.map(c => `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-indigo-950/90 text-indigo-200 border border-indigo-700/60 shadow-sm">
+          <span>🌍 ${escapeHtml(c)}</span>
+          <button type="button" onclick="removeProxyAclItem('allowedCountries', '${escapeHtml(c)}')" class="text-indigo-400 hover:text-white font-bold ml-1 leading-none">✕</button>
+        </span>
+      `).join('');
+    }
+  }
+
+  const cDeny = document.getElementById('proxy-chips-denied-countries');
+  if (cDeny) {
+    if (proxyModalAcl.deniedCountries.length === 0 || (proxyModalAcl.deniedCountries.length === 1 && proxyModalAcl.deniedCountries[0].toUpperCase() === 'NONE')) {
+      cDeny.innerHTML = '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono bg-slate-800 text-slate-400 border border-slate-700">⚪ NONE (No Countries Denied)</span>';
+    } else {
+      cDeny.innerHTML = proxyModalAcl.deniedCountries.map(c => `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-rose-950/90 text-rose-200 border border-rose-700/60 shadow-sm">
+          <span>⛔ ${escapeHtml(c)}</span>
+          <button type="button" onclick="removeProxyAclItem('deniedCountries', '${escapeHtml(c)}')" class="text-rose-400 hover:text-white font-bold ml-1 leading-none">✕</button>
+        </span>
+      `).join('');
+    }
+  }
+
+  const ipAllow = document.getElementById('proxy-chips-allowed-ips');
+  if (ipAllow) {
+    if (proxyModalAcl.allowedIPs.length === 0 || (proxyModalAcl.allowedIPs.length === 1 && proxyModalAcl.allowedIPs[0].toUpperCase() === 'ALL')) {
+      ipAllow.innerHTML = '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono bg-emerald-950/80 text-emerald-300 border border-emerald-800/50">🌐 ALL (All IP Addresses Allowed)</span>';
+    } else {
+      ipAllow.innerHTML = proxyModalAcl.allowedIPs.map(a => `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-teal-950/90 text-teal-200 border border-teal-700/60 shadow-sm">
+          <span>${a.includes('/') || a.match(/^\\d/) ? '🌐' : '📋'} ${escapeHtml(a)}</span>
+          <button type="button" onclick="removeProxyAclItem('allowedIPs', '${escapeHtml(a)}')" class="text-teal-400 hover:text-white font-bold ml-1 leading-none">✕</button>
+        </span>
+      `).join('');
+    }
+  }
+
+  const ipDeny = document.getElementById('proxy-chips-denied-ips');
+  if (ipDeny) {
+    if (proxyModalAcl.deniedIPs.length === 0 || (proxyModalAcl.deniedIPs.length === 1 && proxyModalAcl.deniedIPs[0].toUpperCase() === 'NONE')) {
+      ipDeny.innerHTML = '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono bg-slate-800 text-slate-400 border border-slate-700">⚪ NONE (No IP Addresses Denied)</span>';
+    } else {
+      ipDeny.innerHTML = proxyModalAcl.deniedIPs.map(a => `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-rose-950/90 text-rose-200 border border-rose-700/60 shadow-sm">
+          <span>⛔ ${escapeHtml(a)}</span>
+          <button type="button" onclick="removeProxyAclItem('deniedIPs', '${escapeHtml(a)}')" class="text-rose-400 hover:text-white font-bold ml-1 leading-none">✕</button>
+        </span>
+      `).join('');
+    }
+  }
+}
+
+function addProxyCountryItem(category) {
+  const selId = category === 'allowedCountries' ? 'proxy-sel-allowed-country' : 'proxy-sel-denied-country';
+  const sel = document.getElementById(selId);
+  if (!sel || !sel.value) return;
+
+  const val = sel.value.trim().toUpperCase();
+  let list = proxyModalAcl[category];
+  list = list.filter(item => item.toUpperCase() !== 'ALL' && item.toUpperCase() !== 'NONE');
+  if (!list.includes(val)) {
+    list.push(val);
+  }
+  proxyModalAcl[category] = list;
+  sel.value = '';
+  renderProxyModalAclChips();
+}
+
+function addProxyAddrListItem(category) {
+  const selId = category === 'allowedIPs' ? 'proxy-sel-allowed-addrlist' : 'proxy-sel-denied-addrlist';
+  const sel = document.getElementById(selId);
+  if (!sel || !sel.value) return;
+
+  const val = sel.value.trim();
+  let list = proxyModalAcl[category];
+  list = list.filter(item => item.toUpperCase() !== 'ALL' && item.toUpperCase() !== 'NONE');
+  if (!list.includes(val)) {
+    list.push(val);
+  }
+  proxyModalAcl[category] = list;
+  sel.value = '';
+  renderProxyModalAclChips();
+}
+
+function addProxyCustomIPItem(category) {
+  const inpId = category === 'allowedIPs' ? 'proxy-custom-allowed-ip' : 'proxy-custom-denied-ip';
+  const inp = document.getElementById(inpId);
+  if (!inp || !inp.value.trim()) return;
+
+  const val = inp.value.trim();
+  let list = proxyModalAcl[category];
+  list = list.filter(item => item.toUpperCase() !== 'ALL' && item.toUpperCase() !== 'NONE');
+  if (!list.includes(val)) {
+    list.push(val);
+  }
+  proxyModalAcl[category] = list;
+  inp.value = '';
+  renderProxyModalAclChips();
+}
+
+function removeProxyAclItem(category, item) {
+  let list = proxyModalAcl[category].filter(i => i !== item);
+  if (list.length === 0) {
+    list = (category === 'allowedCountries' || category === 'allowedIPs') ? ['ALL'] : ['NONE'];
+  }
+  proxyModalAcl[category] = list;
+  renderProxyModalAclChips();
+}
+
+function resetProxyAclList(category) {
+  proxyModalAcl[category] = (category === 'allowedCountries' || category === 'allowedIPs') ? ['ALL'] : ['NONE'];
+  renderProxyModalAclChips();
+}
+
 function openAddProxyRuleModal() {
   const modal = document.getElementById('modal-proxy-rule');
   if (!modal) return;
@@ -20609,12 +20819,17 @@ function openAddProxyRuleModal() {
   document.getElementById('proxy-rule-http-to-https').checked = false;
   document.getElementById('proxy-rule-preserve-host').checked = false;
   document.getElementById('proxy-rule-insecure-tls').checked = false;
-  document.getElementById('proxy-rule-allowed-countries').value = 'ALL';
-  document.getElementById('proxy-rule-denied-countries').value = 'NONE';
-  document.getElementById('proxy-rule-allowed-ips').value = 'ALL';
-  document.getElementById('proxy-rule-denied-ips').value = 'NONE';
   document.getElementById('proxy-rule-enabled').checked = true;
   document.getElementById('proxy-rule-comment').value = '';
+
+  proxyModalAcl = {
+    allowedCountries: ['ALL'],
+    deniedCountries: ['NONE'],
+    allowedIPs: ['ALL'],
+    deniedIPs: ['NONE']
+  };
+  populateProxyAclDropdowns();
+  renderProxyModalAclChips();
 
   populateProxyCertDropdown('');
   onProxyProtoChange();
@@ -20649,12 +20864,17 @@ function openEditProxyRuleModal(id) {
   document.getElementById('proxy-rule-http-to-https').checked = !!rule.http_to_https;
   document.getElementById('proxy-rule-preserve-host').checked = !!rule.preserve_host;
   document.getElementById('proxy-rule-insecure-tls').checked = !!rule.insecure_tls;
-  document.getElementById('proxy-rule-allowed-countries').value = (rule.allowed_countries && rule.allowed_countries.length > 0) ? rule.allowed_countries.join(', ') : 'ALL';
-  document.getElementById('proxy-rule-denied-countries').value = (rule.denied_countries && rule.denied_countries.length > 0) ? rule.denied_countries.join(', ') : 'NONE';
-  document.getElementById('proxy-rule-allowed-ips').value = (rule.allowed_ip_addresses && rule.allowed_ip_addresses.length > 0) ? rule.allowed_ip_addresses.join(', ') : 'ALL';
-  document.getElementById('proxy-rule-denied-ips').value = (rule.denied_ip_addresses && rule.denied_ip_addresses.length > 0) ? rule.denied_ip_addresses.join(', ') : 'NONE';
   document.getElementById('proxy-rule-enabled').checked = rule.enabled !== false;
   document.getElementById('proxy-rule-comment').value = rule.comment || '';
+
+  proxyModalAcl = {
+    allowedCountries: (rule.allowed_countries && rule.allowed_countries.length > 0) ? [...rule.allowed_countries] : ['ALL'],
+    deniedCountries: (rule.denied_countries && rule.denied_countries.length > 0) ? [...rule.denied_countries] : ['NONE'],
+    allowedIPs: (rule.allowed_ip_addresses && rule.allowed_ip_addresses.length > 0) ? [...rule.allowed_ip_addresses] : ['ALL'],
+    deniedIPs: (rule.denied_ip_addresses && rule.denied_ip_addresses.length > 0) ? [...rule.denied_ip_addresses] : ['NONE']
+  };
+  populateProxyAclDropdowns();
+  renderProxyModalAclChips();
 
   populateProxyCertDropdown(rule.certificate || '');
   onProxyProtoChange();
@@ -20693,10 +20913,6 @@ async function saveProxyRule(event) {
   const httpToHttps = document.getElementById('proxy-rule-http-to-https').checked;
   const preserveHost = document.getElementById('proxy-rule-preserve-host').checked;
   const insecureTLS = document.getElementById('proxy-rule-insecure-tls').checked;
-  const rawAllowedCountries = document.getElementById('proxy-rule-allowed-countries')?.value.trim() || 'ALL';
-  const rawDeniedCountries = document.getElementById('proxy-rule-denied-countries')?.value.trim() || 'NONE';
-  const rawAllowedIPs = document.getElementById('proxy-rule-allowed-ips')?.value.trim() || 'ALL';
-  const rawDeniedIPs = document.getElementById('proxy-rule-denied-ips')?.value.trim() || 'NONE';
   const enabled = document.getElementById('proxy-rule-enabled').checked;
   const comment = document.getElementById('proxy-rule-comment').value.trim();
 
@@ -20705,29 +20921,17 @@ async function saveProxyRule(event) {
     domains = rawDomains.split(',').map(d => d.trim()).filter(d => d.length > 0);
   }
 
-  let allowedCountries = ['ALL'];
-  if (rawAllowedCountries && rawAllowedCountries.toUpperCase() !== 'ALL') {
-    allowedCountries = rawAllowedCountries.split(',').map(c => c.trim().toUpperCase()).filter(c => c.length > 0);
-    if (allowedCountries.length === 0) allowedCountries = ['ALL'];
-  }
+  let allowedCountries = proxyModalAcl.allowedCountries;
+  if (!allowedCountries || allowedCountries.length === 0) allowedCountries = ['ALL'];
 
-  let deniedCountries = ['NONE'];
-  if (rawDeniedCountries && rawDeniedCountries.toUpperCase() !== 'NONE') {
-    deniedCountries = rawDeniedCountries.split(',').map(c => c.trim().toUpperCase()).filter(c => c.length > 0);
-    if (deniedCountries.length === 0) deniedCountries = ['NONE'];
-  }
+  let deniedCountries = proxyModalAcl.deniedCountries;
+  if (!deniedCountries || deniedCountries.length === 0) deniedCountries = ['NONE'];
 
-  let allowedIPs = ['ALL'];
-  if (rawAllowedIPs && rawAllowedIPs.toUpperCase() !== 'ALL') {
-    allowedIPs = rawAllowedIPs.split(',').map(a => a.trim()).filter(a => a.length > 0);
-    if (allowedIPs.length === 0) allowedIPs = ['ALL'];
-  }
+  let allowedIPs = proxyModalAcl.allowedIPs;
+  if (!allowedIPs || allowedIPs.length === 0) allowedIPs = ['ALL'];
 
-  let deniedIPs = ['NONE'];
-  if (rawDeniedIPs && rawDeniedIPs.toUpperCase() !== 'NONE') {
-    deniedIPs = rawDeniedIPs.split(',').map(a => a.trim()).filter(a => a.length > 0);
-    if (deniedIPs.length === 0) deniedIPs = ['NONE'];
-  }
+  let deniedIPs = proxyModalAcl.deniedIPs;
+  if (!deniedIPs || deniedIPs.length === 0) deniedIPs = ['NONE'];
 
   const payload = {
     id: id || undefined,

@@ -171,6 +171,28 @@ func TestCheckRuleAccess(t *testing.T) {
 		}
 	})
 
+	t.Run("Regional Presets match", func(t *testing.T) {
+		rule := &Rule{
+			AllowedCountries:   []string{"EU"},
+			DeniedCountries:    []string{"NONE"},
+			AllowedIPAddresses: []string{"ALL"},
+			DeniedIPAddresses:  []string{"NONE"},
+		}
+		// Greek IP (Greece is in EU)
+		reqGR, _ := http.NewRequest("GET", "/", nil)
+		reqGR.RemoteAddr = "195.251.20.1:80"
+		if allowed, _ := CheckRuleAccess(rule, reqGR); !allowed {
+			t.Fatal("expected Greek IP to be allowed by EU preset")
+		}
+
+		// Turkish IP (Turkey is not in EU preset)
+		reqTR, _ := http.NewRequest("GET", "/", nil)
+		reqTR.RemoteAddr = "212.156.5.10:80"
+		if allowed, _ := CheckRuleAccess(rule, reqTR); allowed {
+			t.Fatal("expected Turkish IP to be rejected by EU preset")
+		}
+	})
+
 	t.Run("Allowed Country only allows matching country and private IPs", func(t *testing.T) {
 		rule := &Rule{
 			AllowedCountries:   []string{"GR"},

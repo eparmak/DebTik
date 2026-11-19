@@ -197,7 +197,20 @@ func loadCountrySubnets(code string) []*net.IPNet {
 	return parsed
 }
 
-// matchCountry checks whether clientIP belongs to the specified country
+func expandCountryPreset(code string) []string {
+	switch strings.ToUpper(strings.TrimSpace(code)) {
+	case "EU":
+		return []string{"AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE"}
+	case "BALKANS":
+		return []string{"GR", "CY", "AL", "BG", "RO", "RS", "MK", "ME", "BA", "HR", "SI", "TR"}
+	case "BLOCKLIST", "HIGHRISK":
+		return []string{"CN", "RU", "IR", "KP", "BY"}
+	default:
+		return []string{strings.ToUpper(strings.TrimSpace(code))}
+	}
+}
+
+// matchCountry checks whether clientIP belongs to the specified country or preset
 func matchCountry(clientIP net.IP, countryCode string) bool {
 	code := strings.ToUpper(strings.TrimSpace(countryCode))
 	if code == "" || isEntryNone(code) {
@@ -207,17 +220,20 @@ func matchCountry(clientIP net.IP, countryCode string) bool {
 		return true
 	}
 
-	// Check zone subnets in memory
-	subnets := loadCountrySubnets(code)
-	for _, sn := range subnets {
-		if sn.Contains(clientIP) {
+	targets := expandCountryPreset(code)
+	for _, target := range targets {
+		// Check zone subnets in memory
+		subnets := loadCountrySubnets(target)
+		for _, sn := range subnets {
+			if sn.Contains(clientIP) {
+				return true
+			}
+		}
+
+		// Fallback to ipset mk_geo_<target>
+		if out, err := exec.Command("ipset", "test", "mk_geo_"+target, clientIP.String()).CombinedOutput(); err == nil && strings.Contains(string(out), "is in set") {
 			return true
 		}
-	}
-
-	// Fallback to ipset mk_geo_<CODE>
-	if out, err := exec.Command("ipset", "test", "mk_geo_"+code, clientIP.String()).CombinedOutput(); err == nil && strings.Contains(string(out), "is in set") {
-		return true
 	}
 
 	return false
