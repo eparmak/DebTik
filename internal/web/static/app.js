@@ -31,6 +31,7 @@ function viewUsesEndpoint(tab, path) {
     eoip: ['/vpn/eoip'], vxlan: ['/vpn/vxlan', '/vpn/vxlan/vteps'], pppoe: ['/vpn/pppoe/clients'],
     ipsec: ['/vpn/ipsec/tunnels'], l2tp: ['/vpn/l2tp/clients'], pptp: ['/vpn/pptp/clients'],
     vrrp: ['/vrrp/summary'], logs: ['/system/logs'], users: ['/users'],
+    neighbors: ['/ip/neighbors', '/ip/neighbor/discovery-settings'],
     services: ['/system/services'], certificates: ['/certificates'], settings: ['/dns/settings', '/dns/static', '/dns/status'],
     reverse_proxy: ['/proxy/config', '/proxy/rules'], updates: ['/update/status']
   };
@@ -41,7 +42,7 @@ function renderViewDataHealth() {
   const el = document.getElementById('view-data-health');
   if (!el) return;
   const tab = state.activeTab;
-  el.hidden = !['dashboard','interfaces','firewall','routes','routing-filters','bgp','ospf','rip','bfd','babel','radv','eigrp','dhcp-client','dhcp-server','bridge','sdwan','ppp','aerotun','aerohub','wireguard','eoip','vxlan','pppoe','ipsec','l2tp','pptp','vrrp','logs','users','services','certificates','settings','reverse_proxy','updates'].includes(tab);
+  el.hidden = !['dashboard','interfaces','firewall','routes','routing-filters','bgp','ospf','rip','bfd','babel','radv','eigrp','dhcp-client','dhcp-server','bridge','sdwan','ppp','aerotun','aerohub','wireguard','eoip','vxlan','pppoe','ipsec','l2tp','pptp','vrrp','neighbors','logs','users','services','certificates','settings','reverse_proxy','updates'].includes(tab);
   if (el.hidden) return;
   const failures = [...telemetryHealth.failures].filter(([path]) => viewUsesEndpoint(tab, path));
   const successes = [...telemetryHealth.successes].filter(([path]) => viewUsesEndpoint(tab, path));
@@ -216,7 +217,10 @@ let state = {
     rules: [],
     categories: [],
     logs: []
-  }
+  },
+  neighbors: [],
+  neighborSummary: null,
+  neighborSettings: null
 };
 
 const API_BASE = '/api';
@@ -585,6 +589,7 @@ function navigate(tabName) {
     l2tp: { title: 'L2TP VPN Client', sub: 'Layer 2 Tunneling Protocol via xl2tpd' },
     pptp: { title: 'PPTP VPN Client', sub: 'Point-to-Point Tunneling Protocol with MPPE-128 encryption' },
     vrrp: { title: 'VRRP High Availability', sub: 'Virtual Router Redundancy Protocol, active-backup gateway failover & Virtual IP (VIP) routing' },
+    neighbors: { title: 'IP Neighbor Discovery', sub: 'RouterOS-style neighbor discovery supporting LLDP (802.1AB) and CDP (Cisco Discovery Protocol v1/v2)' },
     bwtest: { title: 'Bandwidth Test Benchmark', sub: 'High-speed line-rate throughput benchmark, token-bucket rate limiting, loss & jitter telemetry' },
     tools: { title: 'Diagnostic & Troubleshooting Tools', sub: 'Network latency analysis, ICMP/MTR telemetry, path tracing, DNS resolution and TCP probing' },
     settings: { title: 'Router Settings & DNS', sub: 'System DNS forwarder, upstream resolvers, static host mappings, and appliance identity' },
@@ -670,6 +675,7 @@ function navigate(tabName) {
   if (tabName === 'dhcp-client') loadDHCPClients();
   if (tabName === 'dhcp-server') loadDHCPServer();
   if (tabName === 'vrrp') loadVRRP();
+  if (tabName === 'neighbors') loadNeighbors();
   if (tabName === 'bwtest') loadBwTestView();
   if (tabName === 'settings') loadSettingsData();
   if (tabName === 'users') loadUsers();
@@ -801,6 +807,7 @@ async function refreshCoreData(isManual = false) {
     if (state.activeTab === 'dhcp-client') await loadDHCPClients(false);
     if (state.activeTab === 'dhcp-server') await loadDHCPServer(false);
     if (state.activeTab === 'vrrp') await loadVRRP(false);
+    if (state.activeTab === 'neighbors') await loadNeighbors(false);
     if (state.activeTab === 'settings') await loadSettingsData(false);
     if (state.activeTab === 'users') await loadUsers(false);
     if (state.activeTab === 'certificates') await loadCertificates(false);
@@ -17302,6 +17309,270 @@ async function toggleVRRPState(id, disabled) {
   } catch (err) {
     showToast('Error', err.message, 'error');
   }
+}
+
+// ==================== IP NEIGHBOR DISCOVERY ====================
+
+async function loadNeighbors(manual = false) {
+  try {
+    const [nbrRes, setRes] = await Promise.all([
+      fetch(`${API_BASE}/ip/neighbors`),
+      fetch(`${API_BASE}/ip/neighbor/discovery-settings`)
+    ]);
+
+    if (nbrRes.ok) {
+      const data = await nbrRes.json();
+      state.neighbors = data.neighbors || [];
+      state.neighborSummary = data.summary || { total_discovered: 0, enabled: false };
+      renderNeighbors();
+    }
+
+    if (setRes.ok) {
+      state.neighborSettings = await setRes.json();
+      renderNeighborSettingsBadge();
+    }
+
+    if (manual) {
+      showToast('Neighbors Refreshed', `Discovered ${state.neighbors.length} remote neighbor(s)`, 'info');
+    }
+  } catch (err) {
+    console.error('Failed to load neighbors:', err);
+    if (manual) {
+      showToast('Error', 'Failed to retrieve neighbors: ' + err.message, 'error');
+    }
+  }
+}
+
+function renderNeighborSettingsBadge() {
+  const st = state.neighborSettings || {};
+  const statusEl = document.getElementById('neighbor-stat-status');
+  if (statusEl) {
+    if (st.enabled) {
+      const protos = [];
+      if (st.lldp_enabled) protos.push('LLDP');
+      if (st.cdp_enabled) protos.push('CDP');
+      statusEl.className = 'text-xl font-bold font-mono mt-1 text-emerald-400';
+      statusEl.innerText = protos.length > 0 ? `Active (${protos.join('/')})` : 'Active (No Proto)';
+    } else {
+      statusEl.className = 'text-xl font-bold font-mono mt-1 text-rose-400';
+      statusEl.innerText = 'Disabled';
+    }
+  }
+}
+
+function renderNeighbors() {
+  const neighbors = state.neighbors || [];
+  const summary = state.neighborSummary || {};
+
+  // Stats
+  const elTotal = document.getElementById('neighbor-stat-total');
+  if (elTotal) elTotal.innerText = neighbors.length;
+
+  let lldpCount = 0;
+  let cdpCount = 0;
+  neighbors.forEach(n => {
+    const p = (n.protocol || '').toUpperCase();
+    if (p.includes('LLDP')) lldpCount++;
+    if (p.includes('CDP')) cdpCount++;
+  });
+
+  const elLldp = document.getElementById('neighbor-stat-lldp');
+  if (elLldp) elLldp.innerText = lldpCount;
+  const elCdp = document.getElementById('neighbor-stat-cdp');
+  if (elCdp) elCdp.innerText = cdpCount;
+
+  // Nav badge
+  const bNav = document.getElementById('badge-nav-neighbors');
+  if (bNav) bNav.innerText = neighbors.length;
+
+  filterNeighborsTable();
+}
+
+function filterNeighborsTable() {
+  const query = (document.getElementById('neighbor-search-input')?.value || '').toLowerCase().trim();
+  const tbody = document.getElementById('neighbor-table-tbody');
+  const empty = document.getElementById('neighbor-table-empty');
+  if (!tbody) return;
+
+  const neighbors = state.neighbors || [];
+  const filtered = neighbors.filter(n => {
+    if (!query) return true;
+    const matchStr = `${n.interface} ${n.protocol} ${n.system_name} ${n.port_id} ${n.management_ip} ${n.chassis_id} ${n.system_description} ${(n.capabilities || []).join(' ')}`.toLowerCase();
+    return matchStr.includes(query);
+  });
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = '';
+    if (empty) empty.classList.remove('hidden');
+    return;
+  }
+  if (empty) empty.classList.add('hidden');
+
+  tbody.innerHTML = filtered.map(n => {
+    const isLLDP = (n.protocol || '').toUpperCase().includes('LLDP');
+    const isCDP = (n.protocol || '').toUpperCase().includes('CDP');
+    const protoBadge = isLLDP
+      ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">LLDP</span>'
+      : isCDP
+        ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20">CDP</span>'
+        : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-700">${escapeHtml(n.protocol || 'OTHER')}</span>`;
+
+    const caps = (n.capabilities || []).map(c =>
+      `<span class="px-1.5 py-0.2 rounded text-[9px] bg-slate-800 text-slate-300 border border-slate-700">${escapeHtml(c)}</span>`
+    ).join(' ') || '<span class="text-slate-600">-</span>';
+
+    const mgmtIP = n.management_ip ? `<span class="text-emerald-400 font-semibold">${escapeHtml(n.management_ip)}</span>` : '<span class="text-slate-600">-</span>';
+    const sysName = n.system_name ? `<span class="text-white font-semibold">${escapeHtml(n.system_name)}</span>` : '<span class="text-slate-500 italic">Unknown</span>';
+    const portId = n.port_id ? `<span class="text-sky-300">${escapeHtml(n.port_id)}</span>` : '<span class="text-slate-600">-</span>';
+
+    return `
+      <tr class="hover:bg-slate-800/40 transition">
+        <td class="py-2.5 px-3 font-bold text-white">${escapeHtml(n.interface)}</td>
+        <td class="py-2.5 px-3">${protoBadge}</td>
+        <td class="py-2.5 px-3">
+          <div>${sysName}</div>
+          ${n.system_description ? `<div class="text-[10px] text-slate-500 truncate max-w-xs" title="${escapeHtml(n.system_description)}">${escapeHtml(n.system_description)}</div>` : ''}
+        </td>
+        <td class="py-2.5 px-3">
+          <div>${portId}</div>
+          ${n.port_description ? `<div class="text-[10px] text-slate-500 truncate max-w-xs" title="${escapeHtml(n.port_description)}">${escapeHtml(n.port_description)}</div>` : ''}
+        </td>
+        <td class="py-2.5 px-3">${mgmtIP}</td>
+        <td class="py-2.5 px-3 text-slate-400">${escapeHtml(n.chassis_id || '-')}</td>
+        <td class="py-2.5 px-3"><div class="flex flex-wrap gap-1">${caps}</div></td>
+        <td class="py-2.5 px-3 text-center text-slate-400">${escapeHtml(n.age || '-')}</td>
+        <td class="py-2.5 px-3 text-right">
+          <button onclick="openNeighborDetailsModal('${escapeHtml(n.id)}')"
+                  class="text-[11px] px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-violet-300 hover:text-white border border-slate-700 transition cursor-pointer">
+            Details
+          </button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function openNeighborSettingsModal() {
+  const st = state.neighborSettings || { enabled: true, lldp_enabled: true, cdp_enabled: true, receive_only: false, discover_interface_list: 'all' };
+  const chkEn = document.getElementById('neighbor-set-enabled');
+  if (chkEn) chkEn.checked = !!st.enabled;
+  const chkLldp = document.getElementById('neighbor-set-lldp');
+  if (chkLldp) chkLldp.checked = st.lldp_enabled !== false;
+  const chkCdp = document.getElementById('neighbor-set-cdp');
+  if (chkCdp) chkCdp.checked = st.cdp_enabled !== false;
+  const chkRec = document.getElementById('neighbor-set-receive-only');
+  if (chkRec) chkRec.checked = !!st.receive_only;
+  const txtIf = document.getElementById('neighbor-set-interfaces');
+  if (txtIf) txtIf.value = st.discover_interface_list || 'all';
+
+  const modal = document.getElementById('modal-neighbor-settings');
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closeNeighborSettingsModal() {
+  const modal = document.getElementById('modal-neighbor-settings');
+  if (modal) modal.classList.add('hidden');
+}
+
+async function submitNeighborSettings(e) {
+  e.preventDefault();
+  const enabled = document.getElementById('neighbor-set-enabled')?.checked ?? true;
+  const lldpEnabled = document.getElementById('neighbor-set-lldp')?.checked ?? true;
+  const cdpEnabled = document.getElementById('neighbor-set-cdp')?.checked ?? true;
+  const receiveOnly = document.getElementById('neighbor-set-receive-only')?.checked ?? false;
+  const discoverInterfaceList = (document.getElementById('neighbor-set-interfaces')?.value || 'all').trim();
+
+  try {
+    const res = await fetch(`${API_BASE}/ip/neighbor/discovery-settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        enabled,
+        lldp_enabled: lldpEnabled,
+        cdp_enabled: cdpEnabled,
+        receive_only: receiveOnly,
+        discover_interface_list: discoverInterfaceList
+      })
+    });
+
+    if (res.ok) {
+      state.neighborSettings = await res.json();
+      showToast('Settings Saved', 'Neighbor discovery settings updated successfully', 'success');
+      closeNeighborSettingsModal();
+      loadNeighbors(false);
+    } else {
+      const err = await res.text();
+      showToast('Error', err, 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+function openNeighborDetailsModal(id) {
+  const neighbor = (state.neighbors || []).find(n => n.id === id);
+  if (!neighbor) return;
+
+  const content = document.getElementById('modal-neighbor-detail-content');
+  if (!content) return;
+
+  const caps = (neighbor.capabilities || []).map(c =>
+    `<span class="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-300 border border-slate-700">${escapeHtml(c)}</span>`
+  ).join(' ') || '<span class="text-slate-500">None reported</span>';
+
+  content.innerHTML = `
+    <div class="bg-slate-950/80 p-3 rounded-xl border border-slate-800 space-y-2">
+      <div class="flex justify-between items-center border-b border-slate-800/80 pb-2">
+        <span class="text-slate-400">Local Interface:</span>
+        <span class="text-white font-bold">${escapeHtml(neighbor.interface)}</span>
+      </div>
+      <div class="flex justify-between items-center border-b border-slate-800/80 pb-2">
+        <span class="text-slate-400">Discovery Protocol:</span>
+        <span class="text-cyan-400 font-bold">${escapeHtml(neighbor.protocol)}</span>
+      </div>
+      <div class="flex justify-between items-center border-b border-slate-800/80 pb-2">
+        <span class="text-slate-400">System Name:</span>
+        <span class="text-white font-bold">${escapeHtml(neighbor.system_name || '-')}</span>
+      </div>
+      <div class="flex justify-between items-center border-b border-slate-800/80 pb-2">
+        <span class="text-slate-400">Chassis ID (MAC):</span>
+        <span class="text-emerald-400 font-bold">${escapeHtml(neighbor.chassis_id || '-')}</span>
+      </div>
+      <div class="flex justify-between items-center border-b border-slate-800/80 pb-2">
+        <span class="text-slate-400">Management IP:</span>
+        <span class="text-emerald-400 font-bold">${escapeHtml(neighbor.management_ip || '-')}</span>
+      </div>
+      <div class="flex justify-between items-center border-b border-slate-800/80 pb-2">
+        <span class="text-slate-400">Remote Port ID:</span>
+        <span class="text-sky-300 font-bold">${escapeHtml(neighbor.port_id || '-')}</span>
+      </div>
+      <div class="flex justify-between items-center border-b border-slate-800/80 pb-2">
+        <span class="text-slate-400">Port Description:</span>
+        <span class="text-slate-300">${escapeHtml(neighbor.port_description || '-')}</span>
+      </div>
+      <div class="flex justify-between items-center border-b border-slate-800/80 pb-2">
+        <span class="text-slate-400">Age:</span>
+        <span class="text-slate-300">${escapeHtml(neighbor.age || '-')}</span>
+      </div>
+      <div class="pt-1">
+        <span class="text-slate-400 block mb-1">Capabilities:</span>
+        <div class="flex flex-wrap gap-1">${caps}</div>
+      </div>
+      ${neighbor.system_description ? `
+      <div class="pt-2 border-t border-slate-800/80">
+        <span class="text-slate-400 block mb-1">System Description:</span>
+        <p class="text-[11px] text-slate-300 bg-slate-900 p-2.5 rounded-lg border border-slate-800/60 leading-relaxed font-sans whitespace-pre-wrap">${escapeHtml(neighbor.system_description)}</p>
+      </div>` : ''}
+    </div>
+  `;
+
+  const modal = document.getElementById('modal-neighbor-details');
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closeNeighborDetailsModal() {
+  const modal = document.getElementById('modal-neighbor-details');
+  if (modal) modal.classList.add('hidden');
 }
 
 // Global observer for dynamically injected tables (e.g. inside modals or drawers)

@@ -20,6 +20,7 @@ import (
 	"debtik/internal/dynamicrouting"
 	"debtik/internal/firewall"
 	"debtik/internal/network"
+	"debtik/internal/neighbor"
 	"debtik/internal/reverseproxy"
 	"debtik/internal/routing"
 	"debtik/internal/sdwan"
@@ -56,6 +57,7 @@ type Server struct {
 	backupMgr     *backup.Manager
 	sdwanMgr      *sdwan.Manager
 	webfilterMgr  *webfilter.Manager
+	neighborMgr   *neighbor.Manager
 	mux           *http.ServeMux
 	fsHandler     http.Handler
 }
@@ -92,6 +94,7 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 		backupMgr:     backupMgr,
 		sdwanMgr:      sdwanMgr,
 		webfilterMgr:  webfilter.NewManager(),
+		neighborMgr:   neighbor.NewManager(""),
 		mux:           http.NewServeMux(),
 		fsHandler:     fsHandler,
 	}
@@ -101,6 +104,14 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 
 func (s *Server) GetWebFilterManager() *webfilter.Manager {
 	return s.webfilterMgr
+}
+
+func (s *Server) GetNeighborManager() *neighbor.Manager {
+	return s.neighborMgr
+}
+
+func (s *Server) SetNeighborManager(m *neighbor.Manager) {
+	s.neighborMgr = m
 }
 
 func (s *Server) registerRoutes() {
@@ -670,6 +681,12 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/webfilter/feeds/update", s.handleUpdateWebFilterFeeds)
 	s.mux.HandleFunc("GET /api/webfilter/feeds/progress", s.handleGetWebFilterFeedsProgress)
 	s.mux.HandleFunc("GET /api/webfilter/blockpage/preview", s.handleWebFilterBlockPagePreview)
+
+	// Neighbor Discovery (/ip neighbor)
+	s.mux.HandleFunc("GET /api/ip/neighbors", s.handleListNeighbors)
+	s.mux.HandleFunc("GET /api/ip/neighbor/discovery-settings", s.handleGetNeighborDiscoverySettings)
+	s.mux.HandleFunc("POST /api/ip/neighbor/discovery-settings", s.handleUpdateNeighborDiscoverySettings)
+	s.mux.HandleFunc("PUT /api/ip/neighbor/discovery-settings", s.handleUpdateNeighborDiscoverySettings)
 
 	// Web UI Static Files
 	if s.fsHandler != nil {

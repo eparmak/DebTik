@@ -24,6 +24,7 @@ import (
 	"debtik/internal/dynamicrouting"
 	"debtik/internal/firewall"
 	"debtik/internal/logging"
+	"debtik/internal/neighbor"
 	"debtik/internal/network"
 	"debtik/internal/reverseproxy"
 	"debtik/internal/routing"
@@ -55,6 +56,7 @@ type Executor struct {
 	backupMgr     *backup.Manager
 	sdwanMgr      *sdwan.Manager
 	webfilterMgr  *webfilter.Manager
+	neighborMgr   *neighbor.Manager
 }
 
 func NewExecutor(
@@ -102,11 +104,16 @@ func NewExecutor(
 		backupMgr:     backupMgr,
 		sdwanMgr:      sdwanMgr,
 		webfilterMgr:  webfilter.NewManager(),
+		neighborMgr:   neighbor.NewManager(""),
 	}
 }
 
 func (e *Executor) SetWebFilterManager(m *webfilter.Manager) {
 	e.webfilterMgr = m
+}
+
+func (e *Executor) SetNeighborManager(m *neighbor.Manager) {
+	e.neighborMgr = m
 }
 
 func (e *Executor) Execute(rawCmd string, user *auth.PublicUser) (output string, shouldExit bool) {
@@ -1551,7 +1558,7 @@ func (e *Executor) handleInterfacePPPoE(parts []string, user *auth.PublicUser) s
 
 func (e *Executor) handleIP(parts []string, user *auth.PublicUser) string {
 	if len(parts) == 0 {
-		return ColorYellow + "IP subsystem. Available: address, route, dhcp-client, dhcp-server, dns, firewall, service, reverse-proxy, sdwan, webfilter\n" + ColorReset
+		return ColorYellow + "IP subsystem. Available: address, route, dhcp-client, dhcp-server, dns, firewall, neighbor, service, reverse-proxy, sdwan, webfilter\n" + ColorReset
 	}
 
 	sub := strings.ToLower(parts[0])
@@ -1576,6 +1583,9 @@ func (e *Executor) handleIP(parts []string, user *auth.PublicUser) string {
 
 	case "firewall":
 		return e.handleIPFirewall(parts[1:], user)
+
+	case "neighbor", "neighbors":
+		return e.handleIPNeighbor(parts[1:], user)
 
 	case "service", "services":
 		return e.handleIPService(parts[1:], user)
@@ -3415,6 +3425,131 @@ func (e *Executor) handleFirewallAddressList(parts []string, user *auth.PublicUs
 	default:
 		return ColorRed + "Usage: /ip firewall address-list [print|add|set|remove|enable|disable]\n" + ColorReset
 	}
+}
+
+// --- IP Neighbor Discovery ---
+func (e *Executor) handleIPNeighbor(parts []string, user *auth.PublicUser) string {
+	if e.neighborMgr == nil {
+		return ColorRed + "Neighbor discovery manager not available.\n" + ColorReset
+	}
+
+	if len(parts) > 0 && (strings.ToLower(parts[0]) == "discovery-settings" || strings.ToLower(parts[0]) == "discovery-setting") {
+		return e.handleIPNeighborDiscoverySettings(parts[1:], user)
+	}
+
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
+		neighbors, err := e.neighborMgr.ListNeighbors()
+		if err != nil {
+			return ColorRed + "Error listing neighbors: " + err.Error() + "\n" + ColorReset
+		}
+		st := e.neighborMgr.GetSettings()
+		if !st.Enabled {
+			return ColorYellow + "Neighbor discovery is currently disabled. Enable via '/ip neighbor discovery-settings set enabled=yes'\n" + ColorReset
+		}
+		if len(neighbors) == 0 {
+			protoStr := strings.Join(st.Protocols, ", ")
+			if protoStr == "" {
+				protoStr = "none"
+			}
+			return ColorYellow + fmt.Sprintf("No neighbors discovered yet (active protocols: %s).\n", protoStr) + ColorReset
+		}
+
+		tbl := NewTable("#", "INTERFACE", "PROTOCOL", "IDENTITY", "PORT", "MAC-ADDRESS", "IP-ADDRESS", "AGE")
+		for idx, n := range neighbors {
+			ip := n.ManagementIP
+			if ip == "" {
+				ip = "-"
+			}
+			idName := n.SystemName
+			if idName == "" {
+				idName = "-"
+			}
+			port := n.PortID
+			if port == "" {
+				port = "-"
+			}
+			age := n.Age
+			if age == "" {
+				age = "-"
+			}
+			tbl.AddRow(fmt.Sprintf("%d", idx), n.Interface, n.Protocol, idName, port, n.ChassisID, ip, age)
+		}
+		return tbl.String()
+	}
+
+	return ColorRed + "Unknown /ip neighbor command: " + parts[0] + ". Available: print, discovery-settings\n" + ColorReset
+}
+
+func (e *Executor) handleIPNeighborDiscoverySettings(parts []string, user *auth.PublicUser) string {
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
+		st := e.neighborMgr.GetSettings()
+		var out strings.Builder
+		enStr := ColorGreen + "yes" + ColorReset
+		if !st.Enabled {
+			enStr = ColorRed + "no" + ColorReset
+		}
+		cdpStr := ColorGreen + "yes" + ColorReset
+		if !st.CDPEnabled {
+			cdpStr = ColorRed + "no" + ColorReset
+		}
+		lldpStr := ColorGreen + "yes" + ColorReset
+		if !st.LLDPEnabled {
+			lldpStr = ColorRed + "no" + ColorReset
+		}
+		recStr := "no"
+		if st.ReceiveOnly {
+			recStr = "yes"
+		}
+		ifaceList := st.DiscoverInterfaceList
+		if ifaceList == "" {
+			ifaceList = "all"
+		}
+
+		out.WriteString(ColorCyan + ColorBold + "IP Neighbor Discovery Settings:\n" + ColorReset)
+		out.WriteString(fmt.Sprintf("  discover-interface-list: %s\n", ifaceList))
+		out.WriteString(fmt.Sprintf("                  enabled: %s\n", enStr))
+		out.WriteString(fmt.Sprintf("             lldp-enabled: %s\n", lldpStr))
+		out.WriteString(fmt.Sprintf("              cdp-enabled: %s\n", cdpStr))
+		out.WriteString(fmt.Sprintf("             receive-only: %s\n", recStr))
+		return out.String()
+	}
+
+	if parts[0] == "set" {
+		if user.Role != auth.RoleFull {
+			return ColorRed + "Permission denied: admin role required to modify discovery settings\n" + ColorReset
+		}
+		_, params := parseArgs(parts[1:])
+		st := e.neighborMgr.GetSettings()
+
+		if val, ok := params["enabled"]; ok {
+			st.Enabled = (val == "yes" || val == "true" || val == "1" || val == "on")
+		}
+		if val, ok := params["lldp"]; ok {
+			st.LLDPEnabled = (val == "yes" || val == "true" || val == "1" || val == "on")
+		}
+		if val, ok := params["lldp-enabled"]; ok {
+			st.LLDPEnabled = (val == "yes" || val == "true" || val == "1" || val == "on")
+		}
+		if val, ok := params["cdp"]; ok {
+			st.CDPEnabled = (val == "yes" || val == "true" || val == "1" || val == "on")
+		}
+		if val, ok := params["cdp-enabled"]; ok {
+			st.CDPEnabled = (val == "yes" || val == "true" || val == "1" || val == "on")
+		}
+		if val, ok := params["receive-only"]; ok {
+			st.ReceiveOnly = (val == "yes" || val == "true" || val == "1" || val == "on")
+		}
+		if val, ok := params["discover-interface-list"]; ok {
+			st.DiscoverInterfaceList = val
+		}
+
+		if err := e.neighborMgr.UpdateSettings(st); err != nil {
+			return ColorRed + "Error updating neighbor discovery settings: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + "Neighbor discovery settings updated successfully.\n" + ColorReset
+	}
+
+	return ColorRed + "Usage: /ip neighbor discovery-settings [print | set enabled=yes/no cdp=yes/no lldp=yes/no receive-only=yes/no discover-interface-list=all]\n" + ColorReset
 }
 
 // --- IP Service ---

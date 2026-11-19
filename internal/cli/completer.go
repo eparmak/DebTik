@@ -1196,6 +1196,18 @@ func (c *Completer) buildCommandTree() *Node {
 
 	root.AddChild(wfNode)
 
+	// /ip neighbor
+	neighborNode := ipNode.AddChild(&Node{Name: "neighbor", Aliases: []string{"neighbors"}})
+	addPrint(neighborNode)
+	discSet := neighborNode.AddChild(&Node{Name: "discovery-settings", Aliases: []string{"discovery-setting"}})
+	addPrint(discSet)
+	discSetSet := discSet.AddChild(&Node{Name: "set"})
+	discSetSet.AddChild(&Node{Name: "enabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	discSetSet.AddChild(&Node{Name: "lldp=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	discSetSet.AddChild(&Node{Name: "cdp=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	discSetSet.AddChild(&Node{Name: "receive-only=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	discSetSet.AddChild(&Node{Name: "discover-interface-list=", Dynamic: func() []string { return []string{"all"} }})
+
 	// 3. /routing
 	routingNode := root.AddChild(&Node{Name: "routing"})
 	routingNode.AddChild(&Node{Name: "export", Children: []*Node{{Name: "file="}}})

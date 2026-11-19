@@ -195,6 +195,7 @@ func main() {
 		webHandler,
 	)
 	cliExecutor.SetWebFilterManager(srv.GetWebFilterManager())
+	cliExecutor.SetNeighborManager(srv.GetNeighborManager())
 
 	// Standalone HTTPS Proxy listener when www-ssl is disabled
 	var (

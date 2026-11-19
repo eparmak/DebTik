@@ -127,6 +127,15 @@ var KnownDaemons = []DaemonDef{
 		CanStop:     true,
 	},
 	{
+		ID:          "lldpd",
+		Unit:        "lldpd.service",
+		Name:        "LLDP & CDP Discovery (lldpd)",
+		Package:     "lldpd",
+		Category:    "Networking",
+		Description: "Link Layer Discovery Protocol & Cisco Discovery Protocol daemon",
+		CanStop:     true,
+	},
+	{
 		ID:          "ulogd2",
 		Unit:        "ulogd2.service",
 		AltUnits:    []string{"ulogd.service"},
