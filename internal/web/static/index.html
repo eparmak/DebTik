@@ -14739,22 +14739,26 @@
   </div>
 
   <!-- ================= MODAL: ADD / EDIT REVERSE PROXY RULE ================= -->
-  <div id="modal-proxy-rule" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/50">
+  <div id="modal-proxy-rule" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-5">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-5xl xl:max-w-6xl shadow-2xl overflow-hidden max-h-[94vh] flex flex-col">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60 shrink-0">
         <h3 id="proxy-rule-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
           <svg class="w-4 h-4 text-violet-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>
           <span>Add Reverse Proxy Rule</span>
         </h3>
         <button type="button" onclick="closeProxyRuleModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
       </div>
-      <form id="proxy-rule-form" onsubmit="saveProxyRule(event)" class="p-5 space-y-4 overflow-y-auto flex-1">
+      <form id="proxy-rule-form" onsubmit="saveProxyRule(event)" class="p-6 space-y-4 overflow-y-auto flex-1">
         <input type="hidden" id="proxy-rule-id">
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label class="block text-xs font-semibold text-slate-300 mb-1">Rule Name *</label>
             <input type="text" id="proxy-rule-name" placeholder="e.g. Nextcloud or WebApp" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-violet-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Inbound Domain / Hostname / IP</label>
+            <input type="text" id="proxy-rule-domains" placeholder="e.g. example.com, *.app.local, or * for any" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-violet-500">
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-300 mb-1">Protocol</label>
@@ -14766,17 +14770,11 @@
           </div>
         </div>
 
-        <div>
-          <label class="block text-xs font-semibold text-slate-300 mb-1">Inbound Domain / Hostname / IP</label>
-          <input type="text" id="proxy-rule-domains" placeholder="e.g. example.com, app.example.com, 192.168.1.100, or * for any" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-violet-500">
-          <p class="text-[10px] text-slate-500 mt-1">Leave empty or specify * to match all hostnames and IPs on the router.</p>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label class="block text-xs font-semibold text-slate-300 mb-1">Inbound Path Prefix *</label>
             <input type="text" id="proxy-rule-path" value="/" required placeholder="e.g. /app1 or /" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-violet-500">
-            <p class="text-[10px] text-slate-500 mt-1">Subfolders (e.g. /app1/module1/attribute1) are automatically routed.</p>
+            <p class="text-[10px] text-slate-500 mt-1">Subfolders (e.g. /app1/module1/sub) are automatically routed.</p>
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-300 mb-1">SSL/TLS Certificate</label>
@@ -14787,42 +14785,54 @@
           </div>
         </div>
 
-        <div class="rounded-xl border border-slate-800 bg-slate-950/40 p-3 space-y-3">
-          <div class="flex items-center justify-between gap-3"><div><label class="block text-xs font-semibold text-slate-300">Backends *</label><p class="text-[10px] text-slate-500">Persistent upstream connections use keep-alive.</p></div><div class="flex items-center gap-2"><select id="proxy-rule-balance" class="bg-slate-950 border border-slate-800 rounded-lg px-2 py-1.5 text-xs text-white"><option value="round_robin">Load balance · Round robin</option><option value="failover">Failover · ordered</option></select><button type="button" onclick="addProxyBackendRow()" class="px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold">＋ Add backend</button></div></div>
+        <div class="rounded-xl border border-slate-800 bg-slate-950/40 p-3.5 space-y-3">
+          <div class="flex items-center justify-between gap-3 flex-wrap">
+            <div>
+              <label class="block text-xs font-semibold text-slate-300">Upstream Backends *</label>
+              <p class="text-[10px] text-slate-500">Persistent upstream connections use keep-alive.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <select id="proxy-rule-balance" class="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white">
+                <option value="round_robin">Load balance · Round robin</option>
+                <option value="failover">Failover · ordered</option>
+              </select>
+              <button type="button" onclick="addProxyBackendRow()" class="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold shadow-sm transition">＋ Add backend</button>
+            </div>
+          </div>
           <div id="proxy-backends-list" class="space-y-2"></div>
           <input type="hidden" id="proxy-rule-target">
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-          <label class="flex items-center gap-2 cursor-pointer bg-slate-950/60 border border-slate-800/80 p-2.5 rounded-xl">
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-2.5 pt-1">
+          <label class="flex items-center gap-2 cursor-pointer bg-slate-950/60 border border-slate-800/80 p-2.5 rounded-xl hover:border-slate-700 transition">
             <input type="checkbox" id="proxy-rule-strip-path" class="rounded bg-slate-800 border-slate-700 text-violet-600 focus:ring-0">
             <div>
-              <span class="text-xs font-semibold text-slate-300 block">Strip Path Prefix</span>
-              <span class="text-[10px] text-slate-500">Strip inbound path prefix before sending to target</span>
+              <span class="text-xs font-semibold text-slate-300 block">Strip Path</span>
+              <span class="text-[10px] text-slate-500">Strip inbound path</span>
             </div>
           </label>
 
-          <label class="flex items-center gap-2 cursor-pointer bg-slate-950/60 border border-slate-800/80 p-2.5 rounded-xl">
+          <label class="flex items-center gap-2 cursor-pointer bg-slate-950/60 border border-slate-800/80 p-2.5 rounded-xl hover:border-slate-700 transition">
             <input type="checkbox" id="proxy-rule-http-to-https" class="rounded bg-slate-800 border-slate-700 text-violet-600 focus:ring-0">
             <div>
               <span class="text-xs font-semibold text-slate-300 block">Force HTTPS</span>
-              <span class="text-[10px] text-slate-500">Redirect plain HTTP requests to HTTPS (301)</span>
+              <span class="text-[10px] text-slate-500">Redirect 301</span>
             </div>
           </label>
 
-          <label class="flex items-center gap-2 cursor-pointer bg-slate-950/60 border border-slate-800/80 p-2.5 rounded-xl">
+          <label class="flex items-center gap-2 cursor-pointer bg-slate-950/60 border border-slate-800/80 p-2.5 rounded-xl hover:border-slate-700 transition">
             <input type="checkbox" id="proxy-rule-preserve-host" class="rounded bg-slate-800 border-slate-700 text-violet-600 focus:ring-0">
             <div>
-              <span class="text-xs font-semibold text-slate-300 block">Preserve Host Header</span>
-              <span class="text-[10px] text-slate-500">Pass original client Host instead of target Host</span>
+              <span class="text-xs font-semibold text-slate-300 block">Preserve Host</span>
+              <span class="text-[10px] text-slate-500">Forward client Host</span>
             </div>
           </label>
 
-          <label class="flex items-center gap-2 cursor-pointer bg-slate-950/60 border border-slate-800/80 p-2.5 rounded-xl">
+          <label class="flex items-center gap-2 cursor-pointer bg-slate-950/60 border border-slate-800/80 p-2.5 rounded-xl hover:border-slate-700 transition">
             <input type="checkbox" id="proxy-rule-insecure-tls" class="rounded bg-slate-800 border-slate-700 text-violet-600 focus:ring-0">
             <div>
-              <span class="text-xs font-semibold text-slate-300 block">Insecure Backend TLS</span>
-              <span class="text-[10px] text-slate-500">Allow self-signed certificates on backend</span>
+              <span class="text-xs font-semibold text-slate-300 block">Insecure TLS</span>
+              <span class="text-[10px] text-slate-500">Allow self-signed</span>
             </div>
           </label>
         </div>
@@ -14837,115 +14847,118 @@
             <span class="text-[10px] text-slate-500 font-mono">Dynamic Evaluation</span>
           </div>
 
-          <!-- Section 1: Geo Location Countries -->
-          <div class="space-y-3">
+          <!-- Section 1: Geo Location Countries (2 Columns Side-by-Side) -->
+          <div class="space-y-2.5">
             <div class="text-[11px] font-bold text-indigo-400 uppercase tracking-wider flex items-center gap-1.5">
               <span>🌍</span> Geo-Location Filter (From Firewall GeoIP)
             </div>
 
-            <!-- Allowed Countries -->
-            <div class="p-3 rounded-xl bg-slate-900/60 border border-slate-800/70 space-y-2">
-              <div class="flex items-center justify-between">
-                <label class="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                  <span>Allowed Countries</span>
-                  <span class="text-[10px] text-emerald-400 font-normal">(Default: ALL)</span>
-                </label>
-                <button type="button" onclick="resetProxyAclList('allowedCountries')" class="text-[10px] text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 transition">Reset to ALL</button>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <!-- Allowed Countries -->
+              <div class="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800/70 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <label class="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                    <span>Allowed Countries</span>
+                    <span class="text-[10px] text-emerald-400 font-normal">(Default: ALL)</span>
+                  </label>
+                  <button type="button" onclick="resetProxyAclList('allowedCountries')" class="text-[10px] text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 transition">Reset ALL</button>
+                </div>
+                <div id="proxy-chips-allowed-countries" class="flex flex-wrap gap-1.5 min-h-[34px] p-2 bg-slate-950/80 border border-slate-800/90 rounded-lg items-center"></div>
+                <div class="flex items-center gap-2">
+                  <select id="proxy-sel-allowed-country" class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:border-violet-500">
+                    <option value="">-- Choose Country / Preset --</option>
+                  </select>
+                  <button type="button" onclick="addProxyCountryItem('allowedCountries')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shrink-0 transition">＋ Add</button>
+                </div>
+                <p class="text-[10px] text-slate-500">Select countries/presets. Private LAN traffic is always preserved.</p>
               </div>
-              <div id="proxy-chips-allowed-countries" class="flex flex-wrap gap-1.5 min-h-[34px] p-2 bg-slate-950/80 border border-slate-800/90 rounded-lg items-center"></div>
-              <div class="flex items-center gap-2">
-                <select id="proxy-sel-allowed-country" class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:border-violet-500">
-                  <option value="">-- Choose Geo Location Country / Preset --</option>
-                </select>
-                <button type="button" onclick="addProxyCountryItem('allowedCountries')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shrink-0 transition">＋ Add</button>
-              </div>
-              <p class="text-[10px] text-slate-500">Select countries/presets from Firewall GeoIP. Private LAN traffic is always preserved.</p>
-            </div>
 
-            <!-- Denied Countries -->
-            <div class="p-3 rounded-xl bg-slate-900/60 border border-slate-800/70 space-y-2">
-              <div class="flex items-center justify-between">
-                <label class="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                  <span>Denied Countries</span>
-                  <span class="text-[10px] text-rose-400 font-normal">(Default: NONE)</span>
-                </label>
-                <button type="button" onclick="resetProxyAclList('deniedCountries')" class="text-[10px] text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 transition">Reset to NONE</button>
+              <!-- Denied Countries -->
+              <div class="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800/70 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <label class="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                    <span>Denied Countries</span>
+                    <span class="text-[10px] text-rose-400 font-normal">(Default: NONE)</span>
+                  </label>
+                  <button type="button" onclick="resetProxyAclList('deniedCountries')" class="text-[10px] text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 transition">Reset NONE</button>
+                </div>
+                <div id="proxy-chips-denied-countries" class="flex flex-wrap gap-1.5 min-h-[34px] p-2 bg-slate-950/80 border border-slate-800/90 rounded-lg items-center"></div>
+                <div class="flex items-center gap-2">
+                  <select id="proxy-sel-denied-country" class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:border-violet-500">
+                    <option value="">-- Choose Country / Preset to Block --</option>
+                  </select>
+                  <button type="button" onclick="addProxyCountryItem('deniedCountries')" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold shrink-0 transition">＋ Add</button>
+                </div>
+                <p class="text-[10px] text-slate-500">Immediately reject connections with 403 Forbidden (e.g. Blocklist, TR, RU).</p>
               </div>
-              <div id="proxy-chips-denied-countries" class="flex flex-wrap gap-1.5 min-h-[34px] p-2 bg-slate-950/80 border border-slate-800/90 rounded-lg items-center"></div>
-              <div class="flex items-center gap-2">
-                <select id="proxy-sel-denied-country" class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:border-violet-500">
-                  <option value="">-- Choose Geo Location Country / Preset to Block --</option>
-                </select>
-                <button type="button" onclick="addProxyCountryItem('deniedCountries')" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold shrink-0 transition">＋ Add</button>
-              </div>
-              <p class="text-[10px] text-slate-500">Select countries to immediately reject with 403 Forbidden (e.g. High-Risk Blocklist, TR, RU).</p>
             </div>
           </div>
 
-          <!-- Section 2: Firewall Address Lists & IP Subnets -->
-          <div class="space-y-3 pt-2 border-t border-slate-800/80">
+          <!-- Section 2: Firewall Address Lists & IP Subnets (2 Columns Side-by-Side) -->
+          <div class="space-y-2.5 pt-2 border-t border-slate-800/80">
             <div class="text-[11px] font-bold text-teal-400 uppercase tracking-wider flex items-center gap-1.5">
               <span>🛡️</span> IP Address &amp; Address Lists (From Firewall Address Lists)
             </div>
 
-            <!-- Allowed Address Lists / IPs -->
-            <div class="p-3 rounded-xl bg-slate-900/60 border border-slate-800/70 space-y-2">
-              <div class="flex items-center justify-between">
-                <label class="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                  <span>Allowed Address Lists / IP Address</span>
-                  <span class="text-[10px] text-emerald-400 font-normal">(Default: ALL)</span>
-                </label>
-                <button type="button" onclick="resetProxyAclList('allowedIPs')" class="text-[10px] text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 transition">Reset to ALL</button>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <!-- Allowed Address Lists / IPs -->
+              <div class="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800/70 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <label class="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                    <span>Allowed Address Lists / IP</span>
+                    <span class="text-[10px] text-emerald-400 font-normal">(Default: ALL)</span>
+                  </label>
+                  <button type="button" onclick="resetProxyAclList('allowedIPs')" class="text-[10px] text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 transition">Reset ALL</button>
+                </div>
+                <div id="proxy-chips-allowed-ips" class="flex flex-wrap gap-1.5 min-h-[34px] p-2 bg-slate-950/80 border border-slate-800/90 rounded-lg items-center"></div>
+                <div class="flex items-center gap-2">
+                  <select id="proxy-sel-allowed-addrlist" class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:border-violet-500">
+                    <option value="">-- Select Firewall Address List --</option>
+                  </select>
+                  <button type="button" onclick="addProxyAddrListItem('allowedIPs')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shrink-0 transition">＋ Add List</button>
+                </div>
+                <div class="flex items-center gap-2 pt-0.5 text-[11px]">
+                  <span class="text-slate-500 shrink-0">or Custom IP:</span>
+                  <input type="text" id="proxy-custom-allowed-ip" placeholder="e.g. 192.168.1.100 or 10.0.0.0/8" class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-white font-mono focus:border-violet-500">
+                  <button type="button" onclick="addProxyCustomIPItem('allowedIPs')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs shrink-0 transition font-medium">＋ Add IP</button>
+                </div>
               </div>
-              <div id="proxy-chips-allowed-ips" class="flex flex-wrap gap-1.5 min-h-[34px] p-2 bg-slate-950/80 border border-slate-800/90 rounded-lg items-center"></div>
-              <div class="flex items-center gap-2">
-                <select id="proxy-sel-allowed-addrlist" class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:border-violet-500">
-                  <option value="">-- Select Firewall Address List --</option>
-                </select>
-                <button type="button" onclick="addProxyAddrListItem('allowedIPs')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shrink-0 transition">＋ Add List</button>
-              </div>
-              <div class="flex items-center gap-2 pt-1 text-[11px]">
-                <span class="text-slate-500 shrink-0">or Custom IP/CIDR:</span>
-                <input type="text" id="proxy-custom-allowed-ip" placeholder="e.g. 192.168.1.100 or 10.0.0.0/8" class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-white font-mono focus:border-violet-500">
-                <button type="button" onclick="addProxyCustomIPItem('allowedIPs')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs shrink-0 transition font-medium">＋ Add IP</button>
-              </div>
-              <p class="text-[10px] text-slate-500">Pick any Address List from your Firewall or add specific IP/CIDR.</p>
-            </div>
 
-            <!-- Denied Address Lists / IPs -->
-            <div class="p-3 rounded-xl bg-slate-900/60 border border-slate-800/70 space-y-2">
-              <div class="flex items-center justify-between">
-                <label class="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                  <span>Denied Address Lists / IP Address</span>
-                  <span class="text-[10px] text-rose-400 font-normal">(Default: NONE)</span>
-                </label>
-                <button type="button" onclick="resetProxyAclList('deniedIPs')" class="text-[10px] text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 transition">Reset to NONE</button>
+              <!-- Denied Address Lists / IPs -->
+              <div class="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800/70 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <label class="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                    <span>Denied Address Lists / IP</span>
+                    <span class="text-[10px] text-rose-400 font-normal">(Default: NONE)</span>
+                  </label>
+                  <button type="button" onclick="resetProxyAclList('deniedIPs')" class="text-[10px] text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 transition">Reset NONE</button>
+                </div>
+                <div id="proxy-chips-denied-ips" class="flex flex-wrap gap-1.5 min-h-[34px] p-2 bg-slate-950/80 border border-slate-800/90 rounded-lg items-center"></div>
+                <div class="flex items-center gap-2">
+                  <select id="proxy-sel-denied-addrlist" class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:border-violet-500">
+                    <option value="">-- Select Firewall Address List to Block --</option>
+                  </select>
+                  <button type="button" onclick="addProxyAddrListItem('deniedIPs')" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold shrink-0 transition">＋ Add List</button>
+                </div>
+                <div class="flex items-center gap-2 pt-0.5 text-[11px]">
+                  <span class="text-slate-500 shrink-0">or Custom IP:</span>
+                  <input type="text" id="proxy-custom-denied-ip" placeholder="e.g. 10.0.0.99 or 192.168.1.0/24" class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-white font-mono focus:border-violet-500">
+                  <button type="button" onclick="addProxyCustomIPItem('deniedIPs')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs shrink-0 transition font-medium">＋ Add IP</button>
+                </div>
               </div>
-              <div id="proxy-chips-denied-ips" class="flex flex-wrap gap-1.5 min-h-[34px] p-2 bg-slate-950/80 border border-slate-800/90 rounded-lg items-center"></div>
-              <div class="flex items-center gap-2">
-                <select id="proxy-sel-denied-addrlist" class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:border-violet-500">
-                  <option value="">-- Select Firewall Address List to Block --</option>
-                </select>
-                <button type="button" onclick="addProxyAddrListItem('deniedIPs')" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold shrink-0 transition">＋ Add List</button>
-              </div>
-              <div class="flex items-center gap-2 pt-1 text-[11px]">
-                <span class="text-slate-500 shrink-0">or Custom IP/CIDR:</span>
-                <input type="text" id="proxy-custom-denied-ip" placeholder="e.g. 10.0.0.99 or 192.168.1.0/24" class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-white font-mono focus:border-violet-500">
-                <button type="button" onclick="addProxyCustomIPItem('deniedIPs')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs shrink-0 transition font-medium">＋ Add IP</button>
-              </div>
-              <p class="text-[10px] text-slate-500">Pick any Address List from your Firewall or IP to block.</p>
             </div>
           </div>
         </div>
 
-        <div>
-          <label class="block text-xs font-semibold text-slate-300 mb-1">Description / Comment</label>
-          <input type="text" id="proxy-rule-comment" placeholder="Optional notes for this route" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-500">
-        </div>
-
-        <div class="flex items-center gap-2 pt-1">
-          <input type="checkbox" id="proxy-rule-enabled" checked class="rounded bg-slate-800 border-slate-700 text-emerald-500 focus:ring-0">
-          <label for="proxy-rule-enabled" class="text-xs font-semibold text-slate-300 cursor-pointer">Enable this rule immediately</label>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Description / Comment</label>
+            <input type="text" id="proxy-rule-comment" placeholder="Optional notes for this route" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-500">
+          </div>
+          <div class="flex items-center gap-2 pt-4">
+            <input type="checkbox" id="proxy-rule-enabled" checked class="rounded bg-slate-800 border-slate-700 text-emerald-500 focus:ring-0 w-4 h-4">
+            <label for="proxy-rule-enabled" class="text-xs font-semibold text-slate-300 cursor-pointer">Enable this rule immediately</label>
+          </div>
         </div>
 
         <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
