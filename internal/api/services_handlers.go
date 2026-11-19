@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os/exec"
 	"sort"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"debtik/internal/logging"
+	"debtik/internal/system"
 )
 
 func (s *Server) handleListServices(w http.ResponseWriter, r *http.Request) {
@@ -186,4 +188,53 @@ func (s *Server) handleListLogs(w http.ResponseWriter, r *http.Request) {
 		"total": len(filtered),
 		"logs":  filtered,
 	})
+}
+
+func (s *Server) handleListDaemons(w http.ResponseWriter, r *http.Request) {
+	services, summary, err := system.GetDaemonServices()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"services": services,
+		"summary":  summary,
+	})
+}
+
+func (s *Server) handleControlDaemon(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Action string `json:"action"` // "start", "stop", "restart"
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := system.ControlDaemonService(id, req.Action); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"id":      id,
+		"action":  req.Action,
+		"message": fmt.Sprintf("Service %s %sed successfully", id, req.Action),
+	})
+}
+
+func (s *Server) handleBulkControlDaemons(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Action string `json:"action"` // "start_all", "stop_all", "restart_all"
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	res, err := system.ControlAllDaemonServices(req.Action)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }

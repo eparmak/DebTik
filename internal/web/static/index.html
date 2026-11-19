@@ -865,6 +865,93 @@
 
           </div>
 
+          <!-- System Services & Packages Controller -->
+          <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-5 shadow-lg relative overflow-hidden">
+            <!-- Header & Counters -->
+            <div class="flex flex-wrap items-center justify-between gap-4 mb-4 border-b border-slate-800/80 pb-4">
+              <div>
+                <div class="flex items-center gap-2.5">
+                  <div class="p-2 bg-sky-500/10 text-sky-400 rounded-lg border border-sky-500/20">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>
+                  </div>
+                  <div>
+                    <h3 class="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                      <span>System Services &amp; Packages</span>
+                      <span id="daemons-badge-ratio" class="text-[10px] bg-emerald-500/20 text-emerald-300 font-bold px-2 py-0.5 rounded-full border border-emerald-500/30 font-mono">Loading...</span>
+                    </h3>
+                    <p class="text-xs text-slate-400 mt-0.5">Live systemd daemons controller: BIRD 2, FRRouting, dnsmasq, strongSwan, keepalived &amp; VPNs</p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Quick Bulk Actions & Controls -->
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="bulkControlDaemons('start_all')" id="btn-daemons-start-all"
+                        class="px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 border border-emerald-500/30 text-xs font-bold transition flex items-center gap-1.5 shadow-sm cursor-pointer">
+                  <svg class="w-3.5 h-3.5 text-emerald-400" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" /></svg>
+                  <span>Start All</span>
+                </button>
+                <button type="button" onclick="bulkControlDaemons('stop_all')" id="btn-daemons-stop-all"
+                        class="px-3 py-1.5 rounded-lg bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-bold transition flex items-center gap-1.5 shadow-sm cursor-pointer">
+                  <svg class="w-3.5 h-3.5 text-rose-400" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8 7a1 1 0 00-1 1v4a1 1 0 001 1h4a1 1 0 001-1V8a1 1 0 00-1-1H8z" clip-rule="evenodd" /></svg>
+                  <span>Stop All</span>
+                </button>
+                <button type="button" onclick="bulkControlDaemons('restart_all')" id="btn-daemons-restart-all"
+                        class="px-3 py-1.5 rounded-lg bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 border border-amber-500/30 text-xs font-bold transition flex items-center gap-1.5 shadow-sm cursor-pointer">
+                  <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                  <span>Restart All</span>
+                </button>
+                <button type="button" onclick="loadSystemDaemons(true)" id="btn-daemons-refresh" title="Refresh Services"
+                        class="p-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700 transition">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Filter & Search Bar -->
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <!-- Category Filter Pills -->
+              <div class="flex items-center gap-1.5 overflow-x-auto pb-1" id="daemons-cat-filters">
+                <button type="button" onclick="filterDaemonsCategory('all')" class="daemon-filter-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/30 transition" data-category="all">All (<span id="daemons-count-all">0</span>)</button>
+                <button type="button" onclick="filterDaemonsCategory('Routing')" class="daemon-filter-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition" data-category="Routing">Routing</button>
+                <button type="button" onclick="filterDaemonsCategory('Networking')" class="daemon-filter-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition" data-category="Networking">Networking</button>
+                <button type="button" onclick="filterDaemonsCategory('VPN')" class="daemon-filter-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition" data-category="VPN">VPN</button>
+                <button type="button" onclick="filterDaemonsCategory('High Availability')" class="daemon-filter-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition" data-category="High Availability">HA</button>
+                <button type="button" onclick="filterDaemonsCategory('Security')" class="daemon-filter-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition" data-category="Security">Security</button>
+                <button type="button" onclick="filterDaemonsCategory('System')" class="daemon-filter-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition" data-category="System">System</button>
+              </div>
+
+              <!-- Search -->
+              <div class="relative min-w-[200px] flex-1 sm:flex-initial">
+                <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-500">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                </span>
+                <input type="text" id="daemons-search-input" oninput="renderSystemDaemons()" placeholder="Filter service (e.g. bird, frr)..."
+                       class="w-full bg-slate-950 border border-slate-800 rounded-lg pl-8 pr-3 py-1 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 transition font-mono">
+              </div>
+            </div>
+
+            <!-- Daemons Grid / Table -->
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="text-slate-400 border-b border-slate-800 text-[11px] uppercase tracking-wider">
+                  <tr>
+                    <th class="pb-2.5">Daemon Service</th>
+                    <th class="pb-2.5">Category</th>
+                    <th class="pb-2.5">Debian Package</th>
+                    <th class="pb-2.5">PID</th>
+                    <th class="pb-2.5">Uptime</th>
+                    <th class="pb-2.5">Status</th>
+                    <th class="pb-2.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="daemons-table-body" class="divide-y divide-slate-800/60 font-mono">
+                  <tr><td colspan="7" class="py-6 text-center text-slate-500 text-xs font-sans">Loading system daemons...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           <!-- Port Matrix -->
           <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-5">
             <div class="flex items-center justify-between mb-4">

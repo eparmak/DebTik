@@ -606,6 +606,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("PUT /api/system/services/{name}", s.handleUpdateService)
 	s.mux.HandleFunc("POST /api/system/services/{name}/state", s.handleSetServiceState)
 
+	// System Daemons & Packages Controller
+	s.mux.HandleFunc("GET /api/system/daemons", s.handleListDaemons)
+	s.mux.HandleFunc("POST /api/system/daemons/bulk", s.handleBulkControlDaemons)
+	s.mux.HandleFunc("POST /api/system/daemons/{id}/action", s.handleControlDaemon)
+
 	// Certificate Management (/certificate)
 	s.mux.HandleFunc("GET /api/certificates", s.handleListCertificates)
 	s.mux.HandleFunc("POST /api/certificates/ca", s.handleCreateCA)

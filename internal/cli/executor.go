@@ -7763,6 +7763,9 @@ func (e *Executor) handleSystem(parts []string, user *auth.PublicUser) string {
 			return ColorRed + "Unknown backup action: " + action + ". Use save, load, remove, or print.\n" + ColorReset
 		}
 
+	case "service", "services", "daemon", "daemons":
+		return e.handleSystemService(parts[1:], user)
+
 	case "shutdown", "poweroff":
 		if user.Role != auth.RoleFull {
 			return ColorRed + "Permission denied: admin role required to shutdown\n" + ColorReset
@@ -7793,6 +7796,95 @@ func (e *Executor) handleSystem(parts []string, user *auth.PublicUser) string {
 
 	default:
 		return ColorRed + "Unknown system subcommand: " + sub + "\n" + ColorReset
+	}
+}
+
+func (e *Executor) handleSystemService(parts []string, user *auth.PublicUser) string {
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" || parts[0] == "show" || parts[0] == "list" {
+		services, summary, err := system.GetDaemonServices()
+		if err != nil {
+			return ColorRed + "Error listing system services: " + err.Error() + "\n" + ColorReset
+		}
+		tbl := NewTable("#", "NAME", "PACKAGE", "STATUS", "PID", "UPTIME", "CATEGORY")
+		for i, s := range services {
+			st := ColorGreen + "up" + ColorReset
+			if !s.Up {
+				st = ColorRed + "down" + ColorReset
+			}
+			if !s.Installed {
+				st = ColorYellow + "not-installed" + ColorReset
+			}
+			pidStr := "-"
+			if s.MainPID > 0 {
+				pidStr = fmt.Sprintf("%d", s.MainPID)
+			}
+			tbl.AddRow(fmt.Sprintf("%d", i), s.ID, s.Package, st, pidStr, s.Uptime, s.Category)
+		}
+		summaryLine := fmt.Sprintf("\nTotal: %d | Up: %d | Down: %d | Installed: %d\n", summary.Total, summary.Up, summary.Down, summary.Installed)
+		return tbl.String() + summaryLine
+	}
+
+	action := strings.ToLower(parts[0])
+	switch action {
+	case "start", "stop", "restart":
+		if user != nil && user.Role == auth.RoleRead {
+			return ColorRed + "Permission denied: write privileges required\n" + ColorReset
+		}
+		if len(parts) < 2 {
+			return ColorRed + fmt.Sprintf("Usage: /system service %s <name|all>\n", action) + ColorReset
+		}
+		target := strings.ToLower(parts[1])
+		if target == "all" {
+			res, err := system.ControlAllDaemonServices(action + "_all")
+			if err != nil {
+				return ColorRed + "Bulk error: " + err.Error() + "\n" + ColorReset
+			}
+			out := fmt.Sprintf(ColorGreen+"Bulk %s results:\n"+ColorReset, action)
+			for id, r := range res.Results {
+				out += fmt.Sprintf("  %-12s: %s\n", id, r)
+			}
+			for id, errStr := range res.Errors {
+				out += fmt.Sprintf("  %-12s: %s%s%s\n", id, ColorRed, errStr, ColorReset)
+			}
+			return out
+		}
+		if err := system.ControlDaemonService(target, action); err != nil {
+			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("Service %q %sed successfully.\n", target, action) + ColorReset
+
+	case "start-all":
+		if user != nil && user.Role == auth.RoleRead {
+			return ColorRed + "Permission denied: write privileges required\n" + ColorReset
+		}
+		res, err := system.ControlAllDaemonServices("start_all")
+		if err != nil {
+			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+		}
+		return fmt.Sprintf(ColorGreen+"All services started.\n"+ColorReset+"Processed: %d\n", len(res.Results))
+
+	case "stop-all":
+		if user != nil && user.Role == auth.RoleRead {
+			return ColorRed + "Permission denied: write privileges required\n" + ColorReset
+		}
+		res, err := system.ControlAllDaemonServices("stop_all")
+		if err != nil {
+			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+		}
+		return fmt.Sprintf(ColorYellow+"All non-core services stopped.\n"+ColorReset+"Processed: %d\n", len(res.Results))
+
+	case "restart-all":
+		if user != nil && user.Role == auth.RoleRead {
+			return ColorRed + "Permission denied: write privileges required\n" + ColorReset
+		}
+		res, err := system.ControlAllDaemonServices("restart_all")
+		if err != nil {
+			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+		}
+		return fmt.Sprintf(ColorGreen+"All services restarted.\n"+ColorReset+"Processed: %d\n", len(res.Results))
+
+	default:
+		return ColorRed + "Usage: /system service <print|start|stop|restart> [name|all]\n" + ColorReset
 	}
 }
 
@@ -7851,6 +7943,7 @@ func (e *Executor) showHelp() string {
 	b.WriteString("  /export                        - Export active configuration commands (optional: file=<name>, sub-menus)\n")
 	b.WriteString("  /import                        - Import and execute configuration script from file (<name> or file=<name>)\n")
 	b.WriteString("  /system                        - Router hardware and core controls\n")
+	b.WriteString("    /system service              - System services & daemons controller (print, start, stop, restart)\n")
 	b.WriteString("    /system resource print       - CPU, RAM, disk, uptime metrics\n")
 	b.WriteString("    /system identity             - Hostname identity (print, set name=...)\n")
 	b.WriteString("    /system backup               - Configuration backups (save, load, remove, print)\n")

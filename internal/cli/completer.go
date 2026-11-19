@@ -1508,6 +1508,18 @@ func (c *Completer) buildCommandTree() *Node {
 
 	// 7. /system
 	sysNode := root.AddChild(&Node{Name: "system"})
+	sysSvc := sysNode.AddChild(&Node{Name: "service", Aliases: []string{"services", "daemon", "daemons"}})
+	addPrint(sysSvc)
+	dynSystemDaemons := func() []string {
+		return []string{"bird", "frr", "dnsmasq", "keepalived", "strongswan", "xl2tpd", "pptpd", "mstpd", "ulogd2", "ssh", "cron", "debtik", "all"}
+	}
+	sysSvc.AddChild(&Node{Name: "start", Dynamic: dynSystemDaemons})
+	sysSvc.AddChild(&Node{Name: "stop", Dynamic: dynSystemDaemons})
+	sysSvc.AddChild(&Node{Name: "restart", Dynamic: dynSystemDaemons})
+	sysSvc.AddChild(&Node{Name: "start-all"})
+	sysSvc.AddChild(&Node{Name: "stop-all"})
+	sysSvc.AddChild(&Node{Name: "restart-all"})
+
 	sysRes := sysNode.AddChild(&Node{Name: "resource"})
 	addPrint(sysRes)
 

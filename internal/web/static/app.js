@@ -542,6 +542,7 @@ function navigate(tabName) {
     expandNavAncestors(activeNav);
   } else if (tabName === 'dashboard') {
     expandNavAncestors(document.getElementById('nav-dashboard'));
+    loadSystemDaemons(false);
   }
 
   if (tabName === 'bridge') {
@@ -776,7 +777,10 @@ async function refreshCoreData(isManual = false) {
     updateSystemMetrics();
     updateBadges();
 
-    if (state.activeTab === 'dashboard') renderDashboard();
+    if (state.activeTab === 'dashboard') {
+      renderDashboard();
+      loadSystemDaemons(false);
+    }
     if (state.activeTab === 'interfaces') {
       if (state.activeIfaceSubTab === 'roles') renderRolesTable();
       else renderInterfacesList();
@@ -1136,6 +1140,240 @@ function renderDashboard() {
   const vlanTbody = document.getElementById('quick-vlans-table');
   if (vlanTbody) {
     vlanTbody.innerHTML = '';
+  }
+
+  renderSystemDaemons();
+}
+
+// ==================== SYSTEM SERVICES & PACKAGES CONTROLLER ====================
+state.systemDaemons = [];
+state.systemDaemonsSummary = {};
+state.daemonCategoryFilter = 'all';
+let daemonsLoading = false;
+
+async function loadSystemDaemons(manual = false) {
+  if (daemonsLoading && !manual) return;
+  daemonsLoading = true;
+  try {
+    const res = await fetch(`${API_BASE}/system/daemons`);
+    if (!res.ok) throw new Error('Failed to load system daemons');
+    const data = await res.json();
+    state.systemDaemons = data.services || [];
+    state.systemDaemonsSummary = data.summary || {};
+    renderSystemDaemons();
+    if (manual) showToast('Services Synchronized', `Updated status for ${state.systemDaemons.length} system daemons`, 'success');
+  } catch (err) {
+    if (manual) showToast('Error', err.message, 'error');
+  } finally {
+    daemonsLoading = false;
+  }
+}
+
+function filterDaemonsCategory(cat) {
+  state.daemonCategoryFilter = cat;
+  document.querySelectorAll('#daemons-cat-filters .daemon-filter-btn').forEach(btn => {
+    if (btn.dataset.category === cat) {
+      btn.className = 'daemon-filter-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/30 transition';
+    } else {
+      btn.className = 'daemon-filter-btn px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition';
+    }
+  });
+  renderSystemDaemons();
+}
+
+function renderSystemDaemons() {
+  const tbody = document.getElementById('daemons-table-body');
+  if (!tbody) return;
+
+  const summary = state.systemDaemonsSummary || {};
+  const badgeRatio = document.getElementById('daemons-badge-ratio');
+  if (badgeRatio) {
+    const up = summary.up || 0;
+    const total = summary.total || state.systemDaemons.length;
+    badgeRatio.innerText = `${up} / ${total} Up`;
+    if (up === total && total > 0) {
+      badgeRatio.className = 'text-[10px] bg-emerald-500/20 text-emerald-300 font-bold px-2 py-0.5 rounded-full border border-emerald-500/30 font-mono';
+    } else {
+      badgeRatio.className = 'text-[10px] bg-amber-500/20 text-amber-300 font-bold px-2 py-0.5 rounded-full border border-amber-500/30 font-mono';
+    }
+  }
+
+  const countAll = document.getElementById('daemons-count-all');
+  if (countAll) countAll.innerText = state.systemDaemons.length;
+
+  const search = (document.getElementById('daemons-search-input')?.value || '').toLowerCase().trim();
+  const cat = state.daemonCategoryFilter || 'all';
+
+  const filtered = (state.systemDaemons || []).filter(d => {
+    if (cat !== 'all' && d.category !== cat) return false;
+    if (search) {
+      const match = d.id.toLowerCase().includes(search) ||
+                    d.name.toLowerCase().includes(search) ||
+                    d.package.toLowerCase().includes(search) ||
+                    d.description.toLowerCase().includes(search) ||
+                    d.unit.toLowerCase().includes(search);
+      if (!match) return false;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="7" class="py-6 text-center text-slate-500 text-xs font-sans">No matching daemons found.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(d => {
+    const isUp = d.up;
+    const isInstalled = d.installed;
+
+    let statusBadge = '';
+    if (!isInstalled) {
+      statusBadge = '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-400 border border-slate-700 font-bold uppercase"><span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>Not Installed</span>';
+    } else if (isUp) {
+      statusBadge = `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold uppercase"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>Active (${escapeHtml(d.sub_state)})</span>`;
+    } else if (d.active_state === 'failed' || d.sub_state === 'failed') {
+      statusBadge = '<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] bg-rose-500/20 text-rose-300 border border-rose-500/30 font-bold uppercase"><span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>Failed</span>';
+    } else {
+      statusBadge = `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-400 border border-slate-700 font-bold uppercase"><span class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>Inactive (${escapeHtml(d.sub_state)})</span>`;
+    }
+
+    let catBadgeColor = 'bg-slate-800 text-slate-300 border-slate-700';
+    if (d.category === 'Routing') catBadgeColor = 'bg-blue-500/20 text-blue-300 border-blue-500/30';
+    else if (d.category === 'Networking') catBadgeColor = 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30';
+    else if (d.category === 'VPN') catBadgeColor = 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30';
+    else if (d.category === 'High Availability') catBadgeColor = 'bg-purple-500/20 text-purple-300 border-purple-500/30';
+    else if (d.category === 'Security') catBadgeColor = 'bg-rose-500/20 text-rose-300 border-rose-500/30';
+    else if (d.category === 'Core') catBadgeColor = 'bg-amber-500/20 text-amber-300 border-amber-500/30';
+
+    let actionBtns = '';
+    if (d.id === 'debtik') {
+      actionBtns = `
+        <button type="button" onclick="controlDaemon('debtik', 'restart', this)" title="Restart Controller"
+                class="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 border border-amber-500/30 text-[11px] font-bold transition flex items-center gap-1 ml-auto cursor-pointer">
+          <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+          <span>Restart</span>
+        </button>
+      `;
+    } else if (isUp) {
+      actionBtns = `
+        <div class="flex items-center justify-end gap-1.5">
+          <button type="button" onclick="controlDaemon('${d.id}', 'restart', this)" title="Restart Service"
+                  class="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 border border-amber-500/30 text-[11px] font-bold transition flex items-center gap-1 cursor-pointer">
+            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+            <span>Restart</span>
+          </button>
+          <button type="button" onclick="controlDaemon('${d.id}', 'stop', this)" title="Stop Service"
+                  class="px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 border border-rose-500/30 text-[11px] font-bold transition flex items-center gap-1 cursor-pointer">
+            <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8 7a1 1 0 00-1 1v4a1 1 0 001 1h4a1 1 0 001-1V8a1 1 0 00-1-1H8z" clip-rule="evenodd" /></svg>
+            <span>Stop</span>
+          </button>
+        </div>
+      `;
+    } else {
+      actionBtns = `
+        <div class="flex items-center justify-end gap-1.5">
+          <button type="button" onclick="controlDaemon('${d.id}', 'start', this)" title="Start Service"
+                  class="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 border border-emerald-500/30 text-[11px] font-bold transition flex items-center gap-1 cursor-pointer">
+            <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd" /></svg>
+            <span>Start</span>
+          </button>
+        </div>
+      `;
+    }
+
+    const pidDisplay = d.main_pid > 0 ? d.main_pid : '-';
+
+    return `
+      <tr class="hover:bg-slate-800/40 transition">
+        <td class="py-2.5 pr-2">
+          <div class="font-bold text-white text-xs flex items-center gap-1.5">
+            <span>${escapeHtml(d.name)}</span>
+            <span class="text-[10px] text-slate-500 font-mono font-normal">(${escapeHtml(d.unit)})</span>
+          </div>
+          <div class="text-[11px] text-slate-400 font-sans truncate max-w-xs">${escapeHtml(d.description)}</div>
+        </td>
+        <td class="py-2.5 whitespace-nowrap">
+          <span class="px-2 py-0.5 rounded text-[10px] font-bold border ${catBadgeColor}">${escapeHtml(d.category)}</span>
+        </td>
+        <td class="py-2.5 font-mono text-slate-300 text-xs whitespace-nowrap">${escapeHtml(d.package)}</td>
+        <td class="py-2.5 font-mono text-slate-400 text-xs">${pidDisplay}</td>
+        <td class="py-2.5 font-mono text-slate-300 text-xs whitespace-nowrap">${escapeHtml(d.uptime)}</td>
+        <td class="py-2.5 whitespace-nowrap">${statusBadge}</td>
+        <td class="py-2.5 text-right whitespace-nowrap">${actionBtns}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+async function controlDaemon(id, action, btnEl) {
+  let oldContent = '';
+  if (btnEl) {
+    oldContent = btnEl.innerHTML;
+    btnEl.disabled = true;
+    btnEl.innerHTML = '<span class="inline-block animate-spin">↻</span>';
+  }
+  try {
+    const res = await fetch(`${API_BASE}/system/daemons/${id}/action`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `Failed to ${action} service`);
+    showToast('Success', `Service ${id} ${action}ed successfully`, 'success');
+    await loadSystemDaemons(false);
+  } catch (err) {
+    showToast('Action Failed', err.message, 'error');
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = oldContent;
+    }
+  }
+}
+
+async function bulkControlDaemons(action) {
+  let confirmMsg = '';
+  if (action === 'stop_all') {
+    confirmMsg = 'Are you sure you want to STOP ALL routing, VPN, and networking services? DebTik core controller will remain active.';
+  } else if (action === 'restart_all') {
+    confirmMsg = 'Are you sure you want to RESTART ALL running services?';
+  }
+
+  if (confirmMsg && !confirm(confirmMsg)) return;
+
+  const btnId = action === 'start_all' ? 'btn-daemons-start-all' : (action === 'stop_all' ? 'btn-daemons-stop-all' : 'btn-daemons-restart-all');
+  const btn = document.getElementById(btnId);
+  let oldText = '';
+  if (btn) {
+    oldText = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="inline-block animate-spin">↻</span> Processing...';
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/system/daemons/bulk`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Bulk operation failed');
+
+    const errCount = Object.keys(data.errors || {}).length;
+    if (errCount > 0) {
+      showToast('Bulk Notice', `Action completed with ${errCount} warning(s)`, 'warning');
+    } else {
+      showToast('Bulk Success', `Action ${action} completed across all services`, 'success');
+    }
+    await loadSystemDaemons(false);
+  } catch (err) {
+    showToast('Bulk Action Failed', err.message, 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = oldText;
+    }
   }
 }
 
