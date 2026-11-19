@@ -144,6 +144,38 @@ func (m *Manager) IsEnabled() bool {
 	return m.config.Enabled
 }
 
+func cloneRule(r *Rule) *Rule {
+	if r == nil {
+		return nil
+	}
+	rc := *r
+	if r.Domains != nil {
+		rc.Domains = append([]string(nil), r.Domains...)
+	}
+	if r.AllowedCountries != nil {
+		rc.AllowedCountries = append([]string(nil), r.AllowedCountries...)
+	}
+	if r.DeniedCountries != nil {
+		rc.DeniedCountries = append([]string(nil), r.DeniedCountries...)
+	}
+	if r.AllowedIPAddresses != nil {
+		rc.AllowedIPAddresses = append([]string(nil), r.AllowedIPAddresses...)
+	}
+	if r.DeniedIPAddresses != nil {
+		rc.DeniedIPAddresses = append([]string(nil), r.DeniedIPAddresses...)
+	}
+	if r.Backends != nil {
+		rc.Backends = append([]Backend(nil), r.Backends...)
+	}
+	if r.CustomHeaders != nil {
+		rc.CustomHeaders = make(map[string]string)
+		for k, v := range r.CustomHeaders {
+			rc.CustomHeaders[k] = v
+		}
+	}
+	return &rc
+}
+
 // GetConfig returns a deep copy of the global configuration.
 func (m *Manager) GetConfig() Config {
 	m.mu.RLock()
@@ -152,17 +184,7 @@ func (m *Manager) GetConfig() Config {
 	cfgCopy := m.config
 	cfgCopy.Rules = make([]*Rule, len(m.config.Rules))
 	for i, r := range m.config.Rules {
-		rc := *r
-		if r.Domains != nil {
-			rc.Domains = append([]string(nil), r.Domains...)
-		}
-		if r.CustomHeaders != nil {
-			rc.CustomHeaders = make(map[string]string)
-			for k, v := range r.CustomHeaders {
-				rc.CustomHeaders[k] = v
-			}
-		}
-		cfgCopy.Rules[i] = &rc
+		cfgCopy.Rules[i] = cloneRule(r)
 	}
 	return cfgCopy
 }
@@ -195,17 +217,7 @@ func (m *Manager) ListRules() []*Rule {
 
 	result := make([]*Rule, len(m.config.Rules))
 	for i, r := range m.config.Rules {
-		rc := *r
-		if r.Domains != nil {
-			rc.Domains = append([]string(nil), r.Domains...)
-		}
-		if r.CustomHeaders != nil {
-			rc.CustomHeaders = make(map[string]string)
-			for k, v := range r.CustomHeaders {
-				rc.CustomHeaders[k] = v
-			}
-		}
-		result[i] = &rc
+		result[i] = cloneRule(r)
 	}
 	return result
 }
@@ -217,11 +229,7 @@ func (m *Manager) GetRule(id string) (*Rule, error) {
 
 	for _, r := range m.config.Rules {
 		if r.ID == id {
-			rc := *r
-			if r.Domains != nil {
-				rc.Domains = append([]string(nil), r.Domains...)
-			}
-			return &rc, nil
+			return cloneRule(r), nil
 		}
 	}
 	return nil, fmt.Errorf("rule %q not found", id)
@@ -289,6 +297,67 @@ func (m *Manager) SaveRule(r *Rule) (*Rule, error) {
 		r.Protocol = ProtocolBoth
 	}
 
+	// Access Control Defaults
+	if len(r.AllowedCountries) == 0 {
+		r.AllowedCountries = []string{"ALL"}
+	} else {
+		clean := make([]string, 0, len(r.AllowedCountries))
+		for _, c := range r.AllowedCountries {
+			if c = strings.ToUpper(strings.TrimSpace(c)); c != "" {
+				clean = append(clean, c)
+			}
+		}
+		if len(clean) == 0 {
+			clean = []string{"ALL"}
+		}
+		r.AllowedCountries = clean
+	}
+
+	if len(r.DeniedCountries) == 0 {
+		r.DeniedCountries = []string{"NONE"}
+	} else {
+		clean := make([]string, 0, len(r.DeniedCountries))
+		for _, c := range r.DeniedCountries {
+			if c = strings.ToUpper(strings.TrimSpace(c)); c != "" {
+				clean = append(clean, c)
+			}
+		}
+		if len(clean) == 0 {
+			clean = []string{"NONE"}
+		}
+		r.DeniedCountries = clean
+	}
+
+	if len(r.AllowedIPAddresses) == 0 {
+		r.AllowedIPAddresses = []string{"ALL"}
+	} else {
+		clean := make([]string, 0, len(r.AllowedIPAddresses))
+		for _, a := range r.AllowedIPAddresses {
+			if a = strings.TrimSpace(a); a != "" {
+				clean = append(clean, a)
+			}
+		}
+		if len(clean) == 0 {
+			clean = []string{"ALL"}
+		}
+		r.AllowedIPAddresses = clean
+	}
+
+	if len(r.DeniedIPAddresses) == 0 {
+		r.DeniedIPAddresses = []string{"NONE"}
+	} else {
+		clean := make([]string, 0, len(r.DeniedIPAddresses))
+		for _, a := range r.DeniedIPAddresses {
+			if a = strings.TrimSpace(a); a != "" {
+				clean = append(clean, a)
+			}
+		}
+		if len(clean) == 0 {
+			clean = []string{"NONE"}
+		}
+		r.DeniedIPAddresses = clean
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -327,8 +396,7 @@ func (m *Manager) SaveRule(r *Rule) (*Rule, error) {
 	}
 	m.rebuildHandlersLocked()
 
-	rc := *savedRule
-	return &rc, nil
+	return cloneRule(savedRule), nil
 }
 
 // DeleteRule removes a rule by ID.

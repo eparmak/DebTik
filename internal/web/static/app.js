@@ -20482,6 +20482,21 @@ function renderProxyRules(rules) {
     const backendList = r.backends?.length ? r.backends.filter(b => b.enabled !== false) : [{url:r.target_url}];
     const targetSummary = backendList.length > 1 ? `${backendList.length} backends · ${r.balance_mode === 'failover' ? 'Failover' : 'Round robin'}` : (backendList[0]?.url || r.target_url || '');
 
+    const hasGeoPolicy = (r.allowed_countries && r.allowed_countries.length > 0 && !r.allowed_countries.includes('ALL')) || (r.denied_countries && r.denied_countries.length > 0 && !r.denied_countries.includes('NONE'));
+    const hasIPPolicy = (r.allowed_ip_addresses && r.allowed_ip_addresses.length > 0 && !r.allowed_ip_addresses.includes('ALL')) || (r.denied_ip_addresses && r.denied_ip_addresses.length > 0 && !r.denied_ip_addresses.includes('NONE'));
+
+    let secBadges = '';
+    if (hasGeoPolicy) {
+      const gAllow = (r.allowed_countries || ['ALL']).join(',');
+      const gDeny = (r.denied_countries || ['NONE']).join(',');
+      secBadges += `<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-mono bg-indigo-950/70 text-indigo-300 border border-indigo-800/40 mr-1" title="Geo-Location Policy: Allow ${escapeHtml(gAllow)}, Deny ${escapeHtml(gDeny)}">🌍 ${escapeHtml(gAllow !== 'ALL' ? gAllow : 'ALL')}${gDeny !== 'NONE' ? ' ⛔' + escapeHtml(gDeny) : ''}</span>`;
+    }
+    if (hasIPPolicy) {
+      const ipAllow = (r.allowed_ip_addresses || ['ALL']).join(',');
+      const ipDeny = (r.denied_ip_addresses || ['NONE']).join(',');
+      secBadges += `<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-mono bg-teal-950/70 text-teal-300 border border-teal-800/40" title="IP Policy: Allow ${escapeHtml(ipAllow)}, Deny ${escapeHtml(ipDeny)}">🛡️ ${escapeHtml(ipAllow !== 'ALL' ? ipAllow : 'ALL')}${ipDeny !== 'NONE' ? ' ⛔' + escapeHtml(ipDeny) : ''}</span>`;
+    }
+
     return `
       <tr class="hover:bg-slate-800/40 transition">
         <td class="py-3 px-4">
@@ -20492,6 +20507,7 @@ function renderProxyRules(rules) {
         <td class="py-3 px-4">
           <div class="font-bold text-white text-xs">${escapeHtml(r.name || 'Unnamed Rule')}</div>
           ${r.comment ? `<div class="text-[10px] text-slate-400 font-sans truncate max-w-[200px]">${escapeHtml(r.comment)}</div>` : ''}
+          ${secBadges ? `<div class="mt-1 flex flex-wrap gap-1">${secBadges}</div>` : ''}
         </td>
         <td class="py-3 px-4 flex flex-wrap gap-1 items-center max-w-xs">
           ${domainsStr}
@@ -20593,6 +20609,10 @@ function openAddProxyRuleModal() {
   document.getElementById('proxy-rule-http-to-https').checked = false;
   document.getElementById('proxy-rule-preserve-host').checked = false;
   document.getElementById('proxy-rule-insecure-tls').checked = false;
+  document.getElementById('proxy-rule-allowed-countries').value = 'ALL';
+  document.getElementById('proxy-rule-denied-countries').value = 'NONE';
+  document.getElementById('proxy-rule-allowed-ips').value = 'ALL';
+  document.getElementById('proxy-rule-denied-ips').value = 'NONE';
   document.getElementById('proxy-rule-enabled').checked = true;
   document.getElementById('proxy-rule-comment').value = '';
 
@@ -20629,6 +20649,10 @@ function openEditProxyRuleModal(id) {
   document.getElementById('proxy-rule-http-to-https').checked = !!rule.http_to_https;
   document.getElementById('proxy-rule-preserve-host').checked = !!rule.preserve_host;
   document.getElementById('proxy-rule-insecure-tls').checked = !!rule.insecure_tls;
+  document.getElementById('proxy-rule-allowed-countries').value = (rule.allowed_countries && rule.allowed_countries.length > 0) ? rule.allowed_countries.join(', ') : 'ALL';
+  document.getElementById('proxy-rule-denied-countries').value = (rule.denied_countries && rule.denied_countries.length > 0) ? rule.denied_countries.join(', ') : 'NONE';
+  document.getElementById('proxy-rule-allowed-ips').value = (rule.allowed_ip_addresses && rule.allowed_ip_addresses.length > 0) ? rule.allowed_ip_addresses.join(', ') : 'ALL';
+  document.getElementById('proxy-rule-denied-ips').value = (rule.denied_ip_addresses && rule.denied_ip_addresses.length > 0) ? rule.denied_ip_addresses.join(', ') : 'NONE';
   document.getElementById('proxy-rule-enabled').checked = rule.enabled !== false;
   document.getElementById('proxy-rule-comment').value = rule.comment || '';
 
@@ -20669,12 +20693,40 @@ async function saveProxyRule(event) {
   const httpToHttps = document.getElementById('proxy-rule-http-to-https').checked;
   const preserveHost = document.getElementById('proxy-rule-preserve-host').checked;
   const insecureTLS = document.getElementById('proxy-rule-insecure-tls').checked;
+  const rawAllowedCountries = document.getElementById('proxy-rule-allowed-countries')?.value.trim() || 'ALL';
+  const rawDeniedCountries = document.getElementById('proxy-rule-denied-countries')?.value.trim() || 'NONE';
+  const rawAllowedIPs = document.getElementById('proxy-rule-allowed-ips')?.value.trim() || 'ALL';
+  const rawDeniedIPs = document.getElementById('proxy-rule-denied-ips')?.value.trim() || 'NONE';
   const enabled = document.getElementById('proxy-rule-enabled').checked;
   const comment = document.getElementById('proxy-rule-comment').value.trim();
 
   let domains = [];
   if (rawDomains && rawDomains !== '*') {
     domains = rawDomains.split(',').map(d => d.trim()).filter(d => d.length > 0);
+  }
+
+  let allowedCountries = ['ALL'];
+  if (rawAllowedCountries && rawAllowedCountries.toUpperCase() !== 'ALL') {
+    allowedCountries = rawAllowedCountries.split(',').map(c => c.trim().toUpperCase()).filter(c => c.length > 0);
+    if (allowedCountries.length === 0) allowedCountries = ['ALL'];
+  }
+
+  let deniedCountries = ['NONE'];
+  if (rawDeniedCountries && rawDeniedCountries.toUpperCase() !== 'NONE') {
+    deniedCountries = rawDeniedCountries.split(',').map(c => c.trim().toUpperCase()).filter(c => c.length > 0);
+    if (deniedCountries.length === 0) deniedCountries = ['NONE'];
+  }
+
+  let allowedIPs = ['ALL'];
+  if (rawAllowedIPs && rawAllowedIPs.toUpperCase() !== 'ALL') {
+    allowedIPs = rawAllowedIPs.split(',').map(a => a.trim()).filter(a => a.length > 0);
+    if (allowedIPs.length === 0) allowedIPs = ['ALL'];
+  }
+
+  let deniedIPs = ['NONE'];
+  if (rawDeniedIPs && rawDeniedIPs.toUpperCase() !== 'NONE') {
+    deniedIPs = rawDeniedIPs.split(',').map(a => a.trim()).filter(a => a.length > 0);
+    if (deniedIPs.length === 0) deniedIPs = ['NONE'];
   }
 
   const payload = {
@@ -20692,6 +20744,10 @@ async function saveProxyRule(event) {
     http_to_https: httpToHttps,
     preserve_host: preserveHost,
     insecure_tls: insecureTLS,
+    allowed_countries: allowedCountries,
+    denied_countries: deniedCountries,
+    allowed_ip_addresses: allowedIPs,
+    denied_ip_addresses: deniedIPs,
     enabled,
     comment
   };

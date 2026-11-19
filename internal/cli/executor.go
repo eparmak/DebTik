@@ -8303,7 +8303,7 @@ func (e *Executor) handleIPReverseProxy(parts []string, user *auth.PublicUser) s
 		}
 		out.WriteString(fmt.Sprintf("Flags: X - disabled\nReverse Proxy Master: %s | HTTP Port: %d | HTTPS Port: %d\n", stateStr, cfg.HTTPPort, cfg.HTTPSPort))
 
-		tbl := NewTable("Flags", "Name", "Domains", "Path", "Target", "Proto", "SSL Cert", "Requests")
+		tbl := NewTable("Flags", "Name", "Domains", "Path", "Target", "Proto", "SSL Cert", "Access Control", "Requests")
 		for _, r := range rules {
 			flag := " "
 			if !r.Enabled {
@@ -8317,8 +8317,40 @@ func (e *Executor) handleIPReverseProxy(parts []string, user *auth.PublicUser) s
 			if cert == "" {
 				cert = "none"
 			}
+
+			// Format Access Control summary
+			var aclParts []string
+			geoAllow := strings.Join(r.AllowedCountries, ",")
+			if geoAllow == "" {
+				geoAllow = "ALL"
+			}
+			geoDeny := strings.Join(r.DeniedCountries, ",")
+			if geoDeny == "" {
+				geoDeny = "NONE"
+			}
+			if geoAllow != "ALL" || geoDeny != "NONE" {
+				aclParts = append(aclParts, fmt.Sprintf("Geo:[+%s -%s]", geoAllow, geoDeny))
+			}
+
+			ipAllow := strings.Join(r.AllowedIPAddresses, ",")
+			if ipAllow == "" {
+				ipAllow = "ALL"
+			}
+			ipDeny := strings.Join(r.DeniedIPAddresses, ",")
+			if ipDeny == "" {
+				ipDeny = "NONE"
+			}
+			if ipAllow != "ALL" || ipDeny != "NONE" {
+				aclParts = append(aclParts, fmt.Sprintf("IP:[+%s -%s]", ipAllow, ipDeny))
+			}
+
+			aclSummary := "Default (ALL)"
+			if len(aclParts) > 0 {
+				aclSummary = strings.Join(aclParts, " ")
+			}
+
 			reqCount := fmt.Sprintf("%d", r.Stats.Requests)
-			tbl.AddRow(flag, r.Name, doms, r.Path, r.TargetURL, r.Protocol, cert, reqCount)
+			tbl.AddRow(flag, r.Name, doms, r.Path, r.TargetURL, r.Protocol, cert, aclSummary, reqCount)
 		}
 		out.WriteString(tbl.String())
 		return out.String()
@@ -8348,7 +8380,7 @@ func (e *Executor) handleIPReverseProxy(parts []string, user *auth.PublicUser) s
 			target = params["target-url"]
 		}
 		if name == "" || target == "" {
-			return ColorRed + "Usage: /ip reverse-proxy add name=<name> target=<url> [domains=d1,d2] [path=<path>] [protocol=http|https|both] [certificate=<cert>] [strip-path=yes|no] [http-to-https=yes|no]\n" + ColorReset
+			return ColorRed + "Usage: /ip reverse-proxy add name=<name> target=<url> [domains=d1,d2] [path=<path>] [protocol=http|https|both] [certificate=<cert>] [strip-path=yes|no] [http-to-https=yes|no] [allowed-countries=ALL|c1,c2] [denied-countries=NONE|c1,c2] [allowed-address-list=ALL|list] [denied-address-list=NONE|list]\n" + ColorReset
 		}
 
 		var domains []string
@@ -8374,23 +8406,212 @@ func (e *Executor) handleIPReverseProxy(parts []string, user *auth.PublicUser) s
 		httpToHttps := (params["http-to-https"] == "yes" || params["http-to-https"] == "true")
 		insecureTLS := (params["insecure-tls"] == "yes" || params["insecure-tls"] == "true")
 
+		var allowedCountries []string
+		if acStr, ok := params["allowed-countries"]; ok {
+			for _, c := range strings.Split(acStr, ",") {
+				if c = strings.ToUpper(strings.TrimSpace(c)); c != "" {
+					allowedCountries = append(allowedCountries, c)
+				}
+			}
+		}
+		if len(allowedCountries) == 0 {
+			allowedCountries = []string{"ALL"}
+		}
+
+		var deniedCountries []string
+		if dcStr, ok := params["denied-countries"]; ok {
+			for _, c := range strings.Split(dcStr, ",") {
+				if c = strings.ToUpper(strings.TrimSpace(c)); c != "" {
+					deniedCountries = append(deniedCountries, c)
+				}
+			}
+		}
+		if len(deniedCountries) == 0 {
+			deniedCountries = []string{"NONE"}
+		}
+
+		var allowedIPs []string
+		if aipStr, ok := params["allowed-address-list"]; ok {
+			for _, a := range strings.Split(aipStr, ",") {
+				if a = strings.TrimSpace(a); a != "" {
+					allowedIPs = append(allowedIPs, a)
+				}
+			}
+		} else if aipStr, ok := params["allowed-ip"]; ok {
+			for _, a := range strings.Split(aipStr, ",") {
+				if a = strings.TrimSpace(a); a != "" {
+					allowedIPs = append(allowedIPs, a)
+				}
+			}
+		}
+		if len(allowedIPs) == 0 {
+			allowedIPs = []string{"ALL"}
+		}
+
+		var deniedIPs []string
+		if dipStr, ok := params["denied-address-list"]; ok {
+			for _, a := range strings.Split(dipStr, ",") {
+				if a = strings.TrimSpace(a); a != "" {
+					deniedIPs = append(deniedIPs, a)
+				}
+			}
+		} else if dipStr, ok := params["denied-ip"]; ok {
+			for _, a := range strings.Split(dipStr, ",") {
+				if a = strings.TrimSpace(a); a != "" {
+					deniedIPs = append(deniedIPs, a)
+				}
+			}
+		}
+		if len(deniedIPs) == 0 {
+			deniedIPs = []string{"NONE"}
+		}
+
 		rule, err := e.proxyMgr.SaveRule(&reverseproxy.Rule{
-			Name:        name,
-			Enabled:     true,
-			Domains:     domains,
-			Path:        pfx,
-			TargetURL:   target,
-			StripPath:   stripPath,
-			Protocol:    proto,
-			Certificate: params["certificate"],
-			HTTPToHTTPS: httpToHttps,
-			InsecureTLS: insecureTLS,
-			Comment:     params["comment"],
+			Name:               name,
+			Enabled:            true,
+			Domains:            domains,
+			Path:               pfx,
+			TargetURL:          target,
+			StripPath:          stripPath,
+			Protocol:           proto,
+			Certificate:        params["certificate"],
+			HTTPToHTTPS:        httpToHttps,
+			InsecureTLS:        insecureTLS,
+			AllowedCountries:   allowedCountries,
+			DeniedCountries:    deniedCountries,
+			AllowedIPAddresses: allowedIPs,
+			DeniedIPAddresses:  deniedIPs,
+			Comment:            params["comment"],
 		})
 		if err != nil {
 			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
 		}
 		return ColorGreen + fmt.Sprintf("Proxy rule %q (ID: %s) added successfully.\n", rule.Name, rule.ID) + ColorReset
+
+	case "set":
+		if len(parts) < 2 {
+			return ColorRed + "Usage: /ip reverse-proxy set <id> [name=<name>] [target=<url>] [domains=d1,d2] [path=<path>] [protocol=http|https|both] [certificate=<cert>] [strip-path=yes|no] [http-to-https=yes|no] [allowed-countries=ALL|c1,c2] [denied-countries=NONE|c1,c2] [allowed-address-list=ALL|list/ip] [denied-address-list=NONE|list/ip]\n" + ColorReset
+		}
+		id := parts[1]
+		rule, err := e.proxyMgr.GetRule(id)
+		if err != nil {
+			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+		}
+		_, params := parseArgs(parts[2:])
+		if val, ok := params["name"]; ok && val != "" {
+			rule.Name = val
+		}
+		if val, ok := params["target"]; ok && val != "" {
+			rule.TargetURL = val
+		} else if val, ok := params["target-url"]; ok && val != "" {
+			rule.TargetURL = val
+		}
+		if dStr, ok := params["domains"]; ok {
+			var doms []string
+			for _, d := range strings.Split(dStr, ",") {
+				if d = strings.TrimSpace(d); d != "" {
+					doms = append(doms, d)
+				}
+			}
+			rule.Domains = doms
+		}
+		if val, ok := params["path"]; ok {
+			rule.Path = val
+		}
+		if val, ok := params["protocol"]; ok {
+			rule.Protocol = val
+		}
+		if val, ok := params["certificate"]; ok {
+			rule.Certificate = val
+		}
+		if val, ok := params["strip-path"]; ok {
+			rule.StripPath = (val == "yes" || val == "true")
+		}
+		if val, ok := params["http-to-https"]; ok {
+			rule.HTTPToHTTPS = (val == "yes" || val == "true")
+		}
+		if val, ok := params["insecure-tls"]; ok {
+			rule.InsecureTLS = (val == "yes" || val == "true")
+		}
+		if val, ok := params["comment"]; ok {
+			rule.Comment = val
+		}
+		if val, ok := params["allowed-countries"]; ok {
+			var ac []string
+			for _, c := range strings.Split(val, ",") {
+				if c = strings.ToUpper(strings.TrimSpace(c)); c != "" {
+					ac = append(ac, c)
+				}
+			}
+			if len(ac) == 0 {
+				ac = []string{"ALL"}
+			}
+			rule.AllowedCountries = ac
+		}
+		if val, ok := params["denied-countries"]; ok {
+			var dc []string
+			for _, c := range strings.Split(val, ",") {
+				if c = strings.ToUpper(strings.TrimSpace(c)); c != "" {
+					dc = append(dc, c)
+				}
+			}
+			if len(dc) == 0 {
+				dc = []string{"NONE"}
+			}
+			rule.DeniedCountries = dc
+		}
+		if val, ok := params["allowed-address-list"]; ok {
+			var aip []string
+			for _, a := range strings.Split(val, ",") {
+				if a = strings.TrimSpace(a); a != "" {
+					aip = append(aip, a)
+				}
+			}
+			if len(aip) == 0 {
+				aip = []string{"ALL"}
+			}
+			rule.AllowedIPAddresses = aip
+		} else if val, ok := params["allowed-ip"]; ok {
+			var aip []string
+			for _, a := range strings.Split(val, ",") {
+				if a = strings.TrimSpace(a); a != "" {
+					aip = append(aip, a)
+				}
+			}
+			if len(aip) == 0 {
+				aip = []string{"ALL"}
+			}
+			rule.AllowedIPAddresses = aip
+		}
+		if val, ok := params["denied-address-list"]; ok {
+			var dip []string
+			for _, a := range strings.Split(val, ",") {
+				if a = strings.TrimSpace(a); a != "" {
+					dip = append(dip, a)
+				}
+			}
+			if len(dip) == 0 {
+				dip = []string{"NONE"}
+			}
+			rule.DeniedIPAddresses = dip
+		} else if val, ok := params["denied-ip"]; ok {
+			var dip []string
+			for _, a := range strings.Split(val, ",") {
+				if a = strings.TrimSpace(a); a != "" {
+					dip = append(dip, a)
+				}
+			}
+			if len(dip) == 0 {
+				dip = []string{"NONE"}
+			}
+			rule.DeniedIPAddresses = dip
+		}
+
+		updated, err := e.proxyMgr.SaveRule(rule)
+		if err != nil {
+			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("Rule %q updated successfully.\n", updated.ID) + ColorReset
 
 	case "remove", "delete":
 		if len(parts) < 2 {

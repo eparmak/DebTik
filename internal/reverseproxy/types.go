@@ -42,8 +42,12 @@ type Rule struct {
 	Protocol      string            `json:"protocol"`                 // "http", "https", "both"
 	Certificate   string            `json:"certificate,omitempty"`    // Certificate name from CertManager for TLS/HTTPS
 	HTTPToHTTPS   bool              `json:"http_to_https"`            // Auto-redirect HTTP to HTTPS for this rule
-	InsecureTLS   bool              `json:"insecure_tls"`             // Skip TLS verification for backend HTTPS targets
-	CustomHeaders map[string]string `json:"custom_headers,omitempty"` // Custom HTTP headers to inject
+	InsecureTLS        bool              `json:"insecure_tls"`             // Skip TLS verification for backend HTTPS targets
+	AllowedCountries   []string          `json:"allowed_countries,omitempty"`    // ISO country codes (e.g. ["GR", "CY"]) or ["ALL"]
+	DeniedCountries    []string          `json:"denied_countries,omitempty"`     // ISO country codes (e.g. ["TR", "RU"]) or ["NONE"]
+	AllowedIPAddresses []string          `json:"allowed_ip_addresses,omitempty"` // IPs, CIDRs, or Address List names or ["ALL"]
+	DeniedIPAddresses  []string          `json:"denied_ip_addresses,omitempty"`  // IPs, CIDRs, or Address List names or ["NONE"]
+	CustomHeaders      map[string]string `json:"custom_headers,omitempty"` // Custom HTTP headers to inject
 	Comment       string            `json:"comment,omitempty"`        // User description
 	CreatedAt     time.Time         `json:"created_at"`
 	UpdatedAt     time.Time         `json:"updated_at"`

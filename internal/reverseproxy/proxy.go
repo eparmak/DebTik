@@ -333,6 +333,16 @@ func NewProxyHandler(rule *Rule, onStats func(reqDelta, rxDelta, txDelta uint64)
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Access Control Check (Geo Location & IP / Address List)
+		if allowed, reason := CheckRuleAccess(rule, r); !allowed {
+			clientIP := ExtractClientIP(r)
+			logging.Log("proxy,warning", "Reverse proxy access denied for client %s to rule %q: %s", clientIP, rule.Name, reason)
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = fmt.Fprintf(w, "<!DOCTYPE html><html><head><title>403 Forbidden - DebTik</title><style>body{font-family:system-ui,-apple-system,sans-serif;background:#0f172a;color:#f8fafc;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;} .card{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:32px;max-width:520px;text-align:center;box-shadow:0 10px 25px -5px rgba(0,0,0,0.5);} h1{color:#f59e0b;margin-top:0;font-size:24px;} p{color:#94a3b8;line-height:1.6;font-size:14px;} .reason{background:#0f172a;border:1px solid #334155;padding:8px 12px;border-radius:6px;color:#f87171;font-family:monospace;font-size:12px;margin-top:16px;text-align:left;word-break:break-all;}</style></head><body><div class=\"card\"><h1>403 Forbidden</h1><p><strong>Access Denied:</strong> Your request has been blocked by the DebTik Reverse Proxy security policy.</p><div class=\"reason\">%s</div><p style=\"margin-top:20px;\"><small style=\"color:#64748b;\">Rule: %s &middot; Target: %s</small></p></div></body></html>", html.EscapeString(reason), html.EscapeString(rule.Name), html.EscapeString(rule.TargetURL))
+			return
+		}
+
 		backend := selectedBackend()
 		r = r.WithContext(context.WithValue(r.Context(), backendContextKey{}, backend))
 		cw := &countingResponseWriter{ResponseWriter: w, statusCode: http.StatusOK}

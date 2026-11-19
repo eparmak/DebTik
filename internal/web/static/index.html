@@ -14827,6 +14827,48 @@
           </label>
         </div>
 
+        <!-- Geo Location & Address List Security Policy -->
+        <div class="rounded-xl border border-slate-800 bg-slate-950/40 p-3 space-y-3">
+          <div class="flex items-center gap-2">
+            <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+            <h4 class="text-xs font-bold text-white uppercase tracking-wider">Access Control &amp; Geo-Location</h4>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">
+                Allowed Countries <span class="text-[10px] text-emerald-400 font-normal">(Default: ALL)</span>
+              </label>
+              <input type="text" id="proxy-rule-allowed-countries" value="ALL" placeholder="ALL or GR, CY, DE" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-violet-500">
+              <p class="text-[10px] text-slate-500 mt-1">ISO country codes or ALL. Local LAN is always preserved.</p>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">
+                Denied Countries <span class="text-[10px] text-rose-400 font-normal">(Default: NONE)</span>
+              </label>
+              <input type="text" id="proxy-rule-denied-countries" value="NONE" placeholder="NONE or TR, RU" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-violet-500">
+              <p class="text-[10px] text-slate-500 mt-1">ISO country codes to block (e.g. TR, RU, CN).</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">
+                Allowed IP Address <span class="text-[10px] text-emerald-400 font-normal">(Default: ALL)</span>
+              </label>
+              <input type="text" id="proxy-rule-allowed-ips" value="ALL" placeholder="ALL or 192.168.1.0/24, LAN_Subnets" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-violet-500">
+              <p class="text-[10px] text-slate-500 mt-1">IPs, CIDRs, Address List names, or ALL.</p>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-1">
+                Denied IP Address <span class="text-[10px] text-rose-400 font-normal">(Default: NONE)</span>
+              </label>
+              <input type="text" id="proxy-rule-denied-ips" value="NONE" placeholder="NONE or 10.0.0.99, Bad_Actors" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-violet-500">
+              <p class="text-[10px] text-slate-500 mt-1">IPs, CIDRs, or Address Lists to reject (403).</p>
+            </div>
+          </div>
+        </div>
+
         <div>
           <label class="block text-xs font-semibold text-slate-300 mb-1">Description / Comment</label>
           <input type="text" id="proxy-rule-comment" placeholder="Optional notes for this route" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-500">
