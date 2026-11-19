@@ -83,7 +83,19 @@ func (sm *ServerManager) load() error {
 	for _, n := range store.Networks {
 		sm.networks[n.ID] = n
 	}
+	seenIP := make(map[string]bool)
+	seenMAC := make(map[string]bool)
 	for _, l := range store.StaticLeases {
+		ip := strings.TrimSpace(l.Address)
+		mac := strings.ToLower(strings.TrimSpace(l.MACAddress))
+		if ip != "" && mac != "" && !l.Disabled {
+			if seenIP[ip] || seenMAC[mac] {
+				log.Printf("[DHCPServer] Dropping duplicate static lease from store: IP=%s MAC=%s (id=%s)", ip, mac, l.ID)
+				continue
+			}
+			seenIP[ip] = true
+			seenMAC[mac] = true
+		}
 		sm.staticLeases[l.ID] = l
 	}
 	for _, o := range store.Options {
@@ -354,6 +366,8 @@ func (sm *ServerManager) applyDnsmasqConfigLocked() (result error) {
 
 	// Static Leases & Reservations
 	sb.WriteString("# --- Static Leases & Reservations ---\n")
+	seenIPs := make(map[string]bool)
+	seenMACs := make(map[string]bool)
 	for _, l := range sm.staticLeases {
 		if l.Disabled {
 			continue
@@ -365,6 +379,12 @@ func (sm *ServerManager) applyDnsmasqConfigLocked() (result error) {
 			hostname = "reserved"
 		}
 		if mac != "" && ip != "" {
+			if seenIPs[ip] || seenMACs[mac] {
+				log.Printf("[DHCPServer] Skipping duplicate static lease IP=%s MAC=%s (id=%s)", ip, mac, l.ID)
+				continue
+			}
+			seenIPs[ip] = true
+			seenMACs[mac] = true
 			sb.WriteString(fmt.Sprintf("dhcp-host=%s,%s,%s,infinite\n", mac, ip, hostname))
 		}
 	}
@@ -689,16 +709,35 @@ func (sm *ServerManager) SaveStaticLease(lease DHCPLease) (DHCPLease, error) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 
-	if lease.ID == "" {
-		lease.ID = fmt.Sprintf("static-%d", time.Now().UnixNano())
-	}
 	if lease.MACAddress == "" || lease.Address == "" {
 		return lease, fmt.Errorf("both MAC address and IP address are required")
 	}
 
-	lease.MACAddress = strings.ToLower(lease.MACAddress)
+	lease.MACAddress = strings.ToLower(strings.TrimSpace(lease.MACAddress))
+	lease.Address = strings.TrimSpace(lease.Address)
 	lease.Dynamic = false
 	lease.Status = "static"
+
+	if lease.ID == "" {
+		for id, existing := range sm.staticLeases {
+			if strings.EqualFold(existing.MACAddress, lease.MACAddress) {
+				lease.ID = id
+				break
+			}
+		}
+		if lease.ID == "" {
+			lease.ID = fmt.Sprintf("static-%d", time.Now().UnixNano())
+		}
+	}
+
+	// Validate duplicate IP across different MACs
+	for id, existing := range sm.staticLeases {
+		if id != lease.ID && !existing.Disabled {
+			if existing.Address == lease.Address {
+				return lease, fmt.Errorf("a static lease with IP address %s already exists (%s)", lease.Address, existing.MACAddress)
+			}
+		}
+	}
 
 	sm.staticLeases[lease.ID] = lease
 	if err := sm.saveLocked(); err != nil {
@@ -709,11 +748,23 @@ func (sm *ServerManager) SaveStaticLease(lease DHCPLease) (DHCPLease, error) {
 	return lease, nil
 }
 
-func (sm *ServerManager) DeleteStaticLease(id string) error {
+func (sm *ServerManager) DeleteStaticLease(target string) error {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 
-	delete(sm.staticLeases, id)
+	target = strings.TrimSpace(target)
+	if _, ok := sm.staticLeases[target]; ok {
+		delete(sm.staticLeases, target)
+	} else {
+		targetLower := strings.ToLower(target)
+		for id, l := range sm.staticLeases {
+			if l.Address == target || strings.ToLower(l.MACAddress) == targetLower {
+				delete(sm.staticLeases, id)
+				break
+			}
+		}
+	}
+
 	if err := sm.saveLocked(); err != nil {
 		return err
 	}
