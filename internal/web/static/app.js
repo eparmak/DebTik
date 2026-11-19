@@ -17349,6 +17349,7 @@ function renderNeighborSettingsBadge() {
   if (statusEl) {
     if (st.enabled) {
       const protos = [];
+      if (st.mndp_enabled) protos.push('MNDP');
       if (st.lldp_enabled) protos.push('LLDP');
       if (st.cdp_enabled) protos.push('CDP');
       statusEl.className = 'text-xl font-bold font-mono mt-1 text-emerald-400';
@@ -17368,14 +17369,18 @@ function renderNeighbors() {
   const elTotal = document.getElementById('neighbor-stat-total');
   if (elTotal) elTotal.innerText = neighbors.length;
 
+  let mndpCount = 0;
   let lldpCount = 0;
   let cdpCount = 0;
   neighbors.forEach(n => {
     const p = (n.protocol || '').toUpperCase();
+    if (p.includes('MNDP')) mndpCount++;
     if (p.includes('LLDP')) lldpCount++;
     if (p.includes('CDP')) cdpCount++;
   });
 
+  const elMndp = document.getElementById('neighbor-stat-mndp');
+  if (elMndp) elMndp.innerText = mndpCount;
   const elLldp = document.getElementById('neighbor-stat-lldp');
   if (elLldp) elLldp.innerText = lldpCount;
   const elCdp = document.getElementById('neighbor-stat-cdp');
@@ -17397,7 +17402,7 @@ function filterNeighborsTable() {
   const neighbors = state.neighbors || [];
   const filtered = neighbors.filter(n => {
     if (!query) return true;
-    const matchStr = `${n.interface} ${n.protocol} ${n.system_name} ${n.port_id} ${n.management_ip} ${n.chassis_id} ${n.system_description} ${(n.capabilities || []).join(' ')}`.toLowerCase();
+    const matchStr = `${n.interface} ${n.protocol} ${n.system_name} ${n.port_id} ${n.management_ip} ${n.chassis_id} ${n.board || ''} ${n.system_description} ${(n.capabilities || []).join(' ')}`.toLowerCase();
     return matchStr.includes(query);
   });
 
@@ -17409,13 +17414,16 @@ function filterNeighborsTable() {
   if (empty) empty.classList.add('hidden');
 
   tbody.innerHTML = filtered.map(n => {
+    const isMNDP = (n.protocol || '').toUpperCase().includes('MNDP');
     const isLLDP = (n.protocol || '').toUpperCase().includes('LLDP');
     const isCDP = (n.protocol || '').toUpperCase().includes('CDP');
-    const protoBadge = isLLDP
-      ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">LLDP</span>'
-      : isCDP
-        ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20">CDP</span>'
-        : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-700">${escapeHtml(n.protocol || 'OTHER')}</span>`;
+    const protoBadge = isMNDP
+      ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-500/10 text-purple-400 border border-purple-500/20">MNDP</span>'
+      : isLLDP
+        ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">LLDP</span>'
+        : isCDP
+          ? '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20">CDP</span>'
+          : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-700">${escapeHtml(n.protocol || 'OTHER')}</span>`;
 
     const caps = (n.capabilities || []).map(c =>
       `<span class="px-1.5 py-0.2 rounded text-[9px] bg-slate-800 text-slate-300 border border-slate-700">${escapeHtml(c)}</span>`
@@ -17423,6 +17431,7 @@ function filterNeighborsTable() {
 
     const mgmtIP = n.management_ip ? `<span class="text-emerald-400 font-semibold">${escapeHtml(n.management_ip)}</span>` : '<span class="text-slate-600">-</span>';
     const sysName = n.system_name ? `<span class="text-white font-semibold">${escapeHtml(n.system_name)}</span>` : '<span class="text-slate-500 italic">Unknown</span>';
+    const boardTag = n.board ? `<span class="px-1.5 py-0.2 rounded text-[9px] bg-purple-950/40 text-purple-300 border border-purple-800/40 font-mono ml-1.5">${escapeHtml(n.board)}</span>` : '';
     const portId = n.port_id ? `<span class="text-sky-300">${escapeHtml(n.port_id)}</span>` : '<span class="text-slate-600">-</span>';
 
     return `
@@ -17430,7 +17439,7 @@ function filterNeighborsTable() {
         <td class="py-2.5 px-3 font-bold text-white">${escapeHtml(n.interface)}</td>
         <td class="py-2.5 px-3">${protoBadge}</td>
         <td class="py-2.5 px-3">
-          <div>${sysName}</div>
+          <div class="flex items-center flex-wrap gap-1">${sysName}${boardTag}</div>
           ${n.system_description ? `<div class="text-[10px] text-slate-500 truncate max-w-xs" title="${escapeHtml(n.system_description)}">${escapeHtml(n.system_description)}</div>` : ''}
         </td>
         <td class="py-2.5 px-3">
@@ -17453,9 +17462,11 @@ function filterNeighborsTable() {
 }
 
 function openNeighborSettingsModal() {
-  const st = state.neighborSettings || { enabled: true, lldp_enabled: true, cdp_enabled: true, receive_only: false, discover_interface_list: 'all' };
+  const st = state.neighborSettings || { enabled: true, lldp_enabled: true, cdp_enabled: true, mndp_enabled: true, receive_only: false, discover_interface_list: 'all' };
   const chkEn = document.getElementById('neighbor-set-enabled');
   if (chkEn) chkEn.checked = !!st.enabled;
+  const chkMndp = document.getElementById('neighbor-set-mndp');
+  if (chkMndp) chkMndp.checked = st.mndp_enabled !== false;
   const chkLldp = document.getElementById('neighbor-set-lldp');
   if (chkLldp) chkLldp.checked = st.lldp_enabled !== false;
   const chkCdp = document.getElementById('neighbor-set-cdp');
@@ -17477,6 +17488,7 @@ function closeNeighborSettingsModal() {
 async function submitNeighborSettings(e) {
   e.preventDefault();
   const enabled = document.getElementById('neighbor-set-enabled')?.checked ?? true;
+  const mndpEnabled = document.getElementById('neighbor-set-mndp')?.checked ?? true;
   const lldpEnabled = document.getElementById('neighbor-set-lldp')?.checked ?? true;
   const cdpEnabled = document.getElementById('neighbor-set-cdp')?.checked ?? true;
   const receiveOnly = document.getElementById('neighbor-set-receive-only')?.checked ?? false;
@@ -17488,6 +17500,7 @@ async function submitNeighborSettings(e) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         enabled,
+        mndp_enabled: mndpEnabled,
         lldp_enabled: lldpEnabled,
         cdp_enabled: cdpEnabled,
         receive_only: receiveOnly,
@@ -17528,12 +17541,22 @@ function openNeighborDetailsModal(id) {
       </div>
       <div class="flex justify-between items-center border-b border-slate-800/80 pb-2">
         <span class="text-slate-400">Discovery Protocol:</span>
-        <span class="text-cyan-400 font-bold">${escapeHtml(neighbor.protocol)}</span>
+        <span class="text-purple-400 font-bold">${escapeHtml(neighbor.protocol)}</span>
       </div>
       <div class="flex justify-between items-center border-b border-slate-800/80 pb-2">
         <span class="text-slate-400">System Name:</span>
         <span class="text-white font-bold">${escapeHtml(neighbor.system_name || '-')}</span>
       </div>
+      ${neighbor.board ? `
+      <div class="flex justify-between items-center border-b border-slate-800/80 pb-2">
+        <span class="text-slate-400">Board / Model:</span>
+        <span class="text-sky-300 font-bold">${escapeHtml(neighbor.board)}</span>
+      </div>` : ''}
+      ${neighbor.version ? `
+      <div class="flex justify-between items-center border-b border-slate-800/80 pb-2">
+        <span class="text-slate-400">RouterOS Version:</span>
+        <span class="text-slate-200 font-mono">${escapeHtml(neighbor.version)}</span>
+      </div>` : ''}
       <div class="flex justify-between items-center border-b border-slate-800/80 pb-2">
         <span class="text-slate-400">Chassis ID (MAC):</span>
         <span class="text-emerald-400 font-bold">${escapeHtml(neighbor.chassis_id || '-')}</span>
@@ -17546,10 +17569,11 @@ function openNeighborDetailsModal(id) {
         <span class="text-slate-400">Remote Port ID:</span>
         <span class="text-sky-300 font-bold">${escapeHtml(neighbor.port_id || '-')}</span>
       </div>
+      ${neighbor.port_description ? `
       <div class="flex justify-between items-center border-b border-slate-800/80 pb-2">
         <span class="text-slate-400">Port Description:</span>
         <span class="text-slate-300">${escapeHtml(neighbor.port_description || '-')}</span>
-      </div>
+      </div>` : ''}
       <div class="flex justify-between items-center border-b border-slate-800/80 pb-2">
         <span class="text-slate-400">Age:</span>
         <span class="text-slate-300">${escapeHtml(neighbor.age || '-')}</span>

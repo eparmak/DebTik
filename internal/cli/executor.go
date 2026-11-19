@@ -104,7 +104,7 @@ func NewExecutor(
 		backupMgr:     backupMgr,
 		sdwanMgr:      sdwanMgr,
 		webfilterMgr:  webfilter.NewManager(),
-		neighborMgr:   neighbor.NewManager(""),
+		neighborMgr:   nil,
 	}
 }
 
@@ -3496,6 +3496,10 @@ func (e *Executor) handleIPNeighborDiscoverySettings(parts []string, user *auth.
 		if !st.LLDPEnabled {
 			lldpStr = ColorRed + "no" + ColorReset
 		}
+		mndpStr := ColorGreen + "yes" + ColorReset
+		if !st.MNDPEnabled {
+			mndpStr = ColorRed + "no" + ColorReset
+		}
 		recStr := "no"
 		if st.ReceiveOnly {
 			recStr = "yes"
@@ -3510,6 +3514,7 @@ func (e *Executor) handleIPNeighborDiscoverySettings(parts []string, user *auth.
 		out.WriteString(fmt.Sprintf("                  enabled: %s\n", enStr))
 		out.WriteString(fmt.Sprintf("             lldp-enabled: %s\n", lldpStr))
 		out.WriteString(fmt.Sprintf("              cdp-enabled: %s\n", cdpStr))
+		out.WriteString(fmt.Sprintf("             mndp-enabled: %s\n", mndpStr))
 		out.WriteString(fmt.Sprintf("             receive-only: %s\n", recStr))
 		return out.String()
 	}
@@ -3536,6 +3541,12 @@ func (e *Executor) handleIPNeighborDiscoverySettings(parts []string, user *auth.
 		if val, ok := params["cdp-enabled"]; ok {
 			st.CDPEnabled = (val == "yes" || val == "true" || val == "1" || val == "on")
 		}
+		if val, ok := params["mndp"]; ok {
+			st.MNDPEnabled = (val == "yes" || val == "true" || val == "1" || val == "on")
+		}
+		if val, ok := params["mndp-enabled"]; ok {
+			st.MNDPEnabled = (val == "yes" || val == "true" || val == "1" || val == "on")
+		}
 		if val, ok := params["receive-only"]; ok {
 			st.ReceiveOnly = (val == "yes" || val == "true" || val == "1" || val == "on")
 		}
@@ -3549,7 +3560,7 @@ func (e *Executor) handleIPNeighborDiscoverySettings(parts []string, user *auth.
 		return ColorGreen + "Neighbor discovery settings updated successfully.\n" + ColorReset
 	}
 
-	return ColorRed + "Usage: /ip neighbor discovery-settings [print | set enabled=yes/no cdp=yes/no lldp=yes/no receive-only=yes/no discover-interface-list=all]\n" + ColorReset
+	return ColorRed + "Usage: /ip neighbor discovery-settings [print | set enabled=yes/no cdp=yes/no lldp=yes/no mndp=yes/no receive-only=yes/no discover-interface-list=all]\n" + ColorReset
 }
 
 // --- IP Service ---

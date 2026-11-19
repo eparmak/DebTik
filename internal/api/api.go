@@ -94,7 +94,7 @@ func NewServer(netMgr *network.Manager, persistMgr *network.PersistenceManager, 
 		backupMgr:     backupMgr,
 		sdwanMgr:      sdwanMgr,
 		webfilterMgr:  webfilter.NewManager(),
-		neighborMgr:   neighbor.NewManager(""),
+		neighborMgr:   nil,
 		mux:           http.NewServeMux(),
 		fsHandler:     fsHandler,
 	}

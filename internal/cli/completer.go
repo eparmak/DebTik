@@ -1205,6 +1205,7 @@ func (c *Completer) buildCommandTree() *Node {
 	discSetSet.AddChild(&Node{Name: "enabled=", Dynamic: func() []string { return []string{"yes", "no"} }})
 	discSetSet.AddChild(&Node{Name: "lldp=", Dynamic: func() []string { return []string{"yes", "no"} }})
 	discSetSet.AddChild(&Node{Name: "cdp=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	discSetSet.AddChild(&Node{Name: "mndp=", Dynamic: func() []string { return []string{"yes", "no"} }})
 	discSetSet.AddChild(&Node{Name: "receive-only=", Dynamic: func() []string { return []string{"yes", "no"} }})
 	discSetSet.AddChild(&Node{Name: "discover-interface-list=", Dynamic: func() []string { return []string{"all"} }})
 

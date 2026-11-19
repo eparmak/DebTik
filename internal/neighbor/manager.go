@@ -23,6 +23,7 @@ type Manager struct {
 	configPath string
 	lldpdPath  string
 	settings   NeighborSettings
+	mndp       *MNDPService
 }
 
 func NewManager(customPath string) *Manager {
@@ -36,23 +37,47 @@ func NewManager(customPath string) *Manager {
 		lldpdPath:  DefaultLLDPDPath,
 		settings: NeighborSettings{
 			Enabled:               true,
-			Protocols:             []string{"lldp", "cdp"},
+			Protocols:             []string{"lldp", "cdp", "mndp"},
 			LLDPEnabled:           true,
 			CDPEnabled:            true,
+			MNDPEnabled:           true,
 			ReceiveOnly:           false,
 			DiscoverInterfaceList: "all",
 		},
 	}
+	m.mndp = NewMNDPService(m.GetSettings)
 
 	if err := m.load(); err != nil {
 		log.Printf("[Neighbor] Config not loaded (%v), initializing defaults", err)
 		_ = m.saveLocked()
+	} else {
+		// Ensure MNDP is enabled by default if missing in legacy config
+		if len(m.settings.Protocols) > 0 && !m.settings.MNDPEnabled && !containsString(m.settings.Protocols, "mndp") {
+			m.settings.MNDPEnabled = true
+			m.settings.Protocols = append(m.settings.Protocols, "mndp")
+			_ = m.saveLocked()
+		}
 	}
 
 	// Apply settings on startup
 	_ = m.applyLocked()
 
 	return m
+}
+
+func containsString(list []string, item string) bool {
+	for _, s := range list {
+		if strings.EqualFold(s, item) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) Stop() {
+	if m.mndp != nil {
+		m.mndp.Stop()
+	}
 }
 
 func (m *Manager) load() error {
@@ -86,12 +111,15 @@ func (m *Manager) UpdateSettings(s NeighborSettings) error {
 	defer m.mu.Unlock()
 
 	// Harmonize protocols
-	protocols := make([]string, 0, 2)
+	protocols := make([]string, 0, 3)
 	if s.LLDPEnabled {
 		protocols = append(protocols, "lldp")
 	}
 	if s.CDPEnabled {
 		protocols = append(protocols, "cdp")
+	}
+	if s.MNDPEnabled {
+		protocols = append(protocols, "mndp")
 	}
 	s.Protocols = protocols
 
@@ -106,6 +134,27 @@ func (m *Manager) UpdateSettings(s NeighborSettings) error {
 func (m *Manager) applyLocked() error {
 	if !m.settings.Enabled {
 		// Stop and disable lldpd service
+		_ = exec.Command("systemctl", "stop", "lldpd").Run()
+		_ = exec.Command("systemctl", "disable", "lldpd").Run()
+		if m.mndp != nil {
+			m.mndp.Stop()
+		}
+		return nil
+	}
+
+	// MNDP control
+	if m.settings.MNDPEnabled {
+		if m.mndp != nil {
+			_ = m.mndp.Start()
+		}
+	} else {
+		if m.mndp != nil {
+			m.mndp.Stop()
+		}
+	}
+
+	// LLDP / CDP control
+	if !m.settings.LLDPEnabled && !m.settings.CDPEnabled {
 		_ = exec.Command("systemctl", "stop", "lldpd").Run()
 		_ = exec.Command("systemctl", "disable", "lldpd").Run()
 		return nil
@@ -132,7 +181,7 @@ func (m *Manager) applyLocked() error {
 	// Ensure lldpd is enabled and started
 	_ = exec.Command("systemctl", "enable", "lldpd").Run()
 	if err := exec.Command("systemctl", "restart", "lldpd").Run(); err != nil {
-		return fmt.Errorf("failed to start lldpd: %w", err)
+		log.Printf("[Neighbor] Warning: failed to start lldpd: %v", err)
 	}
 
 	return nil
@@ -141,23 +190,45 @@ func (m *Manager) applyLocked() error {
 func (m *Manager) ListNeighbors() ([]Neighbor, error) {
 	m.mu.RLock()
 	enabled := m.settings.Enabled
+	lldpEn := m.settings.LLDPEnabled || m.settings.CDPEnabled
+	mndpEn := m.settings.MNDPEnabled
 	m.mu.RUnlock()
 
 	if !enabled {
 		return []Neighbor{}, nil
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	results := make([]Neighbor, 0)
+	seen := make(map[string]bool)
 
-	cmd := exec.CommandContext(ctx, "lldpctl", "-f", "json")
-	out, err := cmd.Output()
-	if err != nil {
-		// If lldpd is inactive or empty, return empty list
-		return []Neighbor{}, nil
+	// 1. LLDP / CDP from lldpctl
+	if lldpEn {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		cmd := exec.CommandContext(ctx, "lldpctl", "-f", "json")
+		if out, err := cmd.Output(); err == nil {
+			for _, n := range ParseLLDPJSON(out) {
+				key := strings.ToLower(n.Interface + "/" + n.ChassisID)
+				seen[key] = true
+				results = append(results, n)
+			}
+		}
 	}
 
-	return ParseLLDPJSON(out), nil
+	// 2. MNDP from native service
+	if mndpEn && m.mndp != nil {
+		for _, n := range m.mndp.GetNeighbors() {
+			key := strings.ToLower(n.Interface + "/" + n.ChassisID)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			results = append(results, n)
+		}
+	}
+
+	return results, nil
 }
 
 func (m *Manager) GetSummary() NeighborSummary {
@@ -175,11 +246,15 @@ func (m *Manager) GetSummary() NeighborSummary {
 	}
 
 	for _, n := range neighbors {
-		if strings.Contains(strings.ToUpper(n.Protocol), "LLDP") {
+		p := strings.ToUpper(n.Protocol)
+		if strings.Contains(p, "LLDP") {
 			summary.LLDPCount++
 		}
-		if strings.Contains(strings.ToUpper(n.Protocol), "CDP") {
+		if strings.Contains(p, "CDP") {
 			summary.CDPCount++
+		}
+		if strings.Contains(p, "MNDP") {
+			summary.MNDPCount++
 		}
 	}
 

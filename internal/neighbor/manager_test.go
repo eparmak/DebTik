@@ -119,3 +119,42 @@ func TestManagerSettings(t *testing.T) {
 		t.Fatal("expected CDP to be disabled")
 	}
 }
+
+func TestMNDPPacketParsing(t *testing.T) {
+	svc := NewMNDPService(func() NeighborSettings {
+		return NeighborSettings{
+			Enabled:     true,
+			MNDPEnabled: true,
+		}
+	})
+
+	mac := []byte{0x18, 0xfd, 0x74, 0xcc, 0x37, 0x7f}
+	pkt := buildMNDPPacket(mac, "MikroTik-Lab", "7.23.1", "MikroTik", "hAP-ac3", "ether1", []byte{192, 168, 88, 1}, nil)
+
+	svc.processPacket("HomeNet", nil, pkt)
+
+	nbrs := svc.GetNeighbors()
+	if len(nbrs) != 1 {
+		t.Fatalf("expected 1 MNDP neighbor, got %d", len(nbrs))
+	}
+
+	n := nbrs[0]
+	if n.Interface != "HomeNet" {
+		t.Errorf("expected interface HomeNet, got %s", n.Interface)
+	}
+	if n.Protocol != "MNDP" {
+		t.Errorf("expected protocol MNDP, got %s", n.Protocol)
+	}
+	if n.SystemName != "MikroTik-Lab" {
+		t.Errorf("expected identity MikroTik-Lab, got %s", n.SystemName)
+	}
+	if n.ManagementIP != "192.168.88.1" {
+		t.Errorf("expected IP 192.168.88.1, got %s", n.ManagementIP)
+	}
+	if n.ChassisID != "18:fd:74:cc:37:7f" {
+		t.Errorf("expected MAC 18:fd:74:cc:37:7f, got %s", n.ChassisID)
+	}
+	if n.Board != "hAP-ac3" {
+		t.Errorf("expected board hAP-ac3, got %s", n.Board)
+	}
+}

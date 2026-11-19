@@ -28,6 +28,7 @@ import (
 	"debtik/internal/dynamicrouting"
 	"debtik/internal/firewall"
 	"debtik/internal/logging"
+	"debtik/internal/neighbor"
 	"debtik/internal/network"
 	"debtik/internal/reverseproxy"
 	"debtik/internal/routing"
@@ -94,6 +95,9 @@ func main() {
 
 	sdwanMgr := sdwan.NewManager()
 	defer sdwanMgr.Stop()
+
+	neighborMgr := neighbor.NewManager("")
+	defer neighborMgr.Stop()
 
 	webHandler := web.Handler()
 
@@ -195,7 +199,8 @@ func main() {
 		webHandler,
 	)
 	cliExecutor.SetWebFilterManager(srv.GetWebFilterManager())
-	cliExecutor.SetNeighborManager(srv.GetNeighborManager())
+	cliExecutor.SetNeighborManager(neighborMgr)
+	srv.SetNeighborManager(neighborMgr)
 
 	// Standalone HTTPS Proxy listener when www-ssl is disabled
 	var (
