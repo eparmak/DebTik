@@ -572,25 +572,42 @@ func (sm *ServerManager) ListLeases() []DHCPLease {
 	defer sm.mu.RUnlock()
 
 	dynamicLeases := sm.readDnsmasqLeasesFile()
-	staticMap := make(map[string]DHCPLease)
+	staticByMAC := make(map[string]DHCPLease)
+	staticByIP := make(map[string]DHCPLease)
 	for _, st := range sm.staticLeases {
-		staticMap[strings.ToLower(st.MACAddress)] = st
+		if st.MACAddress != "" {
+			staticByMAC[strings.ToLower(st.MACAddress)] = st
+		}
+		if st.Address != "" {
+			staticByIP[st.Address] = st
+		}
 	}
 
 	result := make([]DHCPLease, 0)
-	seenMACs := make(map[string]bool)
+	seenStaticIDs := make(map[string]bool)
 
 	// Combine dynamic leases
 	for _, dl := range dynamicLeases {
 		macLower := strings.ToLower(dl.MACAddress)
-		seenMACs[macLower] = true
+		st, isStatic := staticByMAC[macLower]
+		if !isStatic {
+			st, isStatic = staticByIP[dl.Address]
+		}
 
-		if st, isStatic := staticMap[macLower]; isStatic {
+		if isStatic {
+			seenStaticIDs[st.ID] = true
+			dl.ID = st.ID
 			dl.Dynamic = false
 			dl.Status = "static"
 			dl.Comment = st.Comment
 			dl.Disabled = st.Disabled
 			dl.ExpiresIn = "never (static)"
+			if st.Address != "" {
+				dl.Address = st.Address
+			}
+			if st.HostName != "" && st.HostName != "*" {
+				dl.HostName = st.HostName
+			}
 		} else {
 			dl.Dynamic = true
 			dl.Status = "bound"
@@ -599,8 +616,8 @@ func (sm *ServerManager) ListLeases() []DHCPLease {
 	}
 
 	// Add static reservations that haven't acquired lease yet
-	for macLower, st := range staticMap {
-		if !seenMACs[macLower] {
+	for _, st := range sm.staticLeases {
+		if !seenStaticIDs[st.ID] {
 			st.Dynamic = false
 			st.Status = "waiting"
 			st.ExpiresIn = "never (static)"
@@ -753,16 +770,31 @@ func (sm *ServerManager) DeleteStaticLease(target string) error {
 	defer sm.mu.Unlock()
 
 	target = strings.TrimSpace(target)
+	if target == "" {
+		return fmt.Errorf("empty lease target")
+	}
+
+	cleanedTarget := strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(target, "lease-"), ":", ""))
+	targetLower := strings.ToLower(target)
+
+	deleted := false
 	if _, ok := sm.staticLeases[target]; ok {
 		delete(sm.staticLeases, target)
+		deleted = true
 	} else {
-		targetLower := strings.ToLower(target)
 		for id, l := range sm.staticLeases {
-			if l.Address == target || strings.ToLower(l.MACAddress) == targetLower {
+			macClean := strings.ToLower(strings.ReplaceAll(l.MACAddress, ":", ""))
+			if id == target || l.Address == target || strings.ToLower(l.MACAddress) == targetLower || macClean == cleanedTarget {
 				delete(sm.staticLeases, id)
+				deleted = true
 				break
 			}
 		}
+	}
+
+	if !deleted {
+		log.Printf("[DHCPServer] DeleteStaticLease: static reservation %q not found or already deleted", target)
+		return nil
 	}
 
 	if err := sm.saveLocked(); err != nil {

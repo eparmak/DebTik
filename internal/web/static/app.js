@@ -16161,9 +16161,14 @@ function renderDHCPLeases() {
       ? '<span class="px-1.5 py-0.5 rounded text-[10px] bg-purple-500/20 text-purple-300 border border-purple-500/30 font-semibold font-mono">static</span>'
       : '<span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 text-slate-400 border border-slate-700 font-mono">waiting</span>';
 
-    const makeStaticBtn = l.dynamic
-      ? `<button onclick="makeDHCPLeaseStatic('${escapeHtml(l.mac_address)}', '${escapeHtml(l.address)}', '${escapeHtml(l.hostname || '')}', '${escapeHtml(l.comment || '')}')" class="text-xs px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 hover:bg-purple-500/30 font-medium">Make Static</button>`
-      : `<button onclick="deleteDHCPStaticLease('${l.id}')" class="text-xs text-rose-400 hover:text-rose-300 font-medium">Remove</button>`;
+    const actionBtns = l.dynamic
+      ? `<button type="button" onclick="makeDHCPLeaseStatic('${escapeHtml(l.mac_address)}', '${escapeHtml(l.address)}', '${escapeHtml(l.hostname || '')}', '${escapeHtml(l.comment || '')}')" class="text-xs px-2.5 py-1 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 hover:bg-purple-500/30 font-medium transition cursor-pointer">Make Static</button>`
+      : `
+        <div class="flex items-center justify-end gap-1.5">
+          <button type="button" onclick="openEditDHCPStaticLeaseModal('${escapeHtml(l.id || '')}', '${escapeHtml(l.mac_address || '')}', '${escapeHtml(l.address || '')}', '${escapeHtml(l.hostname || '')}', '${escapeHtml(l.server || 'all')}', '${escapeHtml(l.comment || '')}', ${!!l.disabled})" class="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300 hover:text-white border border-slate-700 font-medium transition cursor-pointer">Edit</button>
+          <button type="button" onclick="deleteDHCPStaticLease('${escapeHtml(l.id || '')}', '${escapeHtml(l.address || '')}', '${escapeHtml(l.mac_address || '')}')" class="text-xs px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 border border-rose-500/30 font-medium transition cursor-pointer">Remove</button>
+        </div>
+      `;
 
     tr.innerHTML = `
       <td class="py-2.5 px-3 text-center">${flag}</td>
@@ -16174,8 +16179,8 @@ function renderDHCPLeases() {
       <td class="py-2.5 px-3 font-mono text-slate-300">${escapeHtml(l.expires_in || 'never')}</td>
       <td class="py-2.5 px-3">${statusBadge}</td>
       <td class="py-2.5 px-3 text-slate-400 italic truncate max-w-[120px]" title="${escapeHtml(l.comment || '')}">${escapeHtml(l.comment || '-')}</td>
-      <td class="py-2.5 px-3 text-right space-x-1.5 font-sans whitespace-nowrap">
-        ${makeStaticBtn}
+      <td class="py-2.5 px-3 text-right font-sans whitespace-nowrap">
+        ${actionBtns}
       </td>
     `;
     tbody.appendChild(tr);
@@ -16496,6 +16501,18 @@ function openAddDHCPStaticLeaseModal() {
   document.getElementById('dhcp-static-lease-modal').classList.remove('hidden');
 }
 
+function openEditDHCPStaticLeaseModal(id, mac, ip, hostname, server, comment, disabled) {
+  document.getElementById('dhcp-static-lease-modal-title').innerText = 'Edit Static Lease Reservation';
+  document.getElementById('dhcp-static-lease-modal-id').value = id || '';
+  document.getElementById('dhcp-static-lease-modal-mac').value = mac || '';
+  document.getElementById('dhcp-static-lease-modal-ip').value = ip || '';
+  document.getElementById('dhcp-static-lease-modal-hostname').value = hostname || '';
+  document.getElementById('dhcp-static-lease-modal-server').value = server || 'all';
+  document.getElementById('dhcp-static-lease-modal-comment').value = comment || '';
+  document.getElementById('dhcp-static-lease-modal-disabled').checked = !!disabled;
+  document.getElementById('dhcp-static-lease-modal').classList.remove('hidden');
+}
+
 function closeDHCPStaticLeaseModal() {
   document.getElementById('dhcp-static-lease-modal').classList.add('hidden');
 }
@@ -16538,14 +16555,19 @@ async function submitSaveDHCPStaticLease(e) {
   }
 }
 
-async function deleteDHCPStaticLease(id) {
-  if (!confirm('Are you sure you want to remove this static reservation?')) return;
+async function deleteDHCPStaticLease(id, ip, mac) {
+  const label = ip || mac || id;
+  if (!confirm(`Are you sure you want to remove the static reservation for ${label}?`)) return;
   try {
-    const res = await fetch(`${API_BASE}/dhcp-server/leases/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    const target = id || ip || mac;
+    const res = await fetch(`${API_BASE}/dhcp-server/leases/${encodeURIComponent(target)}`, { method: 'DELETE' });
     if (res.ok) {
-      showToast('Deleted', 'Static lease removed', 'success');
-      loadDHCPServer(false);
+      showToast('Deleted', `Static reservation ${label} removed`, 'success');
+      await loadDHCPServer(false);
       fetchData(false);
+    } else {
+      const err = await res.text();
+      showToast('Delete Failed', err, 'error');
     }
   } catch (err) {
     showToast('Error', err.message, 'error');
