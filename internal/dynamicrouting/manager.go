@@ -1,6 +1,7 @@
 package dynamicrouting
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1413,7 +1414,9 @@ func (m *Manager) applyBirdConfig() error {
 
 	// Validate syntax with bird -p if bird is installed
 	if bPath == birdConfigPath {
-		out, err := exec.Command("bird", "-p", "-c", tmpPath).CombinedOutput()
+		ctxSyntax, cancelSyntax := context.WithTimeout(context.Background(), 2*time.Second)
+		out, err := exec.CommandContext(ctxSyntax, "bird", "-p", "-c", tmpPath).CombinedOutput()
+		cancelSyntax()
 		if err != nil {
 			_ = os.Remove(tmpPath)
 			return fmt.Errorf("bird syntax check failed: %s: %w", string(out), err)
@@ -1432,7 +1435,9 @@ func (m *Manager) applyBirdConfig() error {
 	}
 
 	// Ensure BIRD systemd service is active
-	_ = exec.Command("systemctl", "start", "bird").Run()
+	ctxStart, cancelStart := context.WithTimeout(context.Background(), 2*time.Second)
+	_ = exec.CommandContext(ctxStart, "systemctl", "start", "bird").Run()
+	cancelStart()
 
 	// Live reload without packet loss
 	reloadOut, reloadErr := birdcExec("configure")
@@ -1443,16 +1448,19 @@ func (m *Manager) applyBirdConfig() error {
 	// Synchronize kernel blackhole routes (distance 255) for all active advertised prefixes
 	m.syncKernelBlackholeRoutes()
 
-	// Synchronize FRR EIGRP configuration
-	if err := m.applyFRREigrpConfig(); err != nil {
-		return fmt.Errorf("BIRD applied, but FRR EIGRP synchronization failed: %w", err)
-	}
-
 	return nil
 }
 
 func birdcExec(cmd string) ([]byte, error) {
-	return exec.Command("birdc", cmd).CombinedOutput()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, "birdc", cmd).CombinedOutput()
+}
+
+func vtyshExec(args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, "vtysh", args...).CombinedOutput()
 }
 
 // syncKernelBlackholeRoutes ensures all BGP advertised networks (global BGP networks and peer OutputNetworks)
@@ -1550,9 +1558,9 @@ func (m *Manager) syncKernelBlackholeRoutes() {
 
 func (m *Manager) GetBGPInstance() BGPInstance {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
-
 	inst := m.config.BGPInstance
+	m.mu.RUnlock()
+
 	out, err := birdcExec("show status")
 	if err == nil && strings.Contains(string(out), "Daemon is up and running") && inst.Enabled {
 		inst.Running = true
@@ -1571,10 +1579,9 @@ func (m *Manager) UpdateBGPInstance(inst BGPInstance) error {
 
 func (m *Manager) ListBGPPeers() []BGPPeer {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
-
 	peers := make([]BGPPeer, len(m.config.BGPPeers))
 	copy(peers, m.config.BGPPeers)
+	m.mu.RUnlock()
 
 	// Fetch live peer telemetry from birdc
 	out, err := birdcExec("show protocols all")
@@ -1955,21 +1962,6 @@ func (m *Manager) GetBGPRoutes() []BGPRoute {
 
 func (m *Manager) ListOSPFInstances() []OSPFInstance {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	out, err := birdcExec("show protocols")
-	protocols := map[string]bool{}
-	birdRunning := false
-	if err == nil {
-		birdRunning = strings.Contains(string(out), "BIRD")
-		for _, line := range strings.Split(string(out), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) >= 4 && (fields[1] == "OSPF" || strings.HasPrefix(fields[0], "ospf_")) {
-				protocols[fields[0]] = fields[3] == "up"
-			}
-		}
-	}
-
 	instances := m.config.OSPFInstances
 	if len(instances) == 0 && (m.config.OSPFInstance.Name != "" || m.config.OSPFInstance.RouterID != "") {
 		legacy := m.config.OSPFInstance
@@ -1987,11 +1979,28 @@ func (m *Manager) ListOSPFInstances() []OSPFInstance {
 		instCopy := inst
 		instCopy.Enabled = !inst.Disabled
 		instCopy.Running = false
-		isUp := protocols[sanitizeIdentifier("ospf", inst.Name)] || (birdRunning && !inst.Disabled)
-		if isUp && !inst.Disabled {
-			instCopy.Running = true
-		}
 		res[i] = instCopy
+	}
+	m.mu.RUnlock()
+
+	out, err := birdcExec("show protocols")
+	protocols := map[string]bool{}
+	birdRunning := false
+	if err == nil {
+		birdRunning = strings.Contains(string(out), "BIRD")
+		for _, line := range strings.Split(string(out), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) >= 4 && (fields[1] == "OSPF" || strings.HasPrefix(fields[0], "ospf_")) {
+				protocols[fields[0]] = fields[3] == "up"
+			}
+		}
+	}
+
+	for i := range res {
+		isUp := protocols[sanitizeIdentifier("ospf", res[i].Name)] || (birdRunning && !res[i].Disabled)
+		if isUp && !res[i].Disabled {
+			res[i].Running = true
+		}
 	}
 	return res
 }
@@ -2079,20 +2088,16 @@ func (m *Manager) SetOSPFInstanceState(id string, disabled bool) error {
 
 func (m *Manager) GetOSPFInstance() OSPFInstance {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
-
+	var inst OSPFInstance
 	if len(m.config.OSPFInstances) > 0 {
-		inst := m.config.OSPFInstances[0]
-		out, err := birdcExec("show protocols")
-		if err == nil && strings.Contains(string(out), "OSPF") && strings.Contains(string(out), "up") && !inst.Disabled {
-			inst.Running = true
-		}
-		return inst
+		inst = m.config.OSPFInstances[0]
+	} else {
+		inst = m.config.OSPFInstance
 	}
+	m.mu.RUnlock()
 
-	inst := m.config.OSPFInstance
 	out, err := birdcExec("show protocols")
-	if err == nil && strings.Contains(string(out), "OSPF") && strings.Contains(string(out), "up") && inst.Enabled {
+	if err == nil && strings.Contains(string(out), "OSPF") && strings.Contains(string(out), "up") && (inst.Enabled || !inst.Disabled) {
 		inst.Running = true
 	}
 	return inst
@@ -2692,7 +2697,13 @@ func (m *Manager) SaveRoutingFilter(rule *RoutingFilterRule) error {
 		rule.ID = fmt.Sprintf("rf-%d", time.Now().UnixNano()/1e6)
 	}
 	if rule.RuleOrder <= 0 {
-		rule.RuleOrder = (len(m.config.RoutingFilters) + 1) * 10
+		maxOrder := 0
+		for _, r := range m.config.RoutingFilters {
+			if r.Chain == rule.Chain && r.RuleOrder > maxOrder {
+				maxOrder = r.RuleOrder
+			}
+		}
+		rule.RuleOrder = maxOrder + 10
 	}
 
 	found := false
@@ -2713,11 +2724,17 @@ func (m *Manager) DeleteRoutingFilter(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	previous := m.snapshotRoutingPolicies()
+	found := false
 	newRules := make([]RoutingFilterRule, 0, len(m.config.RoutingFilters))
 	for _, r := range m.config.RoutingFilters {
 		if r.ID != id {
 			newRules = append(newRules, r)
+		} else {
+			found = true
 		}
+	}
+	if !found {
+		return fmt.Errorf("routing filter rule not found: %s", id)
 	}
 	m.config.RoutingFilters = newRules
 	return m.commitRoutingPolicies(previous)
@@ -3154,7 +3171,9 @@ func (m *Manager) SetASListState(id string, disabled bool) error {
 
 func (m *Manager) ListRIPInstances() []RIPInstance {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
+	res := make([]RIPInstance, len(m.config.RIPInstances))
+	copy(res, m.config.RIPInstances)
+	m.mu.RUnlock()
 
 	out, err := birdcExec("show protocols")
 	protocols := map[string]bool{}
@@ -3168,9 +3187,6 @@ func (m *Manager) ListRIPInstances() []RIPInstance {
 			}
 		}
 	}
-
-	res := make([]RIPInstance, len(m.config.RIPInstances))
-	copy(res, m.config.RIPInstances)
 	for i := range res {
 		protoName := sanitizeIdentifier("rip", fmt.Sprintf("%s_%d", res[i].Name, i))
 		isProtoUp := protocols[protoName] || protocols[sanitizeIdentifier("rip", res[i].Name)]
@@ -3475,15 +3491,16 @@ func (m *Manager) GetRIPRoutes() []RIPRoute {
 
 func (m *Manager) GetBFDInstance() BFDInstance {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
-
 	inst := m.config.BFDInstance
+	hasIfacesOrNeighbors := len(m.config.BFDInterfaces) > 0 || len(m.config.BFDNeighbors) > 0
+	m.mu.RUnlock()
+
 	pOut, pErr := birdcExec("show protocols bfd_main")
 	bfdUp := pErr == nil && strings.Contains(string(pOut), "up")
 	out, err := birdcExec("show status")
 	birdRunning := err == nil && strings.Contains(string(out), "Daemon is up and running")
 
-	inst.Running = (bfdUp || (birdRunning && (inst.Enabled || len(m.config.BFDInterfaces) > 0 || len(m.config.BFDNeighbors) > 0))) && !inst.Disabled
+	inst.Running = (bfdUp || (birdRunning && (inst.Enabled || hasIfacesOrNeighbors))) && !inst.Disabled
 	if inst.Running && !inst.Disabled {
 		inst.Enabled = true
 	}
@@ -3716,7 +3733,9 @@ func (m *Manager) GetBFDSessions() []BFDSession {
 
 func (m *Manager) ListBabelInstances() []BabelInstance {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
+	res := make([]BabelInstance, len(m.config.BabelInstances))
+	copy(res, m.config.BabelInstances)
+	m.mu.RUnlock()
 
 	out, err := birdcExec("show protocols")
 	protocols := map[string]bool{}
@@ -3730,9 +3749,6 @@ func (m *Manager) ListBabelInstances() []BabelInstance {
 			}
 		}
 	}
-
-	res := make([]BabelInstance, len(m.config.BabelInstances))
-	copy(res, m.config.BabelInstances)
 	for i := range res {
 		protoName := sanitizeIdentifier("babel", fmt.Sprintf("%s_%d", res[i].Name, i))
 		isProtoUp := protocols[protoName] || protocols[sanitizeIdentifier("babel", res[i].Name)]
@@ -3928,9 +3944,6 @@ func (m *Manager) resolveBabelInstanceName(protoName string) string {
 }
 
 func (m *Manager) GetBabelInterfacesLive() []BabelInterfaceLive {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
 	var list []BabelInterfaceLive
 	out, err := birdcExec("show babel interfaces")
 	if err != nil {
@@ -4100,7 +4113,9 @@ func (m *Manager) GetBabelRoutes() []BabelRoute {
 
 func (m *Manager) ListRAdvInstances() []RAdvInstance {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
+	res := make([]RAdvInstance, len(m.config.RAdvInstances))
+	copy(res, m.config.RAdvInstances)
+	m.mu.RUnlock()
 
 	out, err := birdcExec("show protocols")
 	protocols := map[string]bool{}
@@ -4114,9 +4129,6 @@ func (m *Manager) ListRAdvInstances() []RAdvInstance {
 			}
 		}
 	}
-
-	res := make([]RAdvInstance, len(m.config.RAdvInstances))
-	copy(res, m.config.RAdvInstances)
 	for i := range res {
 		protoName := sanitizeIdentifier("radv", fmt.Sprintf("%s_%d", res[i].Name, i))
 		isProtoUp := protocols[protoName] || protocols[sanitizeIdentifier("radv", res[i].Name)]
@@ -4290,8 +4302,6 @@ func (m *Manager) SetRAdvInterfaceState(id string, disabled bool) error {
 
 func (m *Manager) GetSummary() DynamicRoutingSummary {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
-
 	ospfEnabled := (m.config.OSPFInstance.Enabled || !m.config.OSPFInstance.Disabled) && !m.config.OSPFInstance.Disabled
 	for _, inst := range m.config.OSPFInstances {
 		if (inst.Enabled || !inst.Disabled) && !inst.Disabled {
@@ -4317,6 +4327,38 @@ func (m *Manager) GetSummary() DynamicRoutingSummary {
 		RoutingFilterCount: len(m.config.RoutingFilters),
 	}
 
+	for _, inst := range m.config.RIPInstances {
+		if (inst.Enabled || !inst.Disabled) && !inst.Disabled {
+			summary.RIPEnabled = true
+			break
+		}
+	}
+
+	bfdConfigured := (m.config.BFDInstance.Enabled || len(m.config.BFDInterfaces) > 0 || len(m.config.BFDNeighbors) > 0) && !m.config.BFDInstance.Disabled
+
+	for _, inst := range m.config.BabelInstances {
+		if (inst.Enabled || !inst.Disabled) && !inst.Disabled {
+			summary.BabelEnabled = true
+			break
+		}
+	}
+
+	for _, inst := range m.config.RAdvInstances {
+		if (inst.Enabled || !inst.Disabled) && !inst.Disabled {
+			summary.RAdvEnabled = true
+			break
+		}
+	}
+
+	for _, inst := range m.config.EIGRPInstances {
+		if (inst.Enabled || !inst.Disabled) && !inst.Disabled {
+			summary.EIGRPEnabled = true
+			break
+		}
+	}
+	m.mu.RUnlock()
+
+	// Live status checks performed OUTSIDE mutex lock to prevent recursive locking and starvation
 	out, err := birdcExec("show status")
 	birdRunning := err == nil && strings.Contains(string(out), "Daemon is up and running")
 
@@ -4345,12 +4387,6 @@ func (m *Manager) GetSummary() DynamicRoutingSummary {
 		summary.OSPFAdjacentCount = adj
 	}
 
-	for _, inst := range m.config.RIPInstances {
-		if (inst.Enabled || !inst.Disabled) && !inst.Disabled {
-			summary.RIPEnabled = true
-			break
-		}
-	}
 	if summary.RIPEnabled && birdRunning {
 		summary.RIPRunning = true
 		nbrs := m.GetRIPNeighbors()
@@ -4359,43 +4395,25 @@ func (m *Manager) GetSummary() DynamicRoutingSummary {
 
 	pOut, pErr := birdcExec("show protocols bfd_main")
 	bfdUp := pErr == nil && strings.Contains(string(pOut), "up")
-	summary.BFDEnabled = (m.config.BFDInstance.Enabled || len(m.config.BFDInterfaces) > 0 || len(m.config.BFDNeighbors) > 0) && !m.config.BFDInstance.Disabled
-	summary.BFDRunning = (bfdUp || (birdRunning && summary.BFDEnabled)) && !m.config.BFDInstance.Disabled
+	summary.BFDEnabled = bfdConfigured
+	summary.BFDRunning = (bfdUp || (birdRunning && summary.BFDEnabled))
 	if summary.BFDRunning {
 		sessions := m.GetBFDSessions()
 		summary.BFDSessionCount = len(sessions)
 	}
 
-	for _, inst := range m.config.BabelInstances {
-		if (inst.Enabled || !inst.Disabled) && !inst.Disabled {
-			summary.BabelEnabled = true
-			break
-		}
-	}
 	if summary.BabelEnabled && birdRunning {
 		summary.BabelRunning = true
 		nbrs := m.GetBabelNeighbors()
 		summary.BabelNeighborCount = len(nbrs)
 	}
 
-	for _, inst := range m.config.RAdvInstances {
-		if (inst.Enabled || !inst.Disabled) && !inst.Disabled {
-			summary.RAdvEnabled = true
-			break
-		}
-	}
 	if summary.RAdvEnabled && birdRunning {
 		summary.RAdvRunning = true
 	}
 
-	for _, inst := range m.config.EIGRPInstances {
-		if (inst.Enabled || !inst.Disabled) && !inst.Disabled {
-			summary.EIGRPEnabled = true
-			break
-		}
-	}
 	if summary.EIGRPEnabled {
-		out, err := exec.Command("vtysh", "-c", "show ip eigrp interfaces").CombinedOutput()
+		out, err := vtyshExec("-c", "show ip eigrp interfaces")
 		if err == nil && strings.Contains(string(out), "EIGRP interfaces for AS") {
 			summary.EIGRPRunning = true
 			nbrs := m.ListEIGRPNeighborsLive()
@@ -4667,13 +4685,13 @@ func (m *Manager) applyFRREigrpConfig() error {
 
 func (m *Manager) ListEIGRPInstances() []EIGRPInstance {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	out, err := exec.Command("vtysh", "-c", "show ip eigrp interfaces").CombinedOutput()
-	runningOutput := string(out)
-
 	res := make([]EIGRPInstance, len(m.config.EIGRPInstances))
 	copy(res, m.config.EIGRPInstances)
+	m.mu.RUnlock()
+
+	out, err := vtyshExec("-c", "show ip eigrp interfaces")
+	runningOutput := string(out)
+
 	for i := range res {
 		as := res[i].AS
 		if as <= 0 {

@@ -11105,8 +11105,12 @@ async function loadDynamicRouting(showToastMsg = false) {
     const fetchSafeJson = async (url) => {
       const match = url.match(/\/routing\/(bgp|ospf|rip|bfd|babel|radv|eigrp)\//);
       if (routingViews.has(routingTab) && match && match[1] !== routingTab) return null;
+      if (routingTab === 'routing-filters' && url.includes('/routing/dynamic/summary')) return null;
       try {
-        const r = await fetch(url);
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5000);
+        const r = await fetch(url, { signal: controller.signal });
+        clearTimeout(timeoutId);
         return r.ok ? await r.json() : null;
       } catch (e) {
         return null;
@@ -14033,6 +14037,7 @@ function switchRoutingFilterTab(tab) {
 }
 
 function selectFilterRow(tab, id) {
+  if (!state.selectedFilterRow) state.selectedFilterRow = {};
   if (state.selectedFilterRow[tab] === id) {
     delete state.selectedFilterRow[tab];
   } else {
@@ -14052,6 +14057,7 @@ function openRoutingFilterNewModal() {
 
 function toggleSelectedRoutingFilter(disabled) {
   const tab = state.activeRoutingFilterTab || 'rules';
+  if (!state.selectedFilterRow) state.selectedFilterRow = {};
   const id = state.selectedFilterRow[tab];
   if (!id) {
     showToast('Select Row', 'Please click on a row to select it first', 'info');
@@ -14064,6 +14070,7 @@ function toggleSelectedRoutingFilter(disabled) {
 
 function removeSelectedRoutingFilter() {
   const tab = state.activeRoutingFilterTab || 'rules';
+  if (!state.selectedFilterRow) state.selectedFilterRow = {};
   const id = state.selectedFilterRow[tab];
   if (!id) {
     showToast('Select Row', 'Please click on a row to select it first', 'info');

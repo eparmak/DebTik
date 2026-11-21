@@ -7040,24 +7040,63 @@ func (e *Executor) handleRoutingFilter(parts []string, user *auth.PublicUser) st
 	case "as-list", "as-lists", "num-list", "num-lists":
 		return e.handleRoutingFilterASList(parts[1:], user)
 
-	case "print", "pr":
-		return e.handleRoutingFilterRule([]string{"print"}, user)
+	case "print", "pr", "show":
+		return e.handleRoutingFilterRule(parts, user)
+
+	case "add", "remove", "rem", "delete", "set", "enable", "disable", "move":
+		return e.handleRoutingFilterRule(parts, user)
 
 	default:
-		return ColorRed + "Usage: /routing filter [rule|community-list|num-list]\n" + ColorReset
+		return ColorRed + "Usage: /routing filter [rule|community-list|as-list] [print|add|remove|set|enable|disable|move]\n" + ColorReset
 	}
 }
 
 func (e *Executor) handleRoutingFilterRule(parts []string, user *auth.PublicUser) string {
-	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" || parts[0] == "show" {
+		pos, params := parseArgs(parts)
+		chainFilter := ""
+		if v, ok := params["chain"]; ok {
+			chainFilter = v
+		} else if v, ok := params["where"]; ok && strings.HasPrefix(v, "chain=") {
+			chainFilter = strings.TrimPrefix(v, "chain=")
+		} else if len(pos) > 1 {
+			chainFilter = pos[1]
+		}
+
 		rules := e.dynRoutingMgr.ListRoutingFilters()
-		tbl := NewTable("#", "CHAIN", "ORDER", "RULE", "ACTION", "STATUS")
+		tbl := NewTable("#", "FLAGS", "CHAIN", "ORDER", "RULE", "COMMENT")
+		displayed := 0
 		for idx, r := range rules {
-			st := "enabled"
-			if r.Disabled {
-				st = "disabled"
+			if chainFilter != "" && !strings.EqualFold(r.Chain, chainFilter) {
+				continue
 			}
-			tbl.AddRow(fmt.Sprintf("%d", idx), r.Chain, fmt.Sprintf("%d", r.RuleOrder), r.Rule, r.Action, st)
+			flags := ""
+			if r.Disabled {
+				flags += "X"
+			} else {
+				flags += "A"
+			}
+			if r.Comment != "" {
+				flags += "C"
+			}
+			ruleDisplay := strings.ReplaceAll(strings.ReplaceAll(r.Rule, "\r", ""), "\n", " ")
+			ruleDisplay = strings.TrimSpace(ruleDisplay)
+			if ruleDisplay == "" {
+				act := r.Action
+				if act == "" {
+					act = "accept"
+				}
+				if r.Prefix != "" {
+					ruleDisplay = fmt.Sprintf("if (dst in %s) { %s; }", r.Prefix, act)
+				} else {
+					ruleDisplay = act
+				}
+			}
+			tbl.AddRow(fmt.Sprintf("%d", idx), flags, r.Chain, fmt.Sprintf("%d", r.RuleOrder), ruleDisplay, r.Comment)
+			displayed++
+		}
+		if displayed == 0 && chainFilter != "" {
+			return ColorYellow + fmt.Sprintf("No routing filter rules found for chain %q.\n", chainFilter) + ColorReset
 		}
 		return tbl.String()
 	}
@@ -7072,24 +7111,50 @@ func (e *Executor) handleRoutingFilterRule(parts []string, user *auth.PublicUser
 		_, params := parseArgs(parts[1:])
 		chain := params["chain"]
 		if chain == "" {
-			return ColorRed + "Usage: /routing filter rule add chain=<name> [rule=\"...\"] [action=accept|discard|reject] [rule-order=N] [prefix=<cidr>]\n" + ColorReset
+			return ColorRed + "Usage: /routing filter rule add chain=<name> [rule=\"...\"] [action=accept|discard|reject] [rule-order=N] [prefix=<cidr>] [disabled=yes|no] [comment=\"...\"]\n" + ColorReset
 		}
 		ruleText := params["rule"]
 		action := params["action"]
 		if action == "" {
 			action = "accept"
 		}
-		order := 10
+		order := 0
 		if v, ok := params["rule-order"]; ok {
 			fmt.Sscanf(v, "%d", &order)
+		} else if v, ok := params["order"]; ok {
+			fmt.Sscanf(v, "%d", &order)
 		}
+		disabled := false
+		if v, ok := params["disabled"]; ok {
+			disabled = v == "yes" || v == "true" || v == "1"
+		}
+		comment := params["comment"]
 		r := dynamicrouting.RoutingFilterRule{
-			Chain:     chain,
-			RuleOrder: order,
-			Rule:      ruleText,
-			Action:    action,
-			Prefix:    params["prefix"],
-			PrefixLen: params["prefix-len"],
+			Chain:          chain,
+			RuleOrder:      order,
+			Rule:           ruleText,
+			Action:         action,
+			Prefix:         params["prefix"],
+			PrefixLen:      params["prefix-len"],
+			MatchProtocol:  params["match-protocol"],
+			MatchASPath:    params["match-as-path"],
+			MatchCommunity: params["match-community"],
+			SetCommunity:   params["set-community"],
+			SetNextHop:     params["set-next-hop"],
+			Disabled:       disabled,
+			Comment:        comment,
+		}
+		if v, ok := params["set-local-pref"]; ok {
+			fmt.Sscanf(v, "%d", &r.SetLocalPref)
+		}
+		if v, ok := params["set-metric"]; ok {
+			fmt.Sscanf(v, "%d", &r.SetMetric)
+		}
+		if v, ok := params["set-as-prepend"]; ok {
+			fmt.Sscanf(v, "%d", &r.SetASPrepend)
+		}
+		if v, ok := params["set-distance"]; ok {
+			fmt.Sscanf(v, "%d", &r.SetDistance)
 		}
 		if err := e.dynRoutingMgr.SaveRoutingFilter(&r); err != nil {
 			return ColorRed + "Error adding filter rule: " + err.Error() + "\n" + ColorReset
@@ -7097,66 +7162,230 @@ func (e *Executor) handleRoutingFilterRule(parts []string, user *auth.PublicUser
 		return ColorGreen + fmt.Sprintf("Routing filter rule added to chain %s.\n", chain) + ColorReset
 
 	case "remove", "rem", "delete":
-		pos, _ := parseArgs(parts[1:])
-		if len(pos) == 0 {
+		pos, params := parseArgs(parts[1:])
+		var rawTargets []string
+		if len(pos) > 0 {
+			rawTargets = pos
+		} else if v, ok := params["numbers"]; ok {
+			rawTargets = []string{v}
+		} else if v, ok := params["id"]; ok {
+			rawTargets = []string{v}
+		}
+		if len(rawTargets) == 0 {
 			return ColorRed + "Usage: /routing filter rule remove <#|id>\n" + ColorReset
 		}
-		target := pos[0]
+
+		var targets []string
+		for _, rt := range rawTargets {
+			for _, item := range strings.Split(rt, ",") {
+				item = strings.TrimSpace(item)
+				if item != "" {
+					targets = append(targets, item)
+				}
+			}
+		}
+
 		rules := e.dynRoutingMgr.ListRoutingFilters()
-		var ruleID string
+		var idsToDelete []string
+		for _, target := range targets {
+			var ruleID string
+			if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(rules) {
+				ruleID = rules[idx].ID
+			} else {
+				for _, r := range rules {
+					if r.ID == target {
+						ruleID = r.ID
+						break
+					}
+				}
+			}
+			if ruleID == "" {
+				return ColorRed + "Routing filter rule not found: " + target + "\n" + ColorReset
+			}
+			idsToDelete = append(idsToDelete, ruleID)
+		}
+
+		var errs []string
+		for _, id := range idsToDelete {
+			if err := e.dynRoutingMgr.DeleteRoutingFilter(id); err != nil {
+				errs = append(errs, err.Error())
+			}
+		}
+		if len(errs) > 0 {
+			return ColorRed + "Error: " + strings.Join(errs, "; ") + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("Routing filter rule %s removed.\n", strings.Join(targets, ", ")) + ColorReset
+
+	case "set":
+		pos, params := parseArgs(parts[1:])
+		target := ""
+		if len(pos) > 0 {
+			target = pos[0]
+		} else if v, ok := params["numbers"]; ok {
+			target = v
+		} else if v, ok := params["id"]; ok {
+			target = v
+		}
+		if target == "" {
+			return ColorRed + "Usage: /routing filter rule set <#|id> [chain=<name>] [rule=\"...\"] [action=accept|discard|reject] [rule-order=N] [disabled=yes|no] [comment=\"...\"]\n" + ColorReset
+		}
+		rules := e.dynRoutingMgr.ListRoutingFilters()
+		var targetRule *dynamicrouting.RoutingFilterRule
 		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(rules) {
-			ruleID = rules[idx].ID
+			rCopy := rules[idx]
+			targetRule = &rCopy
 		} else {
 			for _, r := range rules {
 				if r.ID == target {
-					ruleID = r.ID
+					rCopy := r
+					targetRule = &rCopy
 					break
 				}
 			}
 		}
-		if ruleID == "" {
+		if targetRule == nil {
 			return ColorRed + "Routing filter rule not found: " + target + "\n" + ColorReset
 		}
-		if err := e.dynRoutingMgr.DeleteRoutingFilter(ruleID); err != nil {
-			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+
+		if v, ok := params["chain"]; ok && v != "" {
+			targetRule.Chain = v
 		}
-		return ColorGreen + fmt.Sprintf("Routing filter rule %s removed.\n", target) + ColorReset
+		if v, ok := params["rule"]; ok {
+			targetRule.Rule = v
+		}
+		if v, ok := params["action"]; ok && v != "" {
+			targetRule.Action = v
+		}
+		if v, ok := params["rule-order"]; ok {
+			var ord int
+			if _, err := fmt.Sscanf(v, "%d", &ord); err == nil {
+				targetRule.RuleOrder = ord
+			}
+		} else if v, ok := params["order"]; ok {
+			var ord int
+			if _, err := fmt.Sscanf(v, "%d", &ord); err == nil {
+				targetRule.RuleOrder = ord
+			}
+		}
+		if v, ok := params["prefix"]; ok {
+			targetRule.Prefix = v
+		}
+		if v, ok := params["prefix-len"]; ok {
+			targetRule.PrefixLen = v
+		}
+		if v, ok := params["match-protocol"]; ok {
+			targetRule.MatchProtocol = v
+		}
+		if v, ok := params["match-as-path"]; ok {
+			targetRule.MatchASPath = v
+		}
+		if v, ok := params["match-community"]; ok {
+			targetRule.MatchCommunity = v
+		}
+		if v, ok := params["set-community"]; ok {
+			targetRule.SetCommunity = v
+		}
+		if v, ok := params["set-next-hop"]; ok {
+			targetRule.SetNextHop = v
+		}
+		if v, ok := params["set-local-pref"]; ok {
+			fmt.Sscanf(v, "%d", &targetRule.SetLocalPref)
+		}
+		if v, ok := params["set-metric"]; ok {
+			fmt.Sscanf(v, "%d", &targetRule.SetMetric)
+		}
+		if v, ok := params["set-as-prepend"]; ok {
+			fmt.Sscanf(v, "%d", &targetRule.SetASPrepend)
+		}
+		if v, ok := params["set-distance"]; ok {
+			fmt.Sscanf(v, "%d", &targetRule.SetDistance)
+		}
+		if v, ok := params["disabled"]; ok {
+			targetRule.Disabled = v == "yes" || v == "true" || v == "1"
+		}
+		if v, ok := params["comment"]; ok {
+			targetRule.Comment = v
+		}
+		if err := e.dynRoutingMgr.SaveRoutingFilter(targetRule); err != nil {
+			return ColorRed + "Error updating filter rule: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("Routing filter rule %s updated.\n", target) + ColorReset
 
 	case "enable":
-		pos, _ := parseArgs(parts[1:])
-		if len(pos) == 0 {
+		pos, params := parseArgs(parts[1:])
+		var rawTargets []string
+		if len(pos) > 0 {
+			rawTargets = pos
+		} else if v, ok := params["numbers"]; ok {
+			rawTargets = []string{v}
+		} else if v, ok := params["id"]; ok {
+			rawTargets = []string{v}
+		}
+		if len(rawTargets) == 0 {
 			return ColorRed + "Usage: /routing filter rule enable <#|id>\n" + ColorReset
 		}
-		target := pos[0]
+
+		var targets []string
+		for _, rt := range rawTargets {
+			for _, item := range strings.Split(rt, ",") {
+				item = strings.TrimSpace(item)
+				if item != "" {
+					targets = append(targets, item)
+				}
+			}
+		}
+
 		rules := e.dynRoutingMgr.ListRoutingFilters()
-		var ruleID string
-		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(rules) {
-			ruleID = rules[idx].ID
-		} else {
-			ruleID = target
+		for _, target := range targets {
+			var ruleID string
+			if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(rules) {
+				ruleID = rules[idx].ID
+			} else {
+				ruleID = target
+			}
+			if err := e.dynRoutingMgr.SetRoutingFilterState(ruleID, false); err != nil {
+				return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+			}
 		}
-		if err := e.dynRoutingMgr.SetRoutingFilterState(ruleID, false); err != nil {
-			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
-		}
-		return ColorGreen + fmt.Sprintf("Routing filter rule %s enabled.\n", target) + ColorReset
+		return ColorGreen + fmt.Sprintf("Routing filter rule(s) %s enabled.\n", strings.Join(targets, ", ")) + ColorReset
 
 	case "disable":
-		pos, _ := parseArgs(parts[1:])
-		if len(pos) == 0 {
+		pos, params := parseArgs(parts[1:])
+		var rawTargets []string
+		if len(pos) > 0 {
+			rawTargets = pos
+		} else if v, ok := params["numbers"]; ok {
+			rawTargets = []string{v}
+		} else if v, ok := params["id"]; ok {
+			rawTargets = []string{v}
+		}
+		if len(rawTargets) == 0 {
 			return ColorRed + "Usage: /routing filter rule disable <#|id>\n" + ColorReset
 		}
-		target := pos[0]
+
+		var targets []string
+		for _, rt := range rawTargets {
+			for _, item := range strings.Split(rt, ",") {
+				item = strings.TrimSpace(item)
+				if item != "" {
+					targets = append(targets, item)
+				}
+			}
+		}
+
 		rules := e.dynRoutingMgr.ListRoutingFilters()
-		var ruleID string
-		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(rules) {
-			ruleID = rules[idx].ID
-		} else {
-			ruleID = target
+		for _, target := range targets {
+			var ruleID string
+			if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(rules) {
+				ruleID = rules[idx].ID
+			} else {
+				ruleID = target
+			}
+			if err := e.dynRoutingMgr.SetRoutingFilterState(ruleID, true); err != nil {
+				return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+			}
 		}
-		if err := e.dynRoutingMgr.SetRoutingFilterState(ruleID, true); err != nil {
-			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
-		}
-		return ColorGreen + fmt.Sprintf("Routing filter rule %s disabled.\n", target) + ColorReset
+		return ColorGreen + fmt.Sprintf("Routing filter rule(s) %s disabled.\n", strings.Join(targets, ", ")) + ColorReset
 
 	case "move":
 		pos, params := parseArgs(parts[1:])
@@ -7192,20 +7421,25 @@ func (e *Executor) handleRoutingFilterRule(parts []string, user *auth.PublicUser
 		return ColorGreen + fmt.Sprintf("Routing filter rule %s moved %s.\n", target, direction) + ColorReset
 
 	default:
-		return ColorRed + "Usage: /routing filter rule [print|add|remove|enable|disable|move]\n" + ColorReset
+		return ColorRed + "Usage: /routing filter rule [print|add|remove|set|enable|disable|move]\n" + ColorReset
 	}
 }
 
 func (e *Executor) handleRoutingFilterCommunityList(parts []string, user *auth.PublicUser) string {
-	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" || parts[0] == "show" {
 		lists := e.dynRoutingMgr.ListCommunityLists()
-		tbl := NewTable("#", "NAME", "COMMUNITIES", "STATUS")
+		tbl := NewTable("#", "FLAGS", "NAME", "COMMUNITIES", "REGEXP", "COMMENT")
 		for idx, l := range lists {
-			st := "enabled"
+			flags := ""
 			if l.Disabled {
-				st = "disabled"
+				flags += "X"
+			} else {
+				flags += "A"
 			}
-			tbl.AddRow(fmt.Sprintf("%d", idx), l.Name, strings.Join(l.Communities, ","), st)
+			if l.Comment != "" {
+				flags += "C"
+			}
+			tbl.AddRow(fmt.Sprintf("%d", idx), flags, l.Name, strings.Join(l.Communities, ","), l.Regexp, l.Comment)
 		}
 		return tbl.String()
 	}
@@ -7220,12 +7454,23 @@ func (e *Executor) handleRoutingFilterCommunityList(parts []string, user *auth.P
 		_, params := parseArgs(parts[1:])
 		name := params["name"]
 		comms := params["communities"]
-		if name == "" || comms == "" {
-			return ColorRed + "Usage: /routing filter community-list add name=<name> communities=<c1,c2>\n" + ColorReset
+		if name == "" || (comms == "" && params["regexp"] == "") {
+			return ColorRed + "Usage: /routing filter community-list add name=<name> [communities=<c1,c2>] [regexp=\"...\"] [disabled=yes|no] [comment=\"...\"]\n" + ColorReset
+		}
+		var commList []string
+		if comms != "" {
+			commList = strings.Split(comms, ",")
+		}
+		disabled := false
+		if v, ok := params["disabled"]; ok {
+			disabled = v == "yes" || v == "true" || v == "1"
 		}
 		cl := dynamicrouting.RoutingFilterCommunityList{
 			Name:        name,
-			Communities: strings.Split(comms, ","),
+			Communities: commList,
+			Regexp:      params["regexp"],
+			Disabled:    disabled,
+			Comment:     params["comment"],
 		}
 		if err := e.dynRoutingMgr.SaveCommunityList(&cl); err != nil {
 			return ColorRed + "Error adding community-list: " + err.Error() + "\n" + ColorReset
@@ -7233,11 +7478,129 @@ func (e *Executor) handleRoutingFilterCommunityList(parts []string, user *auth.P
 		return ColorGreen + fmt.Sprintf("Community list %s added.\n", name) + ColorReset
 
 	case "remove", "rem", "delete":
-		pos, _ := parseArgs(parts[1:])
-		if len(pos) == 0 {
+		pos, params := parseArgs(parts[1:])
+		var rawTargets []string
+		if len(pos) > 0 {
+			rawTargets = pos
+		} else if v, ok := params["numbers"]; ok {
+			rawTargets = []string{v}
+		} else if v, ok := params["id"]; ok {
+			rawTargets = []string{v}
+		} else if v, ok := params["name"]; ok {
+			rawTargets = []string{v}
+		}
+		if len(rawTargets) == 0 {
 			return ColorRed + "Usage: /routing filter community-list remove <#|name|id>\n" + ColorReset
 		}
-		target := pos[0]
+
+		var targets []string
+		for _, rt := range rawTargets {
+			for _, item := range strings.Split(rt, ",") {
+				item = strings.TrimSpace(item)
+				if item != "" {
+					targets = append(targets, item)
+				}
+			}
+		}
+
+		lists := e.dynRoutingMgr.ListCommunityLists()
+		var idsToDelete []string
+		for _, target := range targets {
+			var clID string
+			if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(lists) {
+				clID = lists[idx].ID
+			} else {
+				for _, l := range lists {
+					if l.Name == target || l.ID == target {
+						clID = l.ID
+						break
+					}
+				}
+			}
+			if clID == "" {
+				return ColorRed + "Community list not found: " + target + "\n" + ColorReset
+			}
+			idsToDelete = append(idsToDelete, clID)
+		}
+
+		var errs []string
+		for _, id := range idsToDelete {
+			if err := e.dynRoutingMgr.DeleteCommunityList(id); err != nil {
+				errs = append(errs, err.Error())
+			}
+		}
+		if len(errs) > 0 {
+			return ColorRed + "Error: " + strings.Join(errs, "; ") + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("Community list(s) %s removed.\n", strings.Join(targets, ", ")) + ColorReset
+
+	case "set":
+		pos, params := parseArgs(parts[1:])
+		target := ""
+		if len(pos) > 0 {
+			target = pos[0]
+		} else if v, ok := params["numbers"]; ok {
+			target = v
+		} else if v, ok := params["id"]; ok {
+			target = v
+		} else if v, ok := params["name"]; ok {
+			target = v
+		}
+		if target == "" {
+			return ColorRed + "Usage: /routing filter community-list set <#|name|id> [name=<name>] [communities=<c1,c2>] [regexp=\"...\"] [disabled=yes|no] [comment=\"...\"]\n" + ColorReset
+		}
+
+		lists := e.dynRoutingMgr.ListCommunityLists()
+		var targetList *dynamicrouting.RoutingFilterCommunityList
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(lists) {
+			cCopy := lists[idx]
+			targetList = &cCopy
+		} else {
+			for _, l := range lists {
+				if l.Name == target || l.ID == target {
+					cCopy := l
+					targetList = &cCopy
+					break
+				}
+			}
+		}
+		if targetList == nil {
+			return ColorRed + "Community list not found: " + target + "\n" + ColorReset
+		}
+
+		if v, ok := params["name"]; ok && v != "" {
+			targetList.Name = v
+		}
+		if v, ok := params["communities"]; ok {
+			targetList.Communities = strings.Split(v, ",")
+		}
+		if v, ok := params["regexp"]; ok {
+			targetList.Regexp = v
+		}
+		if v, ok := params["disabled"]; ok {
+			targetList.Disabled = v == "yes" || v == "true" || v == "1"
+		}
+		if v, ok := params["comment"]; ok {
+			targetList.Comment = v
+		}
+		if err := e.dynRoutingMgr.SaveCommunityList(targetList); err != nil {
+			return ColorRed + "Error updating community-list: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("Community list %s updated.\n", target) + ColorReset
+
+	case "enable":
+		pos, params := parseArgs(parts[1:])
+		target := ""
+		if len(pos) > 0 {
+			target = pos[0]
+		} else if v, ok := params["numbers"]; ok {
+			target = v
+		} else if v, ok := params["id"]; ok {
+			target = v
+		}
+		if target == "" {
+			return ColorRed + "Usage: /routing filter community-list enable <#|name|id>\n" + ColorReset
+		}
 		lists := e.dynRoutingMgr.ListCommunityLists()
 		var clID string
 		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(lists) {
@@ -7253,26 +7616,64 @@ func (e *Executor) handleRoutingFilterCommunityList(parts []string, user *auth.P
 		if clID == "" {
 			return ColorRed + "Community list not found: " + target + "\n" + ColorReset
 		}
-		if err := e.dynRoutingMgr.DeleteCommunityList(clID); err != nil {
+		if err := e.dynRoutingMgr.SetCommunityListState(clID, false); err != nil {
 			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
 		}
-		return ColorGreen + fmt.Sprintf("Community list %s removed.\n", target) + ColorReset
+		return ColorGreen + fmt.Sprintf("Community list %s enabled.\n", target) + ColorReset
+
+	case "disable":
+		pos, params := parseArgs(parts[1:])
+		target := ""
+		if len(pos) > 0 {
+			target = pos[0]
+		} else if v, ok := params["numbers"]; ok {
+			target = v
+		} else if v, ok := params["id"]; ok {
+			target = v
+		}
+		if target == "" {
+			return ColorRed + "Usage: /routing filter community-list disable <#|name|id>\n" + ColorReset
+		}
+		lists := e.dynRoutingMgr.ListCommunityLists()
+		var clID string
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(lists) {
+			clID = lists[idx].ID
+		} else {
+			for _, l := range lists {
+				if l.Name == target || l.ID == target {
+					clID = l.ID
+					break
+				}
+			}
+		}
+		if clID == "" {
+			return ColorRed + "Community list not found: " + target + "\n" + ColorReset
+		}
+		if err := e.dynRoutingMgr.SetCommunityListState(clID, true); err != nil {
+			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("Community list %s disabled.\n", target) + ColorReset
 
 	default:
-		return ColorRed + "Usage: /routing filter community-list [print|add|remove]\n" + ColorReset
+		return ColorRed + "Usage: /routing filter community-list [print|add|remove|set|enable|disable]\n" + ColorReset
 	}
 }
 
 func (e *Executor) handleRoutingFilterASList(parts []string, user *auth.PublicUser) string {
-	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" {
+	if len(parts) == 0 || parts[0] == "print" || parts[0] == "pr" || parts[0] == "show" {
 		lists := e.dynRoutingMgr.ListASLists()
-		tbl := NewTable("#", "NAME", "RANGE", "STATUS")
+		tbl := NewTable("#", "FLAGS", "NAME", "RANGE", "COMMENT")
 		for idx, l := range lists {
-			st := "enabled"
+			flags := ""
 			if l.Disabled {
-				st = "disabled"
+				flags += "X"
+			} else {
+				flags += "A"
 			}
-			tbl.AddRow(fmt.Sprintf("%d", idx), l.Name, l.Range, st)
+			if l.Comment != "" {
+				flags += "C"
+			}
+			tbl.AddRow(fmt.Sprintf("%d", idx), flags, l.Name, l.Range, l.Comment)
 		}
 		return tbl.String()
 	}
@@ -7287,12 +7688,21 @@ func (e *Executor) handleRoutingFilterASList(parts []string, user *auth.PublicUs
 		_, params := parseArgs(parts[1:])
 		name := params["name"]
 		rng := params["range"]
+		if rng == "" {
+			rng = params["as"]
+		}
 		if name == "" || rng == "" {
-			return ColorRed + "Usage: /routing filter as-list add name=<name> range=<65000-65500>\n" + ColorReset
+			return ColorRed + "Usage: /routing filter as-list add name=<name> range=<65000-65500> [disabled=yes|no] [comment=\"...\"]\n" + ColorReset
+		}
+		disabled := false
+		if v, ok := params["disabled"]; ok {
+			disabled = v == "yes" || v == "true" || v == "1"
 		}
 		al := dynamicrouting.RoutingFilterASList{
-			Name:  name,
-			Range: rng,
+			Name:     name,
+			Range:    rng,
+			Disabled: disabled,
+			Comment:  params["comment"],
 		}
 		if err := e.dynRoutingMgr.SaveASList(&al); err != nil {
 			return ColorRed + "Error adding as-list: " + err.Error() + "\n" + ColorReset
@@ -7300,11 +7710,128 @@ func (e *Executor) handleRoutingFilterASList(parts []string, user *auth.PublicUs
 		return ColorGreen + fmt.Sprintf("AS list %s added.\n", name) + ColorReset
 
 	case "remove", "rem", "delete":
-		pos, _ := parseArgs(parts[1:])
-		if len(pos) == 0 {
+		pos, params := parseArgs(parts[1:])
+		var rawTargets []string
+		if len(pos) > 0 {
+			rawTargets = pos
+		} else if v, ok := params["numbers"]; ok {
+			rawTargets = []string{v}
+		} else if v, ok := params["id"]; ok {
+			rawTargets = []string{v}
+		} else if v, ok := params["name"]; ok {
+			rawTargets = []string{v}
+		}
+		if len(rawTargets) == 0 {
 			return ColorRed + "Usage: /routing filter as-list remove <#|name|id>\n" + ColorReset
 		}
-		target := pos[0]
+
+		var targets []string
+		for _, rt := range rawTargets {
+			for _, item := range strings.Split(rt, ",") {
+				item = strings.TrimSpace(item)
+				if item != "" {
+					targets = append(targets, item)
+				}
+			}
+		}
+
+		lists := e.dynRoutingMgr.ListASLists()
+		var idsToDelete []string
+		for _, target := range targets {
+			var alID string
+			if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(lists) {
+				alID = lists[idx].ID
+			} else {
+				for _, l := range lists {
+					if l.Name == target || l.ID == target {
+						alID = l.ID
+						break
+					}
+				}
+			}
+			if alID == "" {
+				return ColorRed + "AS list not found: " + target + "\n" + ColorReset
+			}
+			idsToDelete = append(idsToDelete, alID)
+		}
+
+		var errs []string
+		for _, id := range idsToDelete {
+			if err := e.dynRoutingMgr.DeleteASList(id); err != nil {
+				errs = append(errs, err.Error())
+			}
+		}
+		if len(errs) > 0 {
+			return ColorRed + "Error: " + strings.Join(errs, "; ") + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("AS list(s) %s removed.\n", strings.Join(targets, ", ")) + ColorReset
+
+	case "set":
+		pos, params := parseArgs(parts[1:])
+		target := ""
+		if len(pos) > 0 {
+			target = pos[0]
+		} else if v, ok := params["numbers"]; ok {
+			target = v
+		} else if v, ok := params["id"]; ok {
+			target = v
+		} else if v, ok := params["name"]; ok {
+			target = v
+		}
+		if target == "" {
+			return ColorRed + "Usage: /routing filter as-list set <#|name|id> [name=<name>] [range=<65000-65500>] [disabled=yes|no] [comment=\"...\"]\n" + ColorReset
+		}
+
+		lists := e.dynRoutingMgr.ListASLists()
+		var targetList *dynamicrouting.RoutingFilterASList
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(lists) {
+			aCopy := lists[idx]
+			targetList = &aCopy
+		} else {
+			for _, l := range lists {
+				if l.Name == target || l.ID == target {
+					aCopy := l
+					targetList = &aCopy
+					break
+				}
+			}
+		}
+		if targetList == nil {
+			return ColorRed + "AS list not found: " + target + "\n" + ColorReset
+		}
+
+		if v, ok := params["name"]; ok && v != "" {
+			targetList.Name = v
+		}
+		if v, ok := params["range"]; ok {
+			targetList.Range = v
+		} else if v, ok := params["as"]; ok {
+			targetList.Range = v
+		}
+		if v, ok := params["disabled"]; ok {
+			targetList.Disabled = v == "yes" || v == "true" || v == "1"
+		}
+		if v, ok := params["comment"]; ok {
+			targetList.Comment = v
+		}
+		if err := e.dynRoutingMgr.SaveASList(targetList); err != nil {
+			return ColorRed + "Error updating as-list: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("AS list %s updated.\n", target) + ColorReset
+
+	case "enable":
+		pos, params := parseArgs(parts[1:])
+		target := ""
+		if len(pos) > 0 {
+			target = pos[0]
+		} else if v, ok := params["numbers"]; ok {
+			target = v
+		} else if v, ok := params["id"]; ok {
+			target = v
+		}
+		if target == "" {
+			return ColorRed + "Usage: /routing filter as-list enable <#|name|id>\n" + ColorReset
+		}
 		lists := e.dynRoutingMgr.ListASLists()
 		var alID string
 		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(lists) {
@@ -7320,13 +7847,46 @@ func (e *Executor) handleRoutingFilterASList(parts []string, user *auth.PublicUs
 		if alID == "" {
 			return ColorRed + "AS list not found: " + target + "\n" + ColorReset
 		}
-		if err := e.dynRoutingMgr.DeleteASList(alID); err != nil {
+		if err := e.dynRoutingMgr.SetASListState(alID, false); err != nil {
 			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
 		}
-		return ColorGreen + fmt.Sprintf("AS list %s removed.\n", target) + ColorReset
+		return ColorGreen + fmt.Sprintf("AS list %s enabled.\n", target) + ColorReset
+
+	case "disable":
+		pos, params := parseArgs(parts[1:])
+		target := ""
+		if len(pos) > 0 {
+			target = pos[0]
+		} else if v, ok := params["numbers"]; ok {
+			target = v
+		} else if v, ok := params["id"]; ok {
+			target = v
+		}
+		if target == "" {
+			return ColorRed + "Usage: /routing filter as-list disable <#|name|id>\n" + ColorReset
+		}
+		lists := e.dynRoutingMgr.ListASLists()
+		var alID string
+		if idx, err := strconv.Atoi(target); err == nil && idx >= 0 && idx < len(lists) {
+			alID = lists[idx].ID
+		} else {
+			for _, l := range lists {
+				if l.Name == target || l.ID == target {
+					alID = l.ID
+					break
+				}
+			}
+		}
+		if alID == "" {
+			return ColorRed + "AS list not found: " + target + "\n" + ColorReset
+		}
+		if err := e.dynRoutingMgr.SetASListState(alID, true); err != nil {
+			return ColorRed + "Error: " + err.Error() + "\n" + ColorReset
+		}
+		return ColorGreen + fmt.Sprintf("AS list %s disabled.\n", target) + ColorReset
 
 	default:
-		return ColorRed + "Usage: /routing filter as-list [print|add|remove]\n" + ColorReset
+		return ColorRed + "Usage: /routing filter as-list [print|add|remove|set|enable|disable]\n" + ColorReset
 	}
 }
 
