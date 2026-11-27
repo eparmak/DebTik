@@ -15,6 +15,14 @@ func TestNordVPNManagerAccountsAndTunnels(t *testing.T) {
 
 	mgr := newNordVPNManagerWithPaths(storePath, cachePath)
 
+	// 1b. Reject invalid (28-char) private key
+	if _, err := mgr.SaveAccount(NordVPNAccount{
+		Name:       "BadKey",
+		PrivateKey: "too-short-invalid-key",
+	}); err == nil {
+		t.Fatalf("expected error for invalid private key length")
+	}
+
 	// 1. Add account with manual private key
 	acc, err := mgr.SaveAccount(NordVPNAccount{
 		Name:       "Work",

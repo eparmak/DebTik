@@ -282,9 +282,15 @@ func (m *NordVPNManager) SaveAccount(acc NordVPNAccount) (*NordVPNAccount, error
 	acc.AccessToken = strings.TrimSpace(acc.AccessToken)
 	acc.PrivateKey = strings.TrimSpace(acc.PrivateKey)
 
-	if acc.PrivateKey != "" && acc.PublicKey == "" {
-		if pub, err := deriveWGPublicKey(acc.PrivateKey); err == nil {
-			acc.PublicKey = pub
+	if acc.PrivateKey != "" {
+		rawKey, decErr := base64.StdEncoding.DecodeString(acc.PrivateKey)
+		if decErr != nil || len(rawKey) != 32 {
+			return nil, errors.New("invalid WireGuard/NordLynx private key: must be a 44-character base64 key (from wg show nordlynx private-key)")
+		}
+		if acc.PublicKey == "" {
+			if pub, err := deriveWGPublicKey(acc.PrivateKey); err == nil {
+				acc.PublicKey = pub
+			}
 		}
 	}
 	if acc.Status == "" {

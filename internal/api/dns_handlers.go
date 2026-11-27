@@ -1,11 +1,13 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"debtik/internal/dns"
 )
@@ -153,7 +155,9 @@ func (s *Server) handleGetSystemSettings(w http.ResponseWriter, r *http.Request)
 	hostname, _ := os.Hostname()
 
 	tz := "UTC"
-	if out, err := exec.Command("timedatectl", "show", "--property=Timezone", "--value").Output(); err == nil {
+	ctxTz, cancelTz := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancelTz()
+	if out, err := exec.CommandContext(ctxTz, "timedatectl", "show", "--property=Timezone", "--value").Output(); err == nil {
 		tz = strings.TrimSpace(string(out))
 	} else if data, err := os.ReadFile("/etc/timezone"); err == nil {
 		tz = strings.TrimSpace(string(data))
@@ -178,14 +182,18 @@ func (s *Server) handleSaveSystemSettings(w http.ResponseWriter, r *http.Request
 
 	if req.Hostname != "" {
 		h := strings.TrimSpace(req.Hostname)
-		if err := exec.Command("hostnamectl", "set-hostname", h).Run(); err != nil {
+		ctxH, cancelH := context.WithTimeout(r.Context(), 3*time.Second)
+		if err := exec.CommandContext(ctxH, "hostnamectl", "set-hostname", h).Run(); err != nil {
 			_ = os.WriteFile("/etc/hostname", []byte(h+"\n"), 0644)
 		}
+		cancelH()
 	}
 
 	if req.Timezone != "" {
 		tz := strings.TrimSpace(req.Timezone)
-		_ = exec.Command("timedatectl", "set-timezone", tz).Run()
+		ctxSetTz, cancelSetTz := context.WithTimeout(r.Context(), 3*time.Second)
+		_ = exec.CommandContext(ctxSetTz, "timedatectl", "set-timezone", tz).Run()
+		cancelSetTz()
 	}
 
 	curH, _ := os.Hostname()

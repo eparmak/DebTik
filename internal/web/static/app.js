@@ -25099,7 +25099,8 @@ function renderNordVPNAccounts() {
         <td class="py-2.5 px-3 font-mono text-slate-400">${escapeHtml(a.service_username || '-')}</td>
         <td class="py-2.5 px-3 text-slate-400 font-mono">${escapeHtml(a.last_synced_at || '-')}</td>
         <td class="py-2.5 px-3 text-right space-x-1 whitespace-nowrap">
-          <button onclick="syncNordVPNAccount('${a.id}')" class="px-2.5 py-1 rounded text-[10px] bg-sky-950/70 hover:bg-sky-900 text-sky-300 border border-sky-800/50">↻ Sync Key</button>
+          ${a.access_token ? `<button onclick="syncNordVPNAccount('${a.id}')" class="px-2.5 py-1 rounded text-[10px] bg-sky-950/70 hover:bg-sky-900 text-sky-300 border border-sky-800/50">↻ Sync Key</button>` : ''}
+          <button onclick="openEditNordVPNAccountModal('${a.id}')" class="px-2 py-1 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700">Edit</button>
           <button onclick="deleteNordVPNAccount('${a.id}')" class="px-2 py-1 rounded text-[10px] bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-900/50">✕</button>
         </td>
       </tr>
@@ -25179,6 +25180,18 @@ function openAddNordVPNAccountModal() {
   document.getElementById('modal-nvpn-acc-token').value = '';
   document.getElementById('modal-nvpn-acc-privkey').value = '';
   document.getElementById('modal-nvpn-acc-comment').value = '';
+  document.getElementById('modal-nordvpn-account').classList.remove('hidden');
+}
+
+function openEditNordVPNAccountModal(id) {
+  const a = (state.nordvpnAccounts || []).find(item => item.id === id);
+  if (!a) return;
+  document.getElementById('modal-nvpn-acc-id').value = a.id;
+  document.getElementById('modal-nvpn-acc-title').innerText = `Edit NordVPN Account (${a.name})`;
+  document.getElementById('modal-nvpn-acc-name').value = a.name || '';
+  document.getElementById('modal-nvpn-acc-token').value = a.access_token || '';
+  document.getElementById('modal-nvpn-acc-privkey').value = '';
+  document.getElementById('modal-nvpn-acc-comment').value = a.comment || '';
   document.getElementById('modal-nordvpn-account').classList.remove('hidden');
 }
 

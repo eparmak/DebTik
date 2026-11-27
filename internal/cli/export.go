@@ -307,6 +307,42 @@ func (e *Executor) exportInterfaces(bld *strings.Builder) {
 		}
 	}
 
+	// 3b. NordVPN (NordLynx)
+	if e.vpnMgr != nil && e.vpnMgr.NordVPN != nil {
+		accs := e.vpnMgr.NordVPN.ListAccounts()
+		if len(accs) > 0 {
+			bld.WriteString("\n/interface nordvpn account\n")
+			for _, a := range accs {
+				bld.WriteString(fmt.Sprintf("add name=%s%s%s%s\n",
+					quoteParamVal(a.Name),
+					quoteStrParam("token", a.AccessToken),
+					quoteStrParam("private-key", a.PrivateKey),
+					quoteStrParam("comment", a.Comment)))
+			}
+		}
+		tunnels := e.vpnMgr.NordVPN.ListTunnels()
+		if len(tunnels) > 0 {
+			bld.WriteString("\n/interface nordvpn\n")
+			for _, t := range tunnels {
+				bld.WriteString(fmt.Sprintf("add name=%s%s%s%s%s%s%s%s%s%s%s%s%s%s\n",
+					quoteParamVal(t.Name),
+					quoteStrParam("account", t.AccountID),
+					quoteStrParam("country", t.Country),
+					quoteStrParam("city", t.City),
+					quoteStrParam("group", t.Group),
+					quoteStrParam("routing-mode", t.RoutingMode),
+					quoteIntParam("table", t.TableID),
+					quoteStrParam("src-address", strings.Join(t.SourceSubnets, ",")),
+					quoteStrParam("bypass", strings.Join(t.BypassSubnets, ",")),
+					quoteBoolParam("kill-switch", t.KillSwitch),
+					quoteBoolParam("nord-dns", t.UseNordDNS),
+					quoteBoolParam("auto-failover", t.AutoFailover),
+					quoteStrParam("comment", t.Comment),
+					quoteBoolParam("disabled", t.Disabled)))
+			}
+		}
+	}
+
 	// 4. VXLAN
 	if e.vpnMgr != nil && e.vpnMgr.VXLAN != nil {
 		vxlans := e.vpnMgr.VXLAN.List()

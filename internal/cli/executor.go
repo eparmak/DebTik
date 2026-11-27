@@ -103,7 +103,7 @@ func NewExecutor(
 		proxyMgr:      proxyMgr,
 		backupMgr:     backupMgr,
 		sdwanMgr:      sdwanMgr,
-		webfilterMgr:  webfilter.NewManager(),
+		webfilterMgr:  nil,
 		neighborMgr:   nil,
 	}
 }
