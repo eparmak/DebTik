@@ -346,7 +346,7 @@ func colorizeCandidate(s string) string {
 	case "print", "add", "remove", "enable", "disable", "set", "reboot", "flush", "renew", "release", "connect", "disconnect", "status", "move", "make-static", "sync", "update-feeds", "save", "load":
 		return ColorGreen + s + ColorReset
 	case "interface", "ip", "routing", "tool", "log", "user", "system", "certificate", "certificates", "ppp",
-		"vlan", "bridge", "bonding", "bond", "wireguard", "eoip", "vxlan", "vrrp", "pppoe-client", "l2tp-server", "pptp-server", "pppoe-server",
+		"vlan", "bridge", "bonding", "bond", "wireguard", "nordvpn", "eoip", "vxlan", "vrrp", "pppoe-client", "l2tp-server", "pptp-server", "pppoe-server",
 		"profile", "secret", "active",
 		"address", "route", "dhcp-client", "dhcp-server", "dns", "firewall", "service", "reverse-proxy", "sdwan", "sd-wan", "webfilter", "wf", "member", "members",
 		"filter", "nat", "mangle", "address-list", "bgp", "ospf", "port", "peers", "lease", "network", "option", "options", "policy", "policies", "category", "categories", "cache", "static", "rule", "table", "instance", "area", "neighbor", "resource", "identity", "backup":
@@ -567,6 +567,43 @@ func (c *Completer) buildCommandTree() *Node {
 	bondSet.AddChild(&Node{Name: "comment="})
 
 	root.AddChild(bondNode)
+
+	// /interface nordvpn (and /nordvpn)
+	nvpnNode := ifaceNode.AddChild(&Node{Name: "nordvpn"})
+	addPrint(nvpnNode)
+	addRemove(nvpnNode)
+	addEnableDisable(nvpnNode)
+	nvpnNode.AddChild(&Node{Name: "connect"})
+	nvpnNode.AddChild(&Node{Name: "disconnect"})
+	nvpnNode.AddChild(&Node{Name: "reconnect"})
+	nvpnNode.AddChild(&Node{Name: "public-ip"})
+	nvpnAdd := nvpnNode.AddChild(&Node{Name: "add"})
+	nvpnAdd.AddChild(&Node{Name: "name="})
+	nvpnAdd.AddChild(&Node{Name: "account="})
+	nvpnAdd.AddChild(&Node{Name: "country="})
+	nvpnAdd.AddChild(&Node{Name: "city="})
+	nvpnAdd.AddChild(&Node{Name: "group=", Dynamic: func() []string { return []string{"standard", "p2p", "double_vpn", "onion_over_vpn", "obfuscated", "dedicated_ip"} }})
+	nvpnAdd.AddChild(&Node{Name: "routing-mode=", Dynamic: func() []string { return []string{"policy", "default", "table_only"} }})
+	nvpnAdd.AddChild(&Node{Name: "src-address="})
+	nvpnAdd.AddChild(&Node{Name: "bypass="})
+	nvpnAdd.AddChild(&Node{Name: "auto-nat=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	nvpnAdd.AddChild(&Node{Name: "kill-switch=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	nvpnAdd.AddChild(&Node{Name: "nord-dns=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	nvpnAdd.AddChild(&Node{Name: "auto-failover=", Dynamic: func() []string { return []string{"yes", "no"} }})
+	nvpnAcc := nvpnNode.AddChild(&Node{Name: "account", Aliases: []string{"accounts"}})
+	addPrint(nvpnAcc)
+	addRemove(nvpnAcc)
+	nvpnAcc.AddChild(&Node{Name: "sync"})
+	nvpnAccAdd := nvpnAcc.AddChild(&Node{Name: "add"})
+	nvpnAccAdd.AddChild(&Node{Name: "name="})
+	nvpnAccAdd.AddChild(&Node{Name: "token="})
+	nvpnAccAdd.AddChild(&Node{Name: "private-key="})
+	nvpnSrv := nvpnNode.AddChild(&Node{Name: "servers", Aliases: []string{"server"}})
+	nvpnSrv.AddChild(&Node{Name: "country="})
+	nvpnSrv.AddChild(&Node{Name: "group="})
+	nvpnSrv.AddChild(&Node{Name: "limit="})
+	nvpnNode.AddChild(&Node{Name: "countries"})
+	root.AddChild(nvpnNode)
 
 	// /interface wireguard
 	wgNode := ifaceNode.AddChild(&Node{Name: "wireguard", Aliases: []string{"wg"}})

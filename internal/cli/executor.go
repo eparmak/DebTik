@@ -199,6 +199,9 @@ func (e *Executor) Execute(rawCmd string, user *auth.PublicUser) (output string,
 	case "sdwan", "sd-wan":
 		return e.handleIPSDWAN(parts[1:], user), false
 
+	case "nordvpn":
+		return e.handleNordVPN(parts[1:], user), false
+
 	case "export":
 		return e.handleExport(parts[1:], "", user), false
 
@@ -295,6 +298,8 @@ func (e *Executor) handleInterface(parts []string, user *auth.PublicUser) string
 
 	case "wireguard":
 		return e.handleInterfaceWireGuard(parts[1:], user)
+	case "nordvpn":
+		return e.handleNordVPN(parts[1:], user)
 	case "aerotun":
 		return e.handleInterfaceAeroTUN(parts[1:], user)
 

@@ -458,6 +458,17 @@
               </div>
             </a>
 
+            <a href="#nordvpn" onclick="navigate('nordvpn')" id="nav-nordvpn"
+               class="nav-link flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
+              <div class="flex items-center space-x-2">
+                <svg class="w-3.5 h-3.5 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z" />
+                </svg>
+                <span>NordVPN</span>
+              </div>
+              <span id="badge-nordvpn-count" class="px-1.5 py-0.5 text-[10px] rounded-full bg-slate-800 text-slate-400 font-mono">0</span>
+            </a>
+
             <a href="#ipsec" onclick="navigate('ipsec')" id="nav-ipsec"
                class="nav-link flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all group text-slate-300 hover:bg-slate-800/80 hover:text-white">
               <div class="flex items-center space-x-2">
@@ -1838,6 +1849,135 @@
 
             <div id="wg-peers-empty" class="hidden p-10 text-center text-slate-500 text-xs font-sans">
               No peers found for the selected interface. Click "+ Add Peer" to add a client or branch.
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= SECTION: NORDVPN ================= -->
+        <section id="section-nordvpn" class="hidden space-y-6">
+          <div class="bg-gradient-to-r from-sky-950/50 via-slate-900 to-slate-900 border border-sky-900/40 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div class="flex items-center gap-2 mb-1">
+                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/30 tracking-wide uppercase">NordLynx / WireGuard Engine</span>
+                <h2 class="text-base font-bold text-white">NordVPN Multi-Tunnel & Policy Routing</h2>
+              </div>
+              <p class="text-xs text-slate-400">Native NordLynx tunnels with multi-account credential sync, live server explorer, dedicated routing tables, Kill Switch, NAT & DNS leak protection.</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="loadNordVPN(true)" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">↻ Refresh</button>
+              <button onclick="openAddNordVPNAccountModal()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-700/50 transition">+ Add Account</button>
+              <button onclick="openAddNordVPNTunnelModal()" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 text-white shadow-sm transition">+ New Tunnel</button>
+            </div>
+          </div>
+
+          <!-- Sub-navigation Tabs -->
+          <div class="flex items-center gap-2 border-b border-slate-800 pb-2">
+            <button id="tab-nvpn-tunnels" onclick="switchNordVPNTab('tunnels')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-600/20 text-sky-300 border border-sky-500/30 transition">
+              Tunnels & Routing
+            </button>
+            <button id="tab-nvpn-accounts" onclick="switchNordVPNTab('accounts')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white hover:bg-slate-800 transition">
+              Accounts & Keys
+            </button>
+            <button id="tab-nvpn-servers" onclick="switchNordVPNTab('servers')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white hover:bg-slate-800 transition">
+              Server Explorer
+            </button>
+          </div>
+
+          <!-- TAB 1: TUNNELS -->
+          <div id="nvpn-panel-tunnels" class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-xl">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-950/70 text-slate-400 font-semibold border-b border-slate-800 uppercase text-[10px] tracking-wider">
+                  <tr>
+                    <th class="py-2.5 px-3">Interface</th>
+                    <th class="py-2.5 px-3">Country / Server</th>
+                    <th class="py-2.5 px-3">Routing Mode / Table</th>
+                    <th class="py-2.5 px-3">Source Subnets</th>
+                    <th class="py-2.5 px-3">Protection</th>
+                    <th class="py-2.5 px-3">Status / Handshake</th>
+                    <th class="py-2.5 px-3">Traffic (RX / TX)</th>
+                    <th class="py-2.5 px-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="nordvpn-tunnels-tbody" class="divide-y divide-slate-800/60"></tbody>
+              </table>
+            </div>
+            <div id="nordvpn-tunnels-empty" class="hidden p-10 text-center text-slate-500 text-xs">
+              No NordVPN tunnels configured. First add an Account (with your NordVPN Access Token), then click "+ New Tunnel".
+            </div>
+          </div>
+
+          <!-- TAB 2: ACCOUNTS -->
+          <div id="nvpn-panel-accounts" class="hidden bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-xl">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-950/70 text-slate-400 font-semibold border-b border-slate-800 uppercase text-[10px] tracking-wider">
+                  <tr>
+                    <th class="py-2.5 px-3">Account Name</th>
+                    <th class="py-2.5 px-3">Status</th>
+                    <th class="py-2.5 px-3">NordLynx Public Key</th>
+                    <th class="py-2.5 px-3">Service Username</th>
+                    <th class="py-2.5 px-3">Last Synced</th>
+                    <th class="py-2.5 px-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="nordvpn-accounts-tbody" class="divide-y divide-slate-800/60"></tbody>
+              </table>
+            </div>
+            <div id="nordvpn-accounts-empty" class="hidden p-10 text-center text-slate-500 text-xs">
+              No NordVPN accounts added yet. Click "+ Add Account" to enter your NordVPN Access Token or NordLynx Private Key.
+            </div>
+          </div>
+
+          <!-- TAB 3: SERVER EXPLORER -->
+          <div id="nvpn-panel-servers" class="hidden space-y-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-wrap items-end gap-3 text-xs">
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">Country</label>
+                <select id="nvpn-explorer-country" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white min-w-[180px]">
+                  <option value="">All / Recommended</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">Specialty Group</label>
+                <select id="nvpn-explorer-group" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white">
+                  <option value="standard">Standard VPN</option>
+                  <option value="p2p">P2P</option>
+                  <option value="double_vpn">Double VPN</option>
+                  <option value="onion_over_vpn">Onion Over VPN</option>
+                  <option value="obfuscated">Obfuscated</option>
+                  <option value="dedicated_ip">Dedicated IP</option>
+                  <option value="all">All Groups</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">Limit</label>
+                <input type="number" id="nvpn-explorer-limit" value="25" min="5" max="100" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white w-20 font-mono">
+              </div>
+              <button onclick="searchNordVPNServers(true)" class="px-4 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold transition">
+                Fetch Recommended Servers
+              </button>
+            </div>
+
+            <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-xl">
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                  <thead class="bg-slate-950/70 text-slate-400 font-semibold border-b border-slate-800 uppercase text-[10px] tracking-wider">
+                    <tr>
+                      <th class="py-2.5 px-3">Hostname</th>
+                      <th class="py-2.5 px-3">Endpoint IP</th>
+                      <th class="py-2.5 px-3">Location</th>
+                      <th class="py-2.5 px-3">Load</th>
+                      <th class="py-2.5 px-3">WireGuard Public Key</th>
+                      <th class="py-2.5 px-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="nordvpn-servers-tbody" class="divide-y divide-slate-800/60"></tbody>
+                </table>
+              </div>
+              <div id="nordvpn-servers-empty" class="p-8 text-center text-slate-500 text-xs">
+                Click "Fetch Recommended Servers" to query live NordLynx servers from NordVPN.
+              </div>
             </div>
           </div>
         </section>
@@ -15718,7 +15858,204 @@
     </div>
   </div>
 
+  <!-- ================= MODAL: NORDVPN ACCOUNT ================= -->
+  <div id="modal-nordvpn-account" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
+        <h3 id="modal-nvpn-acc-title" class="text-sm font-bold text-white">NordVPN Account</h3>
+        <button onclick="closeNordVPNAccountModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form onsubmit="submitNordVPNAccount(event)" class="p-6 space-y-4 text-xs">
+        <input type="hidden" id="modal-nvpn-acc-id">
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">Account Label *</label>
+          <input type="text" id="modal-nvpn-acc-name" required placeholder="e.g. Primary NordVPN" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">NordVPN Access Token (Recommended)</label>
+          <input type="password" id="modal-nvpn-acc-token" placeholder="64-hex access token from Nord Account -> Manual Setup" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          <p class="text-[10px] text-slate-400 mt-1">Used to automatically fetch your NordLynx Private Key &amp; Service Credentials via NordVPN API.</p>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">NordLynx Private Key (Optional Manual Override)</label>
+          <input type="password" id="modal-nvpn-acc-privkey" placeholder="Base64 WireGuard private key (auto-filled on sync)" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">Comment</label>
+          <input type="text" id="modal-nvpn-acc-comment" placeholder="Optional notes" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
+        </div>
+        <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+          <button type="button" onclick="closeNordVPNAccountModal()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">Save &amp; Sync</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: NORDVPN TUNNEL ================= -->
+  <div id="modal-nordvpn-tunnel" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/60">
+        <div>
+          <h3 id="modal-nvpn-tun-title" class="text-sm font-bold text-white">Configure NordVPN Tunnel</h3>
+          <p class="text-[11px] text-slate-400">NordLynx WireGuard tunnel with dedicated routing table &amp; leak protection</p>
+        </div>
+        <button onclick="closeNordVPNTunnelModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+      <form onsubmit="submitNordVPNTunnel(event)" class="p-6 space-y-4 text-xs max-h-[82vh] overflow-y-auto">
+        <input type="hidden" id="modal-nvpn-tun-id">
+
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Interface Name *</label>
+            <input type="text" id="modal-nvpn-tun-name" required maxlength="15" placeholder="nvpn-de" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Account</label>
+            <select id="modal-nvpn-tun-account" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white"></select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Selection Mode</label>
+            <select id="modal-nvpn-tun-selmode" onchange="toggleNordVPNManualServerFields()" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
+              <option value="auto">Auto (Fastest / Recommended)</option>
+              <option value="manual">Manual (Pinned Server)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Country</label>
+            <select id="modal-nvpn-tun-country" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
+              <option value="">Fastest (Any Country)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">City (Optional)</label>
+            <input type="text" id="modal-nvpn-tun-city" placeholder="e.g. Frankfurt" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Specialty Group</label>
+            <select id="modal-nvpn-tun-group" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white">
+              <option value="standard">Standard VPN</option>
+              <option value="p2p">P2P</option>
+              <option value="double_vpn">Double VPN</option>
+              <option value="onion_over_vpn">Onion Over VPN</option>
+              <option value="obfuscated">Obfuscated</option>
+              <option value="dedicated_ip">Dedicated IP</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="nvpn-manual-server-box" class="hidden grid grid-cols-3 gap-3 p-3 bg-slate-950/60 border border-slate-800 rounded-xl">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Server Hostname</label>
+            <input type="text" id="modal-nvpn-tun-hostname" placeholder="de1024.nordvpn.com" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Server Endpoint IP *</label>
+            <input type="text" id="modal-nvpn-tun-ip" placeholder="185.x.x.x" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Server Public Key *</label>
+            <input type="text" id="modal-nvpn-tun-pubkey" placeholder="Base64 WireGuard pubkey" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+          </div>
+        </div>
+
+        <!-- Routing & Policy -->
+        <div class="p-3 bg-slate-950/50 border border-slate-800 rounded-xl space-y-3">
+          <div class="font-semibold text-sky-400">Policy-Based Routing (PBR)</div>
+          <div class="grid grid-cols-3 gap-3">
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">Routing Mode</label>
+              <select id="modal-nvpn-tun-rmode" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white">
+                <option value="policy">Policy (Selected Subnets Only)</option>
+                <option value="default">Default (All LAN via NordVPN)</option>
+                <option value="table_only">Table Only (Manual Mangle/SD-WAN)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">Routing Table ID</label>
+              <input type="number" id="modal-nvpn-tun-table" placeholder="Auto (210+)" min="100" max="252" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">FWMark (Optional)</label>
+              <input type="number" id="modal-nvpn-tun-fwmark" placeholder="0" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">Source Subnets / IPs (comma-separated)</label>
+              <input type="text" id="modal-nvpn-tun-src" placeholder="192.168.10.0/24, 192.168.1.50/32" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-300 mb-1">Bypass Subnets (always use main table)</label>
+              <input type="text" id="modal-nvpn-tun-bypass" placeholder="192.168.0.0/16, 10.0.0.0/8" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+            </div>
+          </div>
+        </div>
+
+        <!-- Security, NAT & Tuning -->
+        <div class="grid grid-cols-4 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Local IP</label>
+            <input type="text" id="modal-nvpn-tun-localip" value="10.5.0.2/32" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">MTU</label>
+            <input type="number" id="modal-nvpn-tun-mtu" value="1420" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Port</label>
+            <input type="number" id="modal-nvpn-tun-port" value="51820" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-300 mb-1">Custom DNS</label>
+            <input type="text" id="modal-nvpn-tun-dns" placeholder="103.86.96.100" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3 pt-1">
+          <label class="flex items-center gap-2 text-slate-300 cursor-pointer">
+            <input type="checkbox" id="modal-nvpn-tun-nat" checked class="rounded bg-slate-800 border-slate-700 text-sky-500">
+            <span>Auto NAT (Masquerade)</span>
+          </label>
+          <label class="flex items-center gap-2 text-slate-300 cursor-pointer">
+            <input type="checkbox" id="modal-nvpn-tun-mss" checked class="rounded bg-slate-800 border-slate-700 text-sky-500">
+            <span>TCP MSS Clamping</span>
+          </label>
+          <label class="flex items-center gap-2 text-slate-300 cursor-pointer">
+            <input type="checkbox" id="modal-nvpn-tun-killswitch" checked class="rounded bg-slate-800 border-slate-700 text-sky-500">
+            <span>Kill Switch (Blackhole)</span>
+          </label>
+          <label class="flex items-center gap-2 text-slate-300 cursor-pointer">
+            <input type="checkbox" id="modal-nvpn-tun-norddns" class="rounded bg-slate-800 border-slate-700 text-sky-500">
+            <span>Force NordVPN DNS</span>
+          </label>
+          <label class="flex items-center gap-2 text-slate-300 cursor-pointer">
+            <input type="checkbox" id="modal-nvpn-tun-failover" checked class="rounded bg-slate-800 border-slate-700 text-sky-500">
+            <span>Auto-Failover Rotate</span>
+          </label>
+          <label class="flex items-center gap-2 text-slate-300 cursor-pointer">
+            <input type="checkbox" id="modal-nvpn-tun-disabled" class="rounded bg-slate-800 border-slate-700 text-rose-500">
+            <span>Disabled</span>
+          </label>
+        </div>
+
+        <div>
+          <label class="block font-semibold text-slate-300 mb-1">Comment</label>
+          <input type="text" id="modal-nvpn-tun-comment" placeholder="Optional description" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-white">
+        </div>
+
+        <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+          <button type="button" onclick="closeNordVPNTunnelModal()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">Save &amp; Apply</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <datalist id="fw-addrlist-datalist"></datalist>
-  <script src="app.js?v=38.16"></script>
+  <script src="app.js?v=38.17"></script>
 </body>
 </html>

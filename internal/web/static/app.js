@@ -27,7 +27,7 @@ function viewUsesEndpoint(tab, path) {
     'dhcp-client': ['/dhcp/clients'], 'dhcp-server': ['/dhcp-server/servers', '/dhcp-server/networks', '/dhcp-server/leases'],
     bridge: ['/bridge/summary'], sdwan: ['/sdwan/groups', '/sdwan/telemetry'],
     ppp: ['/vpn/ppp/secrets', '/vpn/ppp/profiles', '/vpn/ppp/active'],
-    aerotun: ['/vpn/aerotun/tunnels', '/vpn/aerotun/stats'], aerohub: ['/vpn/aerohub/config', '/vpn/aerohub/clients'], wireguard: ['/vpn/wireguard/interfaces', '/vpn/wireguard/peers'],
+    aerotun: ['/vpn/aerotun/tunnels', '/vpn/aerotun/stats'], aerohub: ['/vpn/aerohub/config', '/vpn/aerohub/clients'], wireguard: ['/vpn/wireguard/interfaces', '/vpn/wireguard/peers'], nordvpn: ['/vpn/nordvpn/tunnels', '/vpn/nordvpn/accounts'],
     eoip: ['/vpn/eoip'], vxlan: ['/vpn/vxlan', '/vpn/vxlan/vteps'], pppoe: ['/vpn/pppoe/clients'],
     ipsec: ['/vpn/ipsec/tunnels'], l2tp: ['/vpn/l2tp/clients'], pptp: ['/vpn/pptp/clients'],
     vrrp: ['/vrrp/summary'], logs: ['/system/logs'], users: ['/users'],
@@ -42,7 +42,7 @@ function renderViewDataHealth() {
   const el = document.getElementById('view-data-health');
   if (!el) return;
   const tab = state.activeTab;
-  el.hidden = !['dashboard','interfaces','firewall','routes','routing-filters','bgp','ospf','rip','bfd','babel','radv','eigrp','dhcp-client','dhcp-server','bridge','sdwan','ppp','aerotun','aerohub','wireguard','eoip','vxlan','pppoe','ipsec','l2tp','pptp','vrrp','neighbors','logs','users','services','certificates','settings','reverse_proxy','updates'].includes(tab);
+  el.hidden = !['dashboard','interfaces','firewall','routes','routing-filters','bgp','ospf','rip','bfd','babel','radv','eigrp','dhcp-client','dhcp-server','bridge','sdwan','ppp','aerotun','aerohub','wireguard','nordvpn','eoip','vxlan','pppoe','ipsec','l2tp','pptp','vrrp','neighbors','logs','users','services','certificates','settings','reverse_proxy','updates'].includes(tab);
   if (el.hidden) return;
   const failures = [...telemetryHealth.failures].filter(([path]) => viewUsesEndpoint(tab, path));
   const successes = [...telemetryHealth.successes].filter(([path]) => viewUsesEndpoint(tab, path));
@@ -585,6 +585,7 @@ function navigate(tabName) {
     aerohub: { title: 'AeroHUB Central Access', sub: 'Multi-user AeroTUN v3 provisioning, centrally managed routes and DNS' },
     pppoe: { title: 'PPPoE Client WAN', sub: 'Point-to-Point Protocol over Ethernet WAN access' },
     wireguard: { title: 'WireGuard VPN', sub: 'High-performance cryptographic Layer 3 tunnels with ChaCha20-Poly1305 key exchange' },
+    nordvpn: { title: 'NordVPN (NordLynx)', sub: 'Multi-account NordLynx tunnels, live server explorer, policy-based routing, Kill Switch & DNS leak protection' },
     ipsec: { title: 'IPSec (IKEv2) strongSwan', sub: 'Enterprise Site-to-Site & Roadwarrior IPSec controller' },
     l2tp: { title: 'L2TP VPN Client', sub: 'Layer 2 Tunneling Protocol via xl2tpd' },
     pptp: { title: 'PPTP VPN Client', sub: 'Point-to-Point Tunneling Protocol with MPPE-128 encryption' },
@@ -668,6 +669,7 @@ function navigate(tabName) {
   if (tabName === 'aerohub') loadAeroHUB();
   if (tabName === 'pppoe') loadPPPoE();
   if (tabName === 'wireguard') loadWireGuard();
+  if (tabName === 'nordvpn') loadNordVPN();
   if (tabName === 'ipsec') loadIPSec();
   if (tabName === 'l2tp') loadL2TP();
   if (tabName === 'pptp') loadPPTP();
@@ -801,6 +803,7 @@ async function refreshCoreData(isManual = false) {
     if (state.activeTab === 'aerotun') await loadAeroTUN(false);
     if (state.activeTab === 'pppoe') await loadPPPoE(false);
     if (state.activeTab === 'wireguard') await loadWireGuard(false);
+    if (state.activeTab === 'nordvpn') await loadNordVPN(false);
     if (state.activeTab === 'ipsec') await loadIPSec(false);
     if (state.activeTab === 'l2tp') await loadL2TP(false);
     if (state.activeTab === 'pptp') await loadPPTP(false);
@@ -24923,3 +24926,520 @@ function copyFeedSyncLogs() {
 
 
 
+
+
+// =============================================================
+// NORDVPN (NORDLYNX / WIREGUARD) MANAGEMENT
+// =============================================================
+
+state.nordvpnTunnels = [];
+state.nordvpnAccounts = [];
+state.nordvpnCountries = [];
+state.nordvpnServers = [];
+state.activeNordVPNTab = 'tunnels';
+
+function switchNordVPNTab(tab) {
+  state.activeNordVPNTab = tab;
+  ['tunnels', 'accounts', 'servers'].forEach(t => {
+    const btn = document.getElementById(`tab-nvpn-${t}`);
+    const panel = document.getElementById(`nvpn-panel-${t}`);
+    if (btn) {
+      if (t === tab) {
+        btn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-600/20 text-sky-300 border border-sky-500/30 transition';
+      } else {
+        btn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-white hover:bg-slate-800 transition';
+      }
+    }
+    if (panel) {
+      if (t === tab) panel.classList.remove('hidden');
+      else panel.classList.add('hidden');
+    }
+  });
+}
+
+async function loadNordVPN(showToastMsg = false) {
+  try {
+    const [tunnelsRes, accsRes, countriesRes] = await Promise.all([
+      fetch(`${API_BASE}/vpn/nordvpn/tunnels`).then(r => r.ok ? r.json() : null).catch(() => null),
+      fetch(`${API_BASE}/vpn/nordvpn/accounts`).then(r => r.ok ? r.json() : null).catch(() => null),
+      fetch(`${API_BASE}/vpn/nordvpn/countries`).then(r => r.ok ? r.json() : null).catch(() => null)
+    ]);
+    if (Array.isArray(tunnelsRes)) state.nordvpnTunnels = tunnelsRes;
+    if (Array.isArray(accsRes)) state.nordvpnAccounts = accsRes;
+    if (Array.isArray(countriesRes)) {
+      state.nordvpnCountries = countriesRes;
+      populateNordVPNCountrySelects();
+    }
+
+    const badge = document.getElementById('badge-nordvpn-count');
+    if (badge) badge.innerText = state.nordvpnTunnels.length;
+
+    renderNordVPNTunnels();
+    renderNordVPNAccounts();
+    if (showToastMsg) showToast('Refreshed', 'NordVPN status updated', 'info');
+  } catch (err) {
+    console.error('loadNordVPN error:', err);
+  }
+}
+
+function populateNordVPNCountrySelects() {
+  const countries = state.nordvpnCountries || [];
+  const optionsHtml = countries.map(c => `<option value="${escapeHtml(c.code)}">${escapeHtml(c.name)} (${escapeHtml(c.code)})</option>`).join('');
+
+  const expSel = document.getElementById('nvpn-explorer-country');
+  if (expSel) {
+    const prev = expSel.value;
+    expSel.innerHTML = `<option value="">All / Recommended</option>` + optionsHtml;
+    if (prev) expSel.value = prev;
+  }
+
+  const modSel = document.getElementById('modal-nvpn-tun-country');
+  if (modSel) {
+    const prev = modSel.value;
+    modSel.innerHTML = `<option value="">Fastest (Any Country)</option>` + optionsHtml;
+    if (prev) modSel.value = prev;
+  }
+}
+
+function renderNordVPNTunnels() {
+  const tbody = document.getElementById('nordvpn-tunnels-tbody');
+  const empty = document.getElementById('nordvpn-tunnels-empty');
+  if (!tbody) return;
+
+  const list = state.nordvpnTunnels || [];
+  if (list.length === 0) {
+    tbody.innerHTML = '';
+    if (empty) empty.classList.remove('hidden');
+    return;
+  }
+  if (empty) empty.classList.add('hidden');
+
+  tbody.innerHTML = list.map(t => {
+    let statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] bg-slate-800 text-slate-400 border border-slate-700">Stopped</span>';
+    if (t.disabled) {
+      statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] bg-rose-950/60 text-rose-400 border border-rose-900/50">Disabled</span>';
+    } else if (t.running && t.connected) {
+      statusBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] bg-emerald-950/70 text-emerald-400 border border-emerald-800/50">Connected (${escapeHtml(t.last_handshake || 'ok')})</span>`;
+    } else if (t.running) {
+      statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] bg-amber-950/70 text-amber-400 border border-amber-800/50">Connecting...</span>';
+    }
+
+    const protBadges = [
+      t.auto_nat ? '<span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 text-cyan-300 border border-slate-700">NAT</span>' : '',
+      t.kill_switch ? '<span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 text-rose-300 border border-slate-700">KillSwitch</span>' : '',
+      t.use_nord_dns ? '<span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 text-indigo-300 border border-slate-700">DNS</span>' : '',
+      t.auto_failover ? '<span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-800 text-emerald-300 border border-slate-700">Failover</span>' : ''
+    ].filter(Boolean).join(' ');
+
+    const srvInfo = t.server_hostname
+      ? `<div class="font-mono text-white">${escapeHtml(t.server_hostname)}</div><div class="text-[10px] text-slate-400 font-mono">${escapeHtml(t.server_ip || '')}${t.server_load ? ` · Load ${t.server_load}%` : ''}</div>`
+      : `<div class="text-slate-400 font-mono">Auto (${escapeHtml(t.country || 'Any')})</div>`;
+
+    const exitIpHtml = t.public_exit_ip ? `<div class="text-[10px] text-sky-400 font-mono mt-0.5">Exit: ${escapeHtml(t.public_exit_ip)}</div>` : '';
+    const errHtml = t.last_error ? `<div class="text-[10px] text-rose-400 mt-0.5 truncate max-w-[200px]" title="${escapeHtml(t.last_error)}">${escapeHtml(t.last_error)}</div>` : '';
+
+    return `
+      <tr class="hover:bg-slate-800/40 transition">
+        <td class="py-2.5 px-3">
+          <div class="font-mono font-bold text-white">${escapeHtml(t.name)}</div>
+          <div class="text-[10px] text-slate-400 font-mono">${escapeHtml(t.local_ip || '10.5.0.2/32')}</div>
+        </td>
+        <td class="py-2.5 px-3">
+          <div class="text-[11px] font-semibold text-sky-300">${escapeHtml(t.country || 'Auto')} · ${escapeHtml(t.group || 'standard')}</div>
+          ${srvInfo}
+        </td>
+        <td class="py-2.5 px-3 font-mono">
+          <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-200 border border-slate-700">${escapeHtml(t.routing_mode)}</span>
+          <div class="text-[10px] text-slate-400 mt-0.5">Table ${t.table_id || 210}</div>
+        </td>
+        <td class="py-2.5 px-3 font-mono text-slate-300 max-w-[180px] truncate" title="${escapeHtml((t.source_subnets || []).join(', '))}">
+          ${escapeHtml((t.source_subnets || []).join(', ') || (t.routing_mode === 'default' ? '0.0.0.0/0 (All)' : '-'))}
+        </td>
+        <td class="py-2.5 px-3 space-x-1 whitespace-nowrap">${protBadges || '-'}</td>
+        <td class="py-2.5 px-3">${statusBadge}${exitIpHtml}${errHtml}</td>
+        <td class="py-2.5 px-3 font-mono text-slate-300 whitespace-nowrap">${formatBytes(t.rx_bytes || 0)} / ${formatBytes(t.tx_bytes || 0)}</td>
+        <td class="py-2.5 px-3 text-right space-x-1 whitespace-nowrap">
+          <button onclick="checkNordVPNPublicIP('${t.id}')" title="Check Public Exit IP" class="px-2 py-1 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700">IP</button>
+          <button onclick="reconnectNordVPNTunnel('${t.id}')" title="Rotate Server & Reconnect" class="px-2 py-1 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700">↻ Rotate</button>
+          <button onclick="toggleNordVPNTunnelState('${t.id}', ${!t.disabled})" class="px-2 py-1 rounded text-[10px] ${t.disabled ? 'bg-emerald-950 hover:bg-emerald-900 text-emerald-400 border border-emerald-800/50' : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700'}">
+            ${t.disabled ? 'Enable' : 'Disable'}
+          </button>
+          <button onclick="openEditNordVPNTunnelModal('${t.id}')" class="px-2 py-1 rounded text-[10px] bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700">Edit</button>
+          <button onclick="deleteNordVPNTunnel('${t.id}')" class="px-2 py-1 rounded text-[10px] bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-900/50">✕</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function renderNordVPNAccounts() {
+  const tbody = document.getElementById('nordvpn-accounts-tbody');
+  const empty = document.getElementById('nordvpn-accounts-empty');
+  if (!tbody) return;
+
+  const list = state.nordvpnAccounts || [];
+  if (list.length === 0) {
+    tbody.innerHTML = '';
+    if (empty) empty.classList.remove('hidden');
+    return;
+  }
+  if (empty) empty.classList.add('hidden');
+
+  tbody.innerHTML = list.map(a => {
+    const stColor = a.status === 'synced' ? 'text-emerald-400 bg-emerald-950/60 border-emerald-800/50'
+      : (a.status === 'error' ? 'text-rose-400 bg-rose-950/60 border-rose-800/50' : 'text-sky-400 bg-sky-950/60 border-sky-800/50');
+    return `
+      <tr class="hover:bg-slate-800/40 transition">
+        <td class="py-2.5 px-3 font-semibold text-white">${escapeHtml(a.name)}</td>
+        <td class="py-2.5 px-3">
+          <span class="px-2 py-0.5 rounded-full text-[10px] border ${stColor}">${escapeHtml(a.status || 'pending')}</span>
+          ${a.last_error ? `<div class="text-[10px] text-rose-400 mt-0.5">${escapeHtml(a.last_error)}</div>` : ''}
+        </td>
+        <td class="py-2.5 px-3 font-mono text-slate-300">${escapeHtml(a.public_key || '-')}</td>
+        <td class="py-2.5 px-3 font-mono text-slate-400">${escapeHtml(a.service_username || '-')}</td>
+        <td class="py-2.5 px-3 text-slate-400 font-mono">${escapeHtml(a.last_synced_at || '-')}</td>
+        <td class="py-2.5 px-3 text-right space-x-1 whitespace-nowrap">
+          <button onclick="syncNordVPNAccount('${a.id}')" class="px-2.5 py-1 rounded text-[10px] bg-sky-950/70 hover:bg-sky-900 text-sky-300 border border-sky-800/50">↻ Sync Key</button>
+          <button onclick="deleteNordVPNAccount('${a.id}')" class="px-2 py-1 rounded text-[10px] bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-900/50">✕</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+async function searchNordVPNServers(refresh = false) {
+  const country = document.getElementById('nvpn-explorer-country')?.value || '';
+  const group = document.getElementById('nvpn-explorer-group')?.value || 'standard';
+  const limit = document.getElementById('nvpn-explorer-limit')?.value || '25';
+
+  try {
+    const url = `${API_BASE}/vpn/nordvpn/servers?country=${encodeURIComponent(country)}&group=${encodeURIComponent(group)}&limit=${encodeURIComponent(limit)}&refresh=${refresh ? '1' : '0'}`;
+    const res = await fetch(url);
+    const data = await res.json();
+    if (!res.ok) {
+      showToast('Error', data.error || 'Failed to fetch servers', 'error');
+      return;
+    }
+    state.nordvpnServers = Array.isArray(data) ? data : [];
+    renderNordVPNServers();
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+function renderNordVPNServers() {
+  const tbody = document.getElementById('nordvpn-servers-tbody');
+  const empty = document.getElementById('nordvpn-servers-empty');
+  if (!tbody) return;
+
+  const list = state.nordvpnServers || [];
+  if (list.length === 0) {
+    tbody.innerHTML = '';
+    if (empty) empty.classList.remove('hidden');
+    return;
+  }
+  if (empty) empty.classList.add('hidden');
+
+  tbody.innerHTML = list.map((s, idx) => {
+    const loadColor = s.load < 35 ? 'text-emerald-400' : (s.load < 70 ? 'text-amber-400' : 'text-rose-400');
+    return `
+      <tr class="hover:bg-slate-800/40 transition">
+        <td class="py-2 px-3 font-mono font-semibold text-white">${escapeHtml(s.hostname)}</td>
+        <td class="py-2 px-3 font-mono text-slate-300">${escapeHtml(s.station)}</td>
+        <td class="py-2 px-3 text-slate-300">${escapeHtml(s.country || '')} (${escapeHtml(s.country_code || '')}) · ${escapeHtml(s.city || '')}</td>
+        <td class="py-2 px-3 font-mono font-bold ${loadColor}">${s.load}%</td>
+        <td class="py-2 px-3 font-mono text-[10px] text-slate-400">${escapeHtml(s.public_key)}</td>
+        <td class="py-2 px-3 text-right">
+          <button onclick="quickConnectNordVPNServer(${idx})" class="px-2.5 py-1 rounded text-[10px] bg-sky-600 hover:bg-sky-500 text-white font-semibold">Use Server</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function quickConnectNordVPNServer(idx) {
+  const s = (state.nordvpnServers || [])[idx];
+  if (!s) return;
+  openAddNordVPNTunnelModal();
+  const cc = (s.country_code || 'nv').toLowerCase();
+  document.getElementById('modal-nvpn-tun-name').value = `nvpn-${cc}`;
+  document.getElementById('modal-nvpn-tun-selmode').value = 'manual';
+  toggleNordVPNManualServerFields();
+  if (s.country_code) document.getElementById('modal-nvpn-tun-country').value = s.country_code;
+  document.getElementById('modal-nvpn-tun-city').value = s.city || '';
+  document.getElementById('modal-nvpn-tun-hostname').value = s.hostname || '';
+  document.getElementById('modal-nvpn-tun-ip').value = s.station || '';
+  document.getElementById('modal-nvpn-tun-pubkey').value = s.public_key || '';
+}
+
+function openAddNordVPNAccountModal() {
+  document.getElementById('modal-nvpn-acc-id').value = '';
+  document.getElementById('modal-nvpn-acc-title').innerText = 'Add NordVPN Account';
+  document.getElementById('modal-nvpn-acc-name').value = 'Primary';
+  document.getElementById('modal-nvpn-acc-token').value = '';
+  document.getElementById('modal-nvpn-acc-privkey').value = '';
+  document.getElementById('modal-nvpn-acc-comment').value = '';
+  document.getElementById('modal-nordvpn-account').classList.remove('hidden');
+}
+
+function closeNordVPNAccountModal() {
+  document.getElementById('modal-nordvpn-account').classList.add('hidden');
+}
+
+async function submitNordVPNAccount(e) {
+  if (e) e.preventDefault();
+  const payload = {
+    id: document.getElementById('modal-nvpn-acc-id').value,
+    name: document.getElementById('modal-nvpn-acc-name').value.trim(),
+    access_token: document.getElementById('modal-nvpn-acc-token').value.trim(),
+    private_key: document.getElementById('modal-nvpn-acc-privkey').value.trim(),
+    comment: document.getElementById('modal-nvpn-acc-comment').value.trim()
+  };
+  try {
+    const res = await fetch(`${API_BASE}/vpn/nordvpn/accounts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast('Error', data.error || 'Failed to save account', 'error');
+      return;
+    }
+    closeNordVPNAccountModal();
+    showToast('Saved', 'NordVPN account saved', 'success');
+    loadNordVPN();
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function syncNordVPNAccount(id) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/nordvpn/accounts/${encodeURIComponent(id)}/sync`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast('Sync Error', data.error || 'Failed to sync credentials', 'error');
+      loadNordVPN();
+      return;
+    }
+    showToast('Synced', `NordLynx key synced (${data.public_key || 'OK'})`, 'success');
+    loadNordVPN();
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function deleteNordVPNAccount(id) {
+  if (!confirm('Delete this NordVPN account?')) return;
+  try {
+    const res = await fetch(`${API_BASE}/vpn/nordvpn/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (res.ok) {
+      showToast('Deleted', 'Account removed', 'info');
+      loadNordVPN();
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+function toggleNordVPNManualServerFields() {
+  const mode = document.getElementById('modal-nvpn-tun-selmode')?.value || 'auto';
+  const box = document.getElementById('nvpn-manual-server-box');
+  if (box) {
+    if (mode === 'manual') box.classList.remove('hidden');
+    else box.classList.add('hidden');
+  }
+}
+
+function populateNordVPNAccountSelect(selectedId = '') {
+  const sel = document.getElementById('modal-nvpn-tun-account');
+  if (!sel) return;
+  const accs = state.nordvpnAccounts || [];
+  sel.innerHTML = `<option value="">Default Synced Account</option>` +
+    accs.map(a => `<option value="${escapeHtml(a.id)}"${a.id === selectedId ? ' selected' : ''}>${escapeHtml(a.name)} (${escapeHtml(a.status || '')})</option>`).join('');
+}
+
+function openAddNordVPNTunnelModal() {
+  document.getElementById('modal-nvpn-tun-id').value = '';
+  document.getElementById('modal-nvpn-tun-title').innerText = 'New NordVPN Tunnel';
+  document.getElementById('modal-nvpn-tun-name').value = 'nvpn-de';
+  populateNordVPNAccountSelect('');
+  document.getElementById('modal-nvpn-tun-selmode').value = 'auto';
+  toggleNordVPNManualServerFields();
+  document.getElementById('modal-nvpn-tun-country').value = 'DE';
+  document.getElementById('modal-nvpn-tun-city').value = '';
+  document.getElementById('modal-nvpn-tun-group').value = 'standard';
+  document.getElementById('modal-nvpn-tun-hostname').value = '';
+  document.getElementById('modal-nvpn-tun-ip').value = '';
+  document.getElementById('modal-nvpn-tun-pubkey').value = '';
+  document.getElementById('modal-nvpn-tun-rmode').value = 'policy';
+  document.getElementById('modal-nvpn-tun-table').value = '';
+  document.getElementById('modal-nvpn-tun-fwmark').value = '';
+  document.getElementById('modal-nvpn-tun-src').value = '';
+  document.getElementById('modal-nvpn-tun-bypass').value = '192.168.0.0/16, 10.0.0.0/8';
+  document.getElementById('modal-nvpn-tun-localip').value = '10.5.0.2/32';
+  document.getElementById('modal-nvpn-tun-mtu').value = '1420';
+  document.getElementById('modal-nvpn-tun-port').value = '51820';
+  document.getElementById('modal-nvpn-tun-dns').value = '';
+  document.getElementById('modal-nvpn-tun-nat').checked = true;
+  document.getElementById('modal-nvpn-tun-mss').checked = true;
+  document.getElementById('modal-nvpn-tun-killswitch').checked = true;
+  document.getElementById('modal-nvpn-tun-norddns').checked = false;
+  document.getElementById('modal-nvpn-tun-failover').checked = true;
+  document.getElementById('modal-nvpn-tun-disabled').checked = false;
+  document.getElementById('modal-nvpn-tun-comment').value = '';
+  document.getElementById('modal-nordvpn-tunnel').classList.remove('hidden');
+}
+
+function openEditNordVPNTunnelModal(id) {
+  const t = (state.nordvpnTunnels || []).find(item => item.id === id);
+  if (!t) return;
+  document.getElementById('modal-nvpn-tun-id').value = t.id;
+  document.getElementById('modal-nvpn-tun-title').innerText = `Edit NordVPN Tunnel (${t.name})`;
+  document.getElementById('modal-nvpn-tun-name').value = t.name;
+  populateNordVPNAccountSelect(t.account_id || '');
+  document.getElementById('modal-nvpn-tun-selmode').value = t.selection_mode || 'auto';
+  toggleNordVPNManualServerFields();
+  document.getElementById('modal-nvpn-tun-country').value = t.country || '';
+  document.getElementById('modal-nvpn-tun-city').value = t.city || '';
+  document.getElementById('modal-nvpn-tun-group').value = t.group || 'standard';
+  document.getElementById('modal-nvpn-tun-hostname').value = t.server_hostname || '';
+  document.getElementById('modal-nvpn-tun-ip').value = t.server_ip || '';
+  document.getElementById('modal-nvpn-tun-pubkey').value = t.server_public_key || '';
+  document.getElementById('modal-nvpn-tun-rmode').value = t.routing_mode || 'policy';
+  document.getElementById('modal-nvpn-tun-table').value = t.table_id || '';
+  document.getElementById('modal-nvpn-tun-fwmark').value = t.firewall_mark || '';
+  document.getElementById('modal-nvpn-tun-src').value = (t.source_subnets || []).join(', ');
+  document.getElementById('modal-nvpn-tun-bypass').value = (t.bypass_subnets || []).join(', ');
+  document.getElementById('modal-nvpn-tun-localip').value = t.local_ip || '10.5.0.2/32';
+  document.getElementById('modal-nvpn-tun-mtu').value = t.mtu || 1420;
+  document.getElementById('modal-nvpn-tun-port').value = t.endpoint_port || 51820;
+  document.getElementById('modal-nvpn-tun-dns').value = t.custom_dns || '';
+  document.getElementById('modal-nvpn-tun-nat').checked = !!t.auto_nat;
+  document.getElementById('modal-nvpn-tun-mss').checked = !!t.mss_clamp;
+  document.getElementById('modal-nvpn-tun-killswitch').checked = !!t.kill_switch;
+  document.getElementById('modal-nvpn-tun-norddns').checked = !!t.use_nord_dns;
+  document.getElementById('modal-nvpn-tun-failover').checked = !!t.auto_failover;
+  document.getElementById('modal-nvpn-tun-disabled').checked = !!t.disabled;
+  document.getElementById('modal-nvpn-tun-comment').value = t.comment || '';
+  document.getElementById('modal-nordvpn-tunnel').classList.remove('hidden');
+}
+
+function closeNordVPNTunnelModal() {
+  document.getElementById('modal-nordvpn-tunnel').classList.add('hidden');
+}
+
+async function submitNordVPNTunnel(e) {
+  if (e) e.preventDefault();
+  const splitCSV = (v) => (v || '').split(',').map(s => s.trim()).filter(Boolean);
+  const payload = {
+    id: document.getElementById('modal-nvpn-tun-id').value,
+    name: document.getElementById('modal-nvpn-tun-name').value.trim(),
+    account_id: document.getElementById('modal-nvpn-tun-account').value,
+    selection_mode: document.getElementById('modal-nvpn-tun-selmode').value,
+    country: document.getElementById('modal-nvpn-tun-country').value,
+    city: document.getElementById('modal-nvpn-tun-city').value.trim(),
+    group: document.getElementById('modal-nvpn-tun-group').value,
+    server_hostname: document.getElementById('modal-nvpn-tun-hostname').value.trim(),
+    server_ip: document.getElementById('modal-nvpn-tun-ip').value.trim(),
+    server_public_key: document.getElementById('modal-nvpn-tun-pubkey').value.trim(),
+    routing_mode: document.getElementById('modal-nvpn-tun-rmode').value,
+    table_id: parseInt(document.getElementById('modal-nvpn-tun-table').value, 10) || 0,
+    firewall_mark: parseInt(document.getElementById('modal-nvpn-tun-fwmark').value, 10) || 0,
+    source_subnets: splitCSV(document.getElementById('modal-nvpn-tun-src').value),
+    bypass_subnets: splitCSV(document.getElementById('modal-nvpn-tun-bypass').value),
+    local_ip: document.getElementById('modal-nvpn-tun-localip').value.trim() || '10.5.0.2/32',
+    mtu: parseInt(document.getElementById('modal-nvpn-tun-mtu').value, 10) || 1420,
+    endpoint_port: parseInt(document.getElementById('modal-nvpn-tun-port').value, 10) || 51820,
+    custom_dns: document.getElementById('modal-nvpn-tun-dns').value.trim(),
+    auto_nat: document.getElementById('modal-nvpn-tun-nat').checked,
+    mss_clamp: document.getElementById('modal-nvpn-tun-mss').checked,
+    kill_switch: document.getElementById('modal-nvpn-tun-killswitch').checked,
+    use_nord_dns: document.getElementById('modal-nvpn-tun-norddns').checked,
+    auto_failover: document.getElementById('modal-nvpn-tun-failover').checked,
+    disabled: document.getElementById('modal-nvpn-tun-disabled').checked,
+    comment: document.getElementById('modal-nvpn-tun-comment').value.trim()
+  };
+
+  try {
+    const res = await fetch(`${API_BASE}/vpn/nordvpn/tunnels`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast('Error', data.error || 'Failed to save NordVPN tunnel', 'error');
+      return;
+    }
+    closeNordVPNTunnelModal();
+    showToast('Saved', `NordVPN tunnel ${payload.name} applied`, 'success');
+    loadNordVPN();
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function toggleNordVPNTunnelState(id, disabled) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/nordvpn/tunnels/${encodeURIComponent(id)}/state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ disabled })
+    });
+    if (res.ok) {
+      showToast('Updated', `Tunnel ${disabled ? 'disabled' : 'enabled'}`, 'info');
+      loadNordVPN();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      showToast('Error', err.error || 'Failed to update state', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function reconnectNordVPNTunnel(id) {
+  try {
+    showToast('Rotating', 'Selecting best server & reconnecting...', 'info');
+    const res = await fetch(`${API_BASE}/vpn/nordvpn/tunnels/${encodeURIComponent(id)}/reconnect`, { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      showToast('Reconnected', 'NordVPN tunnel rotated & reconnected', 'success');
+      loadNordVPN();
+    } else {
+      showToast('Error', data.error || 'Reconnect failed', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function checkNordVPNPublicIP(id) {
+  try {
+    const res = await fetch(`${API_BASE}/vpn/nordvpn/tunnels/${encodeURIComponent(id)}/public-ip`);
+    const data = await res.json();
+    if (res.ok) {
+      showToast('Public Exit IP', `Exit IP: ${data.public_ip}`, 'success');
+      loadNordVPN();
+    } else {
+      showToast('Error', data.error || 'Public IP check failed', 'error');
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}
+
+async function deleteNordVPNTunnel(id) {
+  if (!confirm('Delete this NordVPN tunnel?')) return;
+  try {
+    const res = await fetch(`${API_BASE}/vpn/nordvpn/tunnels/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (res.ok) {
+      showToast('Deleted', 'NordVPN tunnel removed', 'info');
+      loadNordVPN();
+    }
+  } catch (err) {
+    showToast('Error', err.message, 'error');
+  }
+}

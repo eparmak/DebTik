@@ -14,6 +14,7 @@ type Manager struct {
 	EoIP      *EoIPManager
 	VXLAN     *VXLANManager
 	PPPServer *PPPServerManager
+	NordVPN   *NordVPNManager
 	AeroTUN   *aerotun.Manager
 	AeroHUB   *aerohub.Manager
 }
@@ -35,6 +36,7 @@ func NewManager() *Manager {
 		EoIP:      NewEoIPManager(),
 		VXLAN:     NewVXLANManager(),
 		PPPServer: pppServer,
+		NordVPN:   NewNordVPNManager(),
 		AeroTUN:   aeroTUN,
 		AeroHUB:   aerohub.NewManager(aeroTUN),
 	}
@@ -100,6 +102,14 @@ func (m *Manager) GetOverallStatus() OverallVPNStatus {
 		}
 	}
 
+	nordList := m.NordVPN.ListTunnels()
+	activeNord := 0
+	for _, n := range nordList {
+		if n.Running {
+			activeNord++
+		}
+	}
+
 	aeroStats := m.AeroTUN.GetSummaryStats()
 
 	pppoeSrv := m.PPPServer.GetPPPoEServer()
@@ -108,7 +118,7 @@ func (m *Manager) GetOverallStatus() OverallVPNStatus {
 	ipsecSrv := m.PPPServer.GetIPSecServer()
 	pppSessions := len(m.PPPServer.ListActiveSessions())
 
-	totalActive := activePPPoE + activeWG + activePPTP + activeL2TP + activeIPSec + activeEoIP + activeVXLAN + aeroStats.ActiveTunnels + pppSessions
+	totalActive := activePPPoE + activeWG + activePPTP + activeL2TP + activeIPSec + activeEoIP + activeVXLAN + activeNord + aeroStats.ActiveTunnels + pppSessions
 
 	return OverallVPNStatus{
 		TotalPPPoE:          len(pppoeList),
@@ -126,6 +136,8 @@ func (m *Manager) GetOverallStatus() OverallVPNStatus {
 		ActiveEoIP:          activeEoIP,
 		TotalVXLAN:          len(vxlanList),
 		ActiveVXLAN:         activeVXLAN,
+		TotalNordVPN:        len(nordList),
+		ActiveNordVPN:       activeNord,
 		TotalAeroTUN:        aeroStats.TotalTunnels,
 		ActiveAeroTUN:       aeroStats.ActiveTunnels,
 		AeroTUNSavedBytes:   aeroStats.TotalSavedBytes,
