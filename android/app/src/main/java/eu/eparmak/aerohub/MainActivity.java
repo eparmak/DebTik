@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.net.Uri;
 import android.net.VpnService;
@@ -184,14 +185,31 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Import a profile from AeroHUB first!", Toast.LENGTH_SHORT).show();
                 return;
             }
-            appendLog("Connecting to profile: " + activeProfile.name + " (" + activeProfile.endpoint + ")…");
-            Intent vpnIntent = VpnService.prepare(this);
-            if (vpnIntent != null) {
-                appendLog("Requesting Android VPN system permission…");
-                startActivityForResult(vpnIntent, VPN_REQUEST_CODE);
-            } else {
-                startVpnService();
+            SharedPreferences prefs = getSharedPreferences("aerohub_prefs", MODE_PRIVATE);
+            if (!prefs.getBoolean("vpn_disclosure_accepted", false)) {
+                new AlertDialog.Builder(this)
+                    .setTitle("VPN Connection Disclosure")
+                    .setMessage("AeroHUB uses Android's VpnService to establish an encrypted ChaCha20-Poly1305 tunnel directly to your configured server (" + activeProfile.endpoint + ").\n\nNetwork traffic matching your server profile routes is encrypted and transmitted only to your self-hosted AeroHUB server. No personal data or traffic logs are collected or shared with third parties.")
+                    .setPositiveButton("Agree & Connect", (dialog, which) -> {
+                        prefs.edit().putBoolean("vpn_disclosure_accepted", true).apply();
+                        proceedWithVpnConnect();
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+                return;
             }
+            proceedWithVpnConnect();
+        }
+    }
+
+    private void proceedWithVpnConnect() {
+        appendLog("Connecting to profile: " + activeProfile.name + " (" + activeProfile.endpoint + ")…");
+        Intent vpnIntent = VpnService.prepare(this);
+        if (vpnIntent != null) {
+            appendLog("Requesting Android VPN system permission…");
+            startActivityForResult(vpnIntent, VPN_REQUEST_CODE);
+        } else {
+            startVpnService();
         }
     }
 
