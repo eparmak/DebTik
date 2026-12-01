@@ -164,6 +164,13 @@ public class AeroHubVpnService extends VpnService implements AeroTunnel.Listener
     }
 
     @Override
+    public void onReconnecting(String endpoint) {
+        String statusText = "Reconnecting to " + endpoint + "…";
+        updateNotification(statusText);
+        broadcastStatus("CONNECTING", statusText, 0, 0);
+    }
+
+    @Override
     public void onDisconnected() {
         stopVpn();
     }

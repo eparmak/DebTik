@@ -20,6 +20,8 @@ import java.util.concurrent.atomic.AtomicLong;
 
 public class AeroTunnel implements Runnable {
     private static final String TAG = "AeroTunnel";
+    private static final long KEEPALIVE_INTERVAL_MS = 15_000L;
+    private static final long DEAD_PEER_TIMEOUT_MS = 50_000L;
 
     private final VpnService vpnService;
     private final Profile profile;
@@ -27,13 +29,15 @@ public class AeroTunnel implements Runnable {
     private final Listener listener;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
+    private final AtomicBoolean sessionActive = new AtomicBoolean(false);
     private final AtomicLong txBytes = new AtomicLong(0);
     private final AtomicLong rxBytes = new AtomicLong(0);
     private final AtomicLong txPackets = new AtomicLong(0);
     private final AtomicLong rxPackets = new AtomicLong(0);
 
-    private DatagramSocket socket;
-    private InetSocketAddress serverAddr;
+    private volatile DatagramSocket socket;
+    private volatile InetSocketAddress serverAddr;
+    private volatile long lastRxMillis = 0L;
 
     // Session keys & state
     private int localIndex;
@@ -47,6 +51,7 @@ public class AeroTunnel implements Runnable {
 
     public interface Listener {
         void onConnected(String endpoint, boolean compression);
+        void onReconnecting(String endpoint);
         void onDisconnected();
         void onError(String message);
         void onStats(long txBytes, long rxBytes, long txPackets, long rxPackets);
@@ -69,8 +74,10 @@ public class AeroTunnel implements Runnable {
 
     public void stop() {
         running.set(false);
-        if (socket != null && !socket.isClosed()) {
-            try { socket.close(); } catch (Exception ignored) {}
+        sessionActive.set(false);
+        DatagramSocket s = socket;
+        if (s != null && !s.isClosed()) {
+            try { s.close(); } catch (Exception ignored) {}
         }
     }
 
@@ -81,81 +88,124 @@ public class AeroTunnel implements Runnable {
         FileOutputStream out = null;
 
         try {
-            // 1. Resolve Endpoint
-            log("Resolving server endpoint " + profile.endpoint + "…");
-            String[] parts = profile.endpoint.split(":");
-            String host = parts[0];
-            int port = (parts.length > 1) ? Integer.parseInt(parts[1]) : 53000;
-            serverAddr = new InetSocketAddress(host, port);
-
-            // 2. Open UDP socket and PROTECT it from the VPN
-            log("Creating UDP socket bound to " + serverAddr + "…");
-            socket = new DatagramSocket();
-            if (!vpnService.protect(socket)) {
-                throw new IllegalStateException("Failed to protect UDP tunnel socket from VPN loop");
-            }
-            socket.setSoTimeout(3000);
-
-            // 3. Noise IKpsk2 Handshake
-            log("Starting Noise IKpsk2 handshake (ChaCha20-Poly1305)…");
-            performHandshake();
-
-            log("Handshake successful! Tunnel active (LocalIndex=" + localIndex + ", RemoteIndex=" + remoteIndex + ")");
-            if (listener != null) {
-                listener.onConnected(profile.endpoint, profile.compression && serverCompression);
-            }
-
-            // 4. Start I/O loops
             in = new FileInputStream(vpnInterface.getFileDescriptor());
             out = new FileOutputStream(vpnInterface.getFileDescriptor());
-            socket.setSoTimeout(25000); // 25s timeout for keepalive
-
-            // Start UDP Receiver thread
+            final FileInputStream tunIn = in;
             final FileOutputStream tunOut = out;
-            Thread rxThread = new Thread(() -> receiveLoop(tunOut));
-            rxThread.setName("AeroTUN-RX");
-            rxThread.start();
 
-            // Start Keepalive thread
-            Thread keepaliveThread = new Thread(this::keepaliveLoop);
-            keepaliveThread.setName("AeroTUN-Keepalive");
-            keepaliveThread.start();
+            // Dedicated TX thread lives for the lifetime of the TUN fd
+            Thread txThread = new Thread(() -> {
+                byte[] packetBuffer = new byte[profile.mtu + 100];
+                log("AeroTUN TUN TX reader started.");
+                while (running.get()) {
+                    int len;
+                    try {
+                        len = tunIn.read(packetBuffer);
+                    } catch (Exception e) {
+                        if (!running.get()) break;
+                        log("TUN read exception: " + e.getMessage());
+                        running.set(false);
+                        sessionActive.set(false);
+                        break;
+                    }
+                    if (len < 0) {
+                        log("TUN interface reached EOF (len=" + len + ")");
+                        running.set(false);
+                        sessionActive.set(false);
+                        break;
+                    }
+                    if (len > 0 && sessionActive.get()) {
+                        sendDataPacket(packetBuffer, len);
+                    }
+                }
+            });
+            txThread.setName("AeroTUN-TX");
+            txThread.start();
 
-            // TX Loop: Read from TUN and send encrypted packets to UDP
-            byte[] packetBuffer = new byte[profile.mtu + 100];
-            log("AeroTUN tunnel active and listening for traffic.");
+            long backoffMs = 2000L;
+
             while (running.get()) {
-                int len;
+                DatagramSocket sessSocket = null;
                 try {
-                    len = in.read(packetBuffer);
+                    // 1. Resolve Endpoint
+                    log("Resolving server endpoint " + profile.endpoint + "…");
+                    String[] parts = profile.endpoint.split(":");
+                    String host = parts[0];
+                    int port = (parts.length > 1) ? Integer.parseInt(parts[1]) : 53000;
+                    serverAddr = new InetSocketAddress(host, port);
+
+                    // 2. Open fresh UDP socket and PROTECT it from the VPN
+                    sessSocket = new DatagramSocket();
+                    socket = sessSocket;
+                    if (!vpnService.protect(sessSocket)) {
+                        throw new IllegalStateException("Failed to protect UDP tunnel socket from VPN loop");
+                    }
+                    sessSocket.setSoTimeout(3000);
+
+                    // 3. Noise IKpsk2 Handshake
+                    log("Starting Noise IKpsk2 handshake (ChaCha20-Poly1305)…");
+                    performHandshake();
+
+                    backoffMs = 2000L;
+                    lastRxMillis = System.currentTimeMillis();
+                    sessionActive.set(true);
+                    sessSocket.setSoTimeout(10000);
+
+                    log("Handshake successful! Tunnel active (LocalIndex=" + localIndex + ", RemoteIndex=" + remoteIndex + ")");
+                    if (listener != null) {
+                        listener.onConnected(profile.endpoint, profile.compression && serverCompression);
+                    }
+
+                    final DatagramSocket activeSocket = sessSocket;
+                    Thread rxThread = new Thread(() -> receiveLoop(tunOut, activeSocket));
+                    rxThread.setName("AeroTUN-RX");
+                    rxThread.start();
+
+                    // Run keepalive & dead-peer monitor on current loop thread
+                    keepaliveLoop(activeSocket);
+
+                    sessionActive.set(false);
+                    try { activeSocket.close(); } catch (Exception ignored) {}
+                    try { rxThread.join(1500); } catch (InterruptedException ignored) {}
+
                 } catch (Exception e) {
-                    if (!running.get()) break;
-                    log("TUN read exception: " + e.getMessage());
-                    break;
-                }
-                if (len < 0) {
-                    log("TUN interface reached EOF (len=" + len + ")");
-                    break;
-                }
-                if (len == 0) {
-                    continue;
+                    sessionActive.set(false);
+                    if (sessSocket != null) {
+                        try { sessSocket.close(); } catch (Exception ignored) {}
+                    }
+                    String errStr = e.getClass().getSimpleName() + ": " + (e.getMessage() != null ? e.getMessage() : "unknown error");
+                    Log.w(TAG, "Tunnel session ended: " + errStr);
+                    log("⚠ Connection lost: " + errStr);
                 }
 
-                sendDataPacket(packetBuffer, len);
+                if (!running.get()) break;
+
+                if (listener != null) {
+                    listener.onReconnecting(profile.endpoint);
+                }
+                log("Reconnecting in " + (backoffMs / 1000) + "s…");
+                long slept = 0;
+                while (running.get() && slept < backoffMs) {
+                    try { Thread.sleep(500); } catch (InterruptedException ignored) { break; }
+                    slept += 500;
+                }
+                backoffMs = Math.min(backoffMs * 2, 15000L);
             }
 
         } catch (Exception e) {
             String errStr = e.getClass().getSimpleName() + ": " + (e.getMessage() != null ? e.getMessage() : "unknown error");
-            Log.e(TAG, "Tunnel execution error", e);
+            Log.e(TAG, "Tunnel fatal error", e);
             log("❌ Tunnel error: " + errStr);
             if (listener != null && running.get()) {
                 listener.onError(errStr);
             }
         } finally {
             boolean wasRunning = running.getAndSet(false);
+            sessionActive.set(false);
             log("Tunnel worker finished (wasRunning=" + wasRunning + ")");
-            if (socket != null) {
-                try { socket.close(); } catch (Exception ignored) {}
+            DatagramSocket s = socket;
+            if (s != null) {
+                try { s.close(); } catch (Exception ignored) {}
             }
             try { if (in != null) in.close(); } catch (Exception ignored) {}
             try { if (out != null) out.close(); } catch (Exception ignored) {}
@@ -405,13 +455,13 @@ public class AeroTunnel implements Runnable {
         }
     }
 
-    private void receiveLoop(FileOutputStream tunOut) {
+    private void receiveLoop(FileOutputStream tunOut, DatagramSocket sessSocket) {
         byte[] buf = new byte[65535];
         DatagramPacket p = new DatagramPacket(buf, buf.length);
 
-        while (running.get()) {
+        while (running.get() && sessionActive.get() && !sessSocket.isClosed()) {
             try {
-                socket.receive(p);
+                sessSocket.receive(p);
                 int wireLen = p.getLength();
                 if (wireLen < 32) continue;
 
@@ -430,9 +480,10 @@ public class AeroTunnel implements Runnable {
                 byte[] ciphertext = Arrays.copyOfRange(data, 16, wireLen);
 
                 byte[] decrypted = Crypto.xchacha20Poly1305Decrypt(rxKey, nonce, ciphertext, header);
+                lastRxMillis = System.currentTimeMillis();
 
                 if (kind == 18) {
-                    // Keepalive pong - ignore
+                    // Keepalive pong
                     continue;
                 }
 
@@ -452,18 +503,39 @@ public class AeroTunnel implements Runnable {
                 rxPackets.incrementAndGet();
                 notifyStats();
 
+            } catch (SocketTimeoutException ste) {
+                if (!running.get() || !sessionActive.get()) break;
+                if (System.currentTimeMillis() - lastRxMillis > DEAD_PEER_TIMEOUT_MS) {
+                    log("⚠ RX idle timeout (" + (DEAD_PEER_TIMEOUT_MS / 1000) + "s) — triggering reconnect.");
+                    sessionActive.set(false);
+                    break;
+                }
             } catch (Exception e) {
-                if (!running.get()) break;
+                if (!running.get() || !sessionActive.get() || sessSocket.isClosed()) break;
+                log("⚠ RX socket error: " + e.getMessage());
+                sessionActive.set(false);
+                break;
             }
         }
     }
 
-    private void keepaliveLoop() {
-        while (running.get()) {
-            try {
-                Thread.sleep(25000);
-                if (!running.get()) break;
+    private void keepaliveLoop(DatagramSocket sessSocket) {
+        while (running.get() && sessionActive.get() && !sessSocket.isClosed()) {
+            long slept = 0;
+            while (running.get() && sessionActive.get() && slept < KEEPALIVE_INTERVAL_MS) {
+                try { Thread.sleep(1000); } catch (InterruptedException ignored) { break; }
+                slept += 1000;
+            }
+            if (!running.get() || !sessionActive.get() || sessSocket.isClosed()) break;
 
+            if (System.currentTimeMillis() - lastRxMillis > DEAD_PEER_TIMEOUT_MS) {
+                log("⚠ Keepalive timeout (no response for " + (DEAD_PEER_TIMEOUT_MS / 1000) + "s) — reconnecting…");
+                sessionActive.set(false);
+                try { sessSocket.close(); } catch (Exception ignored) {}
+                break;
+            }
+
+            try {
                 long counter = txCounter.incrementAndGet();
                 byte[] nonce = new byte[24];
                 System.arraycopy(txPrefix, 0, nonce, 0, 16);
@@ -479,8 +551,13 @@ public class AeroTunnel implements Runnable {
                 System.arraycopy(header, 0, wirePkt, 0, 16);
                 System.arraycopy(ciphertext, 0, wirePkt, 16, ciphertext.length);
 
-                socket.send(new DatagramPacket(wirePkt, wirePkt.length, serverAddr));
-            } catch (Exception ignored) {}
+                sessSocket.send(new DatagramPacket(wirePkt, wirePkt.length, serverAddr));
+            } catch (Exception e) {
+                log("⚠ Keepalive send failed: " + e.getMessage());
+                sessionActive.set(false);
+                try { sessSocket.close(); } catch (Exception ignored) {}
+                break;
+            }
         }
     }
 
