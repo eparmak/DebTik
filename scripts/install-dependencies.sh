@@ -138,12 +138,6 @@ cat > /etc/systemd/system/debtik.service.d/mstpd.conf <<'UNIT'
 Wants=mstpd.service
 After=mstpd.service
 UNIT
-install -d -m 0755 /etc/systemd/system/proxmox-router.service.d
-cat > /etc/systemd/system/proxmox-router.service.d/mstpd.conf <<'UNIT'
-[Unit]
-Wants=mstpd.service
-After=mstpd.service
-UNIT
 systemctl daemon-reload
 systemctl enable --now mstpd.service
 systemctl is-active --quiet mstpd.service
