@@ -120,11 +120,13 @@ CGO_ENABLED=0 GOARCH=arm64 go build -ldflags="-s -w" -o bin/debtik-cli-arm64 ./c
 
 ## Documentation
 
-- [Architecture & System Layout](docs/Architecture.md)
-- [NordVPN (NordLynx) Guide](docs/NordVPN.md)
-- [Neighbor Discovery (CDP, LLDP & MNDP)](docs/Neighbors.md)
-- [Reverse Proxy & GeoIP/ACL Gateway](docs/ReverseProxy.md)
-- [Routing Policy Filters](docs/RoutingFilters.md)
-- [Native Firewall Behavior](docs/firewall-native.md)
-- [AeroTUN v3](docs/aerotun-v3.md) · [AeroTUN v2](docs/aerotun-v2.md) · [AeroHUB](docs/aerohub.md)
-- [Backup & Restore](docs/BackupRestore.md) · [Dependencies](docs/dependencies.md)
+- [Architecture & Core Services](docs/Architecture.md) — Binaries, systemd units, `/etc/debtik/` storage, auth, management services, logging
+- [Interfaces, Layer 2, DHCP & DNS](docs/Networking.md) — NICs, VLANs, Bridges/RSTP (`mstpd`), Bonding, VRRP, DHCP Client/Server, DNS
+- [Neighbor Discovery (CDP, LLDP & MNDP)](docs/Neighbors.md) — `lldpd` & native Go MNDP (`:5678`)
+- [Routing, SD-WAN & Dynamic Routing](docs/Routing.md) — Static/Policy Routing, SD-WAN (`CONNMARK`/`fwmark`), BIRD 2 & FRR (`eigrpd`)
+- [Routing Policy Filters](docs/RoutingFilters.md) — RouterOS v7 filter chains, community lists, AS lists, BIRD/FRR translation
+- [Firewall & Web Content Filtering](docs/FirewallAndWebFilter.md) — Native `iptables` + `ipset`, GeoIP, Trie DNS/SNI filtering (`:5354`), SafeSearch
+- [Reverse Proxy & Application Gateway](docs/ReverseProxy.md) — HTTP/HTTPS SNI proxy, path/subpath routing, GeoIP & Address-List ACLs
+- [VPN Suite Overview](docs/VPN.md) & [NordVPN (NordLynx) Guide](docs/NordVPN.md) — NordVPN, WireGuard, AeroTUN v3/AeroHUB, IPsec, PPP, EoIP, VXLAN
+- [Certificates, Diagnostics, Backup & Updates](docs/Operations.md) — ACME/TLS certs, Ping/Traceroute/MTR/BWTest, Backup/Restore, CLI `/export`, OTA Updates
+- [System Dependencies](docs/dependencies.md) — Required Debian 13 packages and daemons
