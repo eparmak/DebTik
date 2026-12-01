@@ -20297,7 +20297,12 @@ async function loadUpdateStatus(populate = true) {
     if (populate && document.activeElement?.id !== 'update-tls-pin') document.getElementById('update-tls-pin').value = data.tls_key_pin || '';
     document.getElementById('update-installed').textContent = data.installed_version || 'unknown';
     document.getElementById('update-state').textContent = data.state || 'idle';
-    document.getElementById('update-log').textContent = data.log || '';
+    const logEl = document.getElementById('update-log');
+    if (logEl) {
+      const rawLog = (data.log || '').trim();
+      logEl.textContent = rawLog ? rawLog.split(/\r?\n/).reverse().join('\n') : '';
+      logEl.scrollTop = 0;
+    }
   } catch (err) { showToast('Update Status', err.message, 'error'); }
 }
 async function saveUpdateConfig() {
