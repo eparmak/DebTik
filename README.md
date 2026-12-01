@@ -116,4 +116,15 @@ CGO_ENABLED=0 GOARCH=arm64 go build -ldflags="-s -w" -o bin/debtik-arm64 cmd/ser
 CGO_ENABLED=0 GOARCH=arm64 go build -ldflags="-s -w" -o bin/debtik-cli-arm64 ./cmd/debtik-cli
 ```
 
-See also: [Native Firewall Behavior](docs/firewall-native.md) · [AeroTUN v3](docs/aerotun-v3.md) · [AeroTUN v2 Compatibility](docs/aerotun-v2.md) · [Dependencies](docs/dependencies.md)
+---
+
+## Documentation
+
+- [Architecture & System Layout](docs/Architecture.md)
+- [NordVPN (NordLynx) Guide](docs/NordVPN.md)
+- [Neighbor Discovery (CDP, LLDP & MNDP)](docs/Neighbors.md)
+- [Reverse Proxy & GeoIP/ACL Gateway](docs/ReverseProxy.md)
+- [Routing Policy Filters](docs/RoutingFilters.md)
+- [Native Firewall Behavior](docs/firewall-native.md)
+- [AeroTUN v3](docs/aerotun-v3.md) · [AeroTUN v2](docs/aerotun-v2.md) · [AeroHUB](docs/aerohub.md)
+- [Backup & Restore](docs/BackupRestore.md) · [Dependencies](docs/dependencies.md)

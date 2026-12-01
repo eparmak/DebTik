@@ -43,6 +43,14 @@ It enables transparent reverse proxying of incoming HTTP and HTTPS traffic match
    - `insecure_tls`: Allows proxying to HTTPS backends using self-signed or internal certificates.
    - `preserve_host`: Forwards original client `Host` header instead of target backend hostname when needed.
 
+7. **Geo-Location & Firewall Address-List Access Control:**
+   - Per-rule access control policies integrated with DebTik's GeoIP database and Firewall Address Lists:
+     - **Allowed Countries** (default: `ALL`): Restrict access to specific ISO country codes or GeoIP lists.
+     - **Denied Countries** (default: `NONE`): Block requests from specific countries.
+     - **Allowed IP Addresses / Address Lists** (default: `ALL`): Whitelist CIDRs/IPs or Firewall Address Lists.
+     - **Denied IP Addresses / Address Lists** (default: `NONE`): Blacklist CIDRs/IPs or Firewall Address Lists.
+   - Denied lists take precedence, returning `403 Forbidden` before forwarding to the backend.
+
 ---
 
 ## Configuration Architecture
