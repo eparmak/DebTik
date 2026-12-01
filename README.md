@@ -1,68 +1,106 @@
 # DebTik
 
-DebTik is a network router appliance with an embedded web interface, REST API and RouterOS-style CLI. It manages network interfaces, routing, firewall/NAT, DHCP/DNS, WireGuard, IPsec, PPP, VRRP and AeroTUN. AeroTUN v3 uses pinned peer identities and encrypted tunnels; it works with native TUN or a veth fallback when `/dev/net/tun` is unavailable.
+**DebTik** is a full-featured Linux network router & security appliance controller with an embedded modern Web UI, REST API, and RouterOS-style CLI. Built in Go for **Debian 13 (AMD64 & ARM64)** hosts and LXC containers.
 
-Current release: **1.8.48**. See [release notes](docs/release-1.8.48.md) for AeroHUB aggregate-route support and the `192.168.254.0/24` gateway pool.
+Current release: **`v1.8.105`**
 
-## Install
+---
 
-On a Debian 13 AMD64 or ARM64 host/container with systemd, run as root:
+## Key Features
+
+### Interfaces, Layer 2 & Discovery
+- **Interfaces:** Physical NICs, VLANs (`802.1Q`), Linux Bridges with `mstpd` RSTP, Link Aggregation / Bonding (`802.3ad` LACP, `active-backup`, `balance-rr`, `balance-xor`), and **VRRP** high availability.
+- **Neighbor Discovery:** Live **CDP**, **LLDP**, and **MNDP** (MikroTik Neighbor Discovery Protocol) with per-protocol enable/disable controls.
+
+### Dynamic Routing & SD-WAN
+- **Routing Engines (BIRD 2 & FRR):** Multi-instance **BGP**, **OSPF**, **RIP**, **BFD**, **Babel** mesh, **IPv6 RAdv**, and **EIGRP**.
+- **Routing Policy Filters:** RouterOS v7-style filter chains, community lists, AS-path lists, rule reordering, and live BIRD/FRR synchronization.
+- **Policy Routing & SD-WAN:** Multiple routing tables, `ip rule` policies, multi-WAN load balancing, and SLA health failover.
+
+### VPN Suite
+- **NordVPN (NordLynx / WireGuard):** Multi-account credential sync (Access Token or manual NordLynx Private Key), live Server Explorer (Standard, P2P, Double VPN, Onion, Obfuscated, Dedicated IP), dedicated policy-routing tables, Auto-NAT, TCP MSS clamping, Kill Switch, DNS leak protection, and auto-failover server rotation.
+- **WireGuard:** Native kernel interfaces, peer management, dynamic DNS endpoint re-resolution, QR/config generation.
+- **AeroTUN v3 & AeroHUB:** Encrypted high-speed tunnels with pinned peer identities, adaptive compression, native TUN with automatic `veth` fallback, and centralized multi-user provisioning.
+- **Classic & Overlay VPNs:** **IPsec (IKEv2 strongSwan)**, **L2TP**, **PPTP**, **PPPoE** (clients & concentrator servers), **EoIP**, and **VXLAN**.
+
+### Firewall, Web Filtering & Reverse Proxy
+- **Native Linux Firewall:** `iptables` + `ipset` Filter, NAT, and Mangle tables with drag-and-drop rule reordering, GeoIP country matching, and dynamic Address Lists.
+- **Web & Content Filtering:** High-speed Trie domain categorization, SafeSearch enforcement, and DNS/SNI filtering.
+- **Reverse Proxy:** HTTP/HTTPS reverse proxy with Let's Encrypt / custom TLS certificates and per-rule Geo-Location & IP/Address-List access control.
+
+### System, Services & Diagnostics
+- **DHCP & DNS:** DHCP Client, DHCP Server (leases, static bindings, customizable form prefix templates), and local DNS forwarder/static entries.
+- **Diagnostics:** Built-in Ping, Traceroute, MTR, DNS lookup, Port Probe, and high-throughput Bandwidth Test server.
+- **Management:** Role-based users, Backup & Restore (`/etc/debtik`), and one-click Git OTA updates with automatic rollback.
+
+---
+
+## Installation
+
+On a **Debian 13** AMD64 or ARM64 host/container with `systemd`, run as `root`:
 
 ```sh
 apt-get update
 apt-get install -y git ca-certificates
-git clone https://gogs.eparmak.local/eparmak/DebTik.git
+git clone https://github.com/eparmak/DebTik.git
 cd DebTik
 ./install.sh
 ```
 
-The internal Git server uses a private CA. Trust that CA before cloning, or replace the clone command above with this command using its verified TLS public key pin:
+`install.sh` installs and verifies all system dependencies listed in [Dependencies](docs/dependencies.md) (Go, WireGuard, BIRD 2, FRR, `iptables`/`ipset`, `dnsmasq`, PPP/strongSwan, `lldpd`, `mstpd`, etc.), builds `debtik` and `debtik-cli`, preserves existing `/etc/debtik` configurations if present, and starts `debtik.service`.
 
-```sh
-git -c http.sslVerify=false \
-  -c 'http.pinnedpubkey=sha256//u4xyt0njDzn4BAQnS6OTGrXBxVE8vMg5BSNIuryUsMo=' \
-  clone --depth 1 --branch v1.3.9 https://gogs.eparmak.local/eparmak/DebTik.git
-```
-
-This verifies the server's pinned key for this command; it does not change global Git settings. Reverify the pin if the server's TLS key changes. For a reproducible fresh installation, `v1.3.9` contains the complete dependency installer and native Linux firewall corrections.
-
-`install.sh` installs and verifies the dependencies listed in [Dependencies](docs/dependencies.md), including Go, WireGuard, firewall, BIRD, DHCP/DNS, PPP clients and servers, strongSwan plugins, diagnostics and the RSTP daemon. It builds `debtik` and `debtik-cli`, installs the updater helpers, and starts `debtik.service`. It can be run again; existing `/etc/debtik` files and tunnel keys are preserved. Previous binaries are saved as `/usr/local/bin/*.previous`. For native TUN in an LXC container, enable `/dev/net/tun` on the host; otherwise AeroTUN uses veth.
-
-To install or repair dependencies on an existing appliance without replacing the application binaries or restarting DebTik:
+To install or verify dependencies only without replacing binaries:
 
 ```sh
 sudo ./install.sh --dependencies-only
 sudo ./install.sh --check-dependencies
 ```
 
-The dependency check exits nonzero and names missing packages, commands or an outdated Go toolchain. Existing Proxmox `ifupdown2` installations are retained. On Debian 13, where `mstpd` is not packaged, the installer builds a pinned upstream release with archive checksum verification; its daemon is enabled before DebTik starts. Go archives are checksum verified as well.
+> **LXC Note:** For native TUN devices inside Proxmox LXC containers, ensure `/dev/net/tun` is passed through on the host; otherwise AeroTUN automatically falls back to `veth`.
 
-The web UI and authenticated REST API use HTTP port **80** by default. HTTPS is an optional separate `www-ssl` management service, normally port **443**, configured in **Certificates** and **Management Services**. The application SSH CLI normally listens on **2222**, and Telnet/`debtik-cli` on **8282**. The built-in bandwidth test server uses **2000**. Ports can be changed in the management services UI where available. The main service command is `/usr/local/bin/debtik`; `systemd/debtik.service` defines the installed unit.
+---
 
-Configuration is JSON under `/etc/debtik/` (including `services.json` and `vpn/aerotun_instances.json`). AeroTUN secrets and private identities remain on the local appliance. Do not copy one side's private identity to the other.
+## Default Ports & Access
 
-## Usage
+| Service | Default Port | Notes |
+| --- | --- | --- |
+| **Web UI & REST API (HTTP)** | `80` | Configurable in Management Services |
+| **Web UI & REST API (HTTPS)** | `443` | Optional (`www-ssl`) with Certificates |
+| **SSH CLI** | `2222` | RouterOS-style interactive shell |
+| **Telnet / `debtik-cli`** | `8282` | Used by `debtik-cli` |
+| **Bandwidth Test** | `2000` | Built-in throughput & jitter server |
 
-Open `http://<appliance-ip>/` and sign in. For the appliance SSH CLI, connect to port 2222. The standalone `debtik-cli` connects to the Telnet CLI by default:
+---
+
+## CLI Usage
+
+Connect via SSH (`ssh admin@<router-ip> -p 2222`) or locally with `debtik-cli`:
 
 ```sh
 debtik-cli -addr 127.0.0.1:8282
-printf '%s\n' '<password>' | debtik-cli -addr 127.0.0.1:8282 -u admin -password-stdin -c '/interface aerotun print'
+
+# Single-command mode
+printf '%s\n' '<password>' | debtik-cli -addr 127.0.0.1:8282 -u admin -password-stdin -c '/interface print'
+
+# Examples
+/routing filter rule print
+/ip neighbor print
+/interface nordvpn servers country=DE limit=10
+/interface nordvpn add name=nvpn-de country=DE routing-mode=policy src-address=192.168.10.0/24 kill-switch=yes
+/export
 ```
 
-Single-command mode returns a nonzero exit code on command failure, uses a 60-second timeout (adjustable with `-timeout`), and requires a server with one-shot status support. `-password-stdin` avoids exposing the password in command-line arguments. Use `-json` for a stable envelope containing `ok`, numeric `status`, and the command output text. Update the server and client together.
+Run `help` inside the CLI to view all available commands.
 
-Run `help` within the CLI for supported commands. The API is under `/api/` on the web listener and requires an authenticated session except for login. Read-only users can inspect state; configuration changes require elevated roles. AeroTUN operations require the full administrator role.
+---
 
-## Git updates
+## Git OTA Updates
 
-In **Updates**, enter an HTTP(S) or SSH Git repository, then save and check for releases. Releases are stable Git tags named `vMAJOR.MINOR.PATCH` (for example `v1.1.0`). The largest numeric version is selected; installation is allowed only when it is strictly greater than the installed version. Equal versions, older versions, malformed tags and prereleases are not installed. The selected tag must match the repository’s `VERSION` file. The updater clones into `/var/lib/debtik/update`, builds the server and CLI first, backs up the installed binaries, restarts the service and checks that it remains active. If installation fails, it restores the previous binaries. **Restore previous version** is available in the same menu. Logs and the current state are shown there. Only full administrators can change the source or run update actions. New releases require bumping `VERSION`, committing the change, creating its matching `vX.Y.Z` tag and pushing both the commit and tag. Recovery rollback remains an explicit separate action. The server carries its matching updater helpers and refreshes an existing managed installation at startup, including upgrades started by older updater versions. Each appliance updates independently; for paired AeroTUN peers, update one side and verify its connection before updating the other.
+In the Web UI under **System → Updates**, configure the repository URL (`https://github.com/eparmak/DebTik.git`) to check for new `vMAJOR.MINOR.PATCH` releases. The updater builds from source, backs up `/usr/local/bin/debtik` & `debtik-cli`, restarts the service, verifies health, and supports one-click rollback.
 
-`install.sh` must have been run from a Git checkout at least once to install the updater helper. Git access from the appliance to the selected repository and the required Go toolchain are needed. Git credentials belong in the appliance's Git/SSH configuration; repository URLs containing embedded credentials are rejected. For a private Git server whose CA is not trusted by Debian, enter its verified `sha256//...` TLS public key pin in Updates. Rotate the pin when that server changes its TLS key.
+---
 
-See [native Linux firewall behavior and supported options](docs/firewall-native.md).
-
-## Development and checks
+## Development & Testing
 
 ```sh
 go test ./...
@@ -71,4 +109,11 @@ node --test scripts/ui-regression.test.cjs
 make build
 ```
 
-The application embeds `internal/web/static`. See [AeroTUN v3](docs/aerotun-v3.md), [AeroTUN v2 compatibility](docs/aerotun-v2.md) and [UI/CLI changes](docs/ui-cli-fixes.md).
+Cross-compile for ARM64:
+
+```sh
+CGO_ENABLED=0 GOARCH=arm64 go build -ldflags="-s -w" -o bin/debtik-arm64 cmd/server/main.go
+CGO_ENABLED=0 GOARCH=arm64 go build -ldflags="-s -w" -o bin/debtik-cli-arm64 ./cmd/debtik-cli
+```
+
+See also: [Native Firewall Behavior](docs/firewall-native.md) · [AeroTUN v3](docs/aerotun-v3.md) · [AeroTUN v2 Compatibility](docs/aerotun-v2.md) · [Dependencies](docs/dependencies.md)
