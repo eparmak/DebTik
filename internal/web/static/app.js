@@ -19794,19 +19794,33 @@ let logsTimer = null;
 
 const LOG_CATEGORIES = [
   { id: 'all', label: 'All' },
+  { id: 'auth', label: 'Authentication' },
+  { id: 'system', label: 'System' },
   { id: 'routing', label: 'Routing' },
+  { id: 'kernel', label: 'Kernel' },
   { id: 'firewall', label: 'Firewall' },
   { id: 'vpn', label: 'VPN' },
-  { id: 'dhcp-dns', label: 'DHCP / DNS' },
   { id: 'network', label: 'Network' },
-  { id: 'auth', label: 'Auth & Security' },
-  { id: 'web-api', label: 'Web / API' },
-  { id: 'system', label: 'System' }
+  { id: 'web-proxy', label: 'Web & Proxy' }
 ];
+
+const LOG_CATEGORY_PACKAGES = {
+  auth: ['sshd', 'sudo', 'su', 'pam', 'login', 'systemd-logind', 'passwd'],
+  system: ['debtik', 'systemd', 'cron', 'apt', 'dpkg', 'dbus', 'systemd-journald'],
+  routing: ['bird', 'bgpd', 'ospfd', 'ospf6d', 'ripd', 'zebra', 'bfdd', 'babeld', 'eigrpd', 'frr'],
+  kernel: ['kernel'],
+  firewall: ['ulogd2', 'nftables', 'iptables', 'conntrack'],
+  vpn: ['wireguard', 'aerotun', 'aerohub', 'strongswan', 'xl2tpd', 'pppd', 'openvpn', 'nordvpn'],
+  network: ['dnsmasq', 'dhclient', 'systemd-networkd', 'systemd-resolved', 'keepalived', 'lldpd', 'ifup'],
+  'web-proxy': ['nginx', 'caddy', 'certbot']
+};
 
 function selectLogsCategory(cat) {
   state.logCategory = cat || 'all';
+  const sel = document.getElementById('logs-source-filter');
+  if (sel) sel.value = '';
   renderLogsCategoryTabs();
+  renderLogsPackageChips();
   loadLogs(false);
 }
 
@@ -19814,13 +19828,14 @@ function filterLogsByPackage(pkg) {
   const sel = document.getElementById('logs-source-filter');
   if (!sel) return;
   const val = String(pkg || '').toLowerCase();
-  if (![...sel.options].some(o => o.value === val)) {
+  if (val && ![...sel.options].some(o => o.value === val)) {
     const opt = document.createElement('option');
     opt.value = val;
     opt.textContent = val;
     sel.appendChild(opt);
   }
-  sel.value = sel.value === val ? '' : val;
+  sel.value = (val && sel.value !== val) ? val : '';
+  renderLogsPackageChips();
   loadLogs(false);
 }
 
@@ -19835,6 +19850,7 @@ function resetLogsFilters() {
   if (lvlEl) lvlEl.value = '';
   if (sinceEl) sinceEl.value = '24h';
   renderLogsCategoryTabs();
+  renderLogsPackageChips();
   loadLogs(true);
 }
 
@@ -19860,12 +19876,45 @@ function renderLogsCategoryTabs() {
   }).join('');
 }
 
+function getPackagesForActiveCategory(detected = []) {
+  const active = state.logCategory || 'all';
+  const base = active === 'all'
+    ? Object.values(LOG_CATEGORY_PACKAGES).flat()
+    : (LOG_CATEGORY_PACKAGES[active] || []);
+  const set = new Set([...base, ...(detected || [])]);
+  return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b));
+}
+
+function renderLogsPackageChips() {
+  const container = document.getElementById('logs-package-chips');
+  if (!container) return;
+  const activeCat = state.logCategory || 'all';
+  const activePkg = (document.getElementById('logs-source-filter')?.value || '').toLowerCase();
+  const list = activeCat === 'all'
+    ? (state.logPackages && state.logPackages.length > 0 ? state.logPackages : ['bird', 'debtik', 'dnsmasq', 'wireguard', 'ulogd2', 'sshd', 'kernel'])
+    : getPackagesForActiveCategory(state.logPackages);
+
+  const allBtnCls = !activePkg
+    ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40'
+    : 'bg-[#0c1322] text-slate-400 hover:text-slate-200 border-slate-800';
+
+  container.innerHTML = `<button type="button" onclick="filterLogsByPackage('')"
+    class="px-2 py-0.5 rounded-md border text-[11px] font-mono transition ${allBtnCls}">All packages</button>` +
+    list.map(p => {
+      const isAct = activePkg === p.toLowerCase();
+      const cls = isAct
+        ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40 font-semibold'
+        : 'bg-[#0c1322] text-slate-400 hover:text-slate-200 border-slate-800 hover:border-slate-700';
+      return `<button type="button" onclick="filterLogsByPackage('${escapeHtml(p)}')"
+        class="px-2 py-0.5 rounded-md border text-[11px] font-mono transition ${cls}">${escapeHtml(p)}</button>`;
+    }).join('');
+}
+
 function renderLogsPackageOptions(packages = []) {
   const sel = document.getElementById('logs-source-filter');
   if (!sel) return;
   const current = sel.value;
-  const known = new Set(['bird', 'debtik', 'dnsmasq', 'wireguard', 'strongswan', 'ulogd2', 'sshd', 'kernel', ...packages]);
-  const sorted = Array.from(known).filter(Boolean).sort((a, b) => a.localeCompare(b));
+  const sorted = getPackagesForActiveCategory(packages);
   sel.innerHTML = `<option value="">All packages</option>` +
     sorted.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
   if (current && sorted.includes(current)) {
@@ -19899,6 +19948,7 @@ async function loadLogs(manual = false) {
     state.logPackages = data.packages || [];
     renderLogsCategoryTabs();
     renderLogsPackageOptions(state.logPackages);
+    renderLogsPackageChips();
     renderLogsTable();
     const totalBadge = document.getElementById('logs-total-badge');
     if (totalBadge) totalBadge.textContent = `${state.logs.length} entries`;
@@ -19937,14 +19987,25 @@ function renderLogsTable() {
   }
 
   const catStyles = {
-    routing: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
-    firewall: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
-    vpn: 'bg-purple-500/15 text-purple-300 border-purple-500/30',
-    'dhcp-dns': 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
-    network: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
-    auth: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-    'web-api': 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-    system: 'bg-slate-800 text-slate-300 border-slate-700'
+    auth:       'bg-amber-500/15 text-amber-300 border-amber-500/30',
+    system:     'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+    routing:    'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
+    kernel:     'bg-slate-800 text-slate-300 border-slate-700',
+    firewall:   'bg-rose-500/15 text-rose-300 border-rose-500/30',
+    vpn:        'bg-purple-500/15 text-purple-300 border-purple-500/30',
+    network:    'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
+    'web-proxy':'bg-sky-500/15 text-sky-300 border-sky-500/30'
+  };
+
+  const catLabels = {
+    auth: 'Authentication',
+    system: 'System',
+    routing: 'Routing',
+    kernel: 'Kernel',
+    firewall: 'Firewall',
+    vpn: 'VPN',
+    network: 'Network',
+    'web-proxy': 'Web & Proxy'
   };
 
   const levelStyles = {
@@ -19963,6 +20024,7 @@ function renderLogsTable() {
     const pkg = (l.package || 'system').toLowerCase();
     const lvl = (l.level || 'info').toLowerCase();
     const catCls = catStyles[cat] || catStyles.system;
+    const catLbl = catLabels[cat] || cat;
     const lvlMeta = levelStyles[lvl] || levelStyles.info;
 
     const d = new Date(l.time);
@@ -19975,8 +20037,8 @@ function renderLogsTable() {
           <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${lvlMeta.cls}">${lvlMeta.label}</span>
         </td>
         <td class="py-2 px-3 whitespace-nowrap">
-          <button type="button" onclick="selectLogsCategory('${escapeHtml(cat)}')" title="Filter by ${escapeHtml(cat)}"
-                  class="px-2 py-0.5 rounded text-[10px] font-semibold border ${catCls} hover:opacity-80 transition">${escapeHtml(cat)}</button>
+          <button type="button" onclick="selectLogsCategory('${escapeHtml(cat)}')" title="Filter by ${escapeHtml(catLbl)}"
+                  class="px-2 py-0.5 rounded text-[10px] font-semibold border ${catCls} hover:opacity-80 transition">${escapeHtml(catLbl)}</button>
         </td>
         <td class="py-2 px-3 whitespace-nowrap">
           <button type="button" onclick="filterLogsByPackage('${escapeHtml(pkg)}')" title="Filter by package: ${escapeHtml(pkg)}"

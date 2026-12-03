@@ -106,10 +106,32 @@ func normalizeLogPackage(unit, ident, transport, msg string) string {
 		return "wireguard"
 	case low == "charon" || strings.Contains(low, "strongswan") || low == "starter" || low == "ipsec":
 		return "strongswan"
+	case strings.Contains(low, "aerotun"):
+		return "aerotun"
+	case strings.Contains(low, "aerohub"):
+		return "aerohub"
+	case strings.Contains(low, "xl2tp"):
+		return "xl2tpd"
+	case low == "pppd" || strings.HasPrefix(low, "ppp"):
+		return "pppd"
+	case strings.Contains(low, "openvpn"):
+		return "openvpn"
+	case strings.Contains(low, "nordvpn") || strings.Contains(low, "nordlynx"):
+		return "nordvpn"
 	case low == "sshd" || low == "ssh":
 		return "sshd"
 	case strings.Contains(low, "dnsmasq"):
 		return "dnsmasq"
+	case strings.Contains(low, "keepalived"):
+		return "keepalived"
+	case strings.Contains(low, "lldpd"):
+		return "lldpd"
+	case strings.Contains(low, "nginx"):
+		return "nginx"
+	case strings.Contains(low, "caddy"):
+		return "caddy"
+	case strings.Contains(low, "certbot"):
+		return "certbot"
 	case strings.Contains(low, "debtik"):
 		return "debtik"
 	case strings.EqualFold(transport, "kernel") || low == "kernel":
@@ -154,26 +176,7 @@ func classifyLogCategory(pkg, topics, msg string) string {
 		return "vpn"
 	}
 
-	// 4. DHCP & DNS
-	if p == "dnsmasq" || p == "dhclient" || p == "isc-dhcp-server" || p == "kea-dhcp4" ||
-		p == "systemd-resolved" || p == "unbound" || p == "named" || p == "bind9" ||
-		strings.Contains(t, "dhcp") || strings.Contains(t, "dns") ||
-		strings.Contains(m, "dhcpdiscover") || strings.Contains(m, "dhcpoffer") ||
-		strings.Contains(m, "dhcprequest") || strings.Contains(m, "dhcpack") || strings.Contains(m, "dhcpnak") {
-		return "dhcp-dns"
-	}
-
-	// 5. Network Interfaces, Link State, VRRP, LLDP
-	if p == "systemd-networkd" || p == "networkmanager" || p == "networking" ||
-		p == "ifup" || p == "ifdown" || p == "lldpd" || p == "keepalived" ||
-		strings.Contains(t, "network") || strings.Contains(t, "interface") || strings.Contains(t, "vrrp") ||
-		strings.Contains(m, "link is up") || strings.Contains(m, "link is down") ||
-		strings.Contains(m, "entered forwarding state") || strings.Contains(m, "entered disabled state") ||
-		strings.Contains(m, "vrrp_instance") {
-		return "network"
-	}
-
-	// 6. Auth & Security
+	// 4. Authentication & Security
 	if p == "sshd" || p == "sudo" || p == "su" || p == "login" || p == "systemd-logind" || p == "passwd" ||
 		strings.Contains(t, "auth") || strings.Contains(m, "accepted password") ||
 		strings.Contains(m, "accepted publickey") || strings.Contains(m, "failed password") ||
@@ -182,12 +185,34 @@ func classifyLogCategory(pkg, topics, msg string) string {
 		return "auth"
 	}
 
-	// 7. Web, API & Reverse Proxy
-	if p == "debtik" || p == "nginx" || p == "caddy" || p == "certbot" ||
-		strings.Contains(t, "web") || strings.Contains(t, "api") || strings.Contains(t, "cert") || strings.Contains(t, "proxy") {
-		return "web-api"
+	// 5. Network (DHCP, DNS, Interfaces, VRRP, LLDP)
+	if p == "dnsmasq" || p == "dhclient" || p == "isc-dhcp-server" || p == "kea-dhcp4" ||
+		p == "systemd-resolved" || p == "unbound" || p == "named" || p == "bind9" ||
+		p == "systemd-networkd" || p == "networkmanager" || p == "networking" ||
+		p == "ifup" || p == "ifdown" || p == "lldpd" || p == "keepalived" ||
+		strings.Contains(t, "dhcp") || strings.Contains(t, "dns") ||
+		strings.Contains(t, "network") || strings.Contains(t, "interface") || strings.Contains(t, "vrrp") ||
+		strings.Contains(m, "dhcpdiscover") || strings.Contains(m, "dhcpoffer") ||
+		strings.Contains(m, "dhcprequest") || strings.Contains(m, "dhcpack") || strings.Contains(m, "dhcpnak") ||
+		strings.Contains(m, "link is up") || strings.Contains(m, "link is down") ||
+		strings.Contains(m, "gained carrier") || strings.Contains(m, "lost carrier") ||
+		strings.Contains(m, "entered forwarding state") || strings.Contains(m, "entered disabled state") ||
+		strings.Contains(m, "vrrp_instance") {
+		return "network"
 	}
 
+	// 6. Kernel (non-firewall kernel messages)
+	if p == "kernel" || strings.Contains(t, "kernel") {
+		return "kernel"
+	}
+
+	// 7. Web & Proxy
+	if p == "nginx" || p == "caddy" || p == "certbot" ||
+		strings.Contains(t, "proxy") || strings.Contains(t, "cert") || strings.Contains(t, "ssl") {
+		return "web-proxy"
+	}
+
+	// 8. System (debtik, systemd, cron, apt, dpkg, dbus, journald, updates)
 	return "system"
 }
 
@@ -325,15 +350,15 @@ func (s *Server) handleListLogs(w http.ResponseWriter, r *http.Request) {
 	sort.SliceStable(combined, func(i, j int) bool { return combined[i].Time.After(combined[j].Time) })
 
 	categoryCounts := map[string]int{
-		"all":      0,
-		"routing":  0,
-		"firewall": 0,
-		"vpn":      0,
-		"dhcp-dns": 0,
-		"network":  0,
-		"auth":     0,
-		"web-api":  0,
-		"system":   0,
+		"all":       0,
+		"auth":      0,
+		"system":    0,
+		"routing":   0,
+		"kernel":    0,
+		"firewall":  0,
+		"vpn":       0,
+		"network":   0,
+		"web-proxy": 0,
 	}
 	pkgSet := make(map[string]int)
 	filtered := make([]structuredLogEntry, 0, min(limit, len(combined)))
