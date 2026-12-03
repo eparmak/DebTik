@@ -21,14 +21,21 @@ if [[ -x /opt/debtik/go/bin/go ]]; then
   go_cmd=/opt/debtik/go/bin/go
   export PATH=/opt/debtik/go/bin:$PATH
 fi
-[[ -n $go_cmd ]] || { echo 'Go compiler not found' >&2; exit 1; }
 cd "$src"
 build=$(mktemp -d)
 commit=$(git rev-parse HEAD 2>/dev/null || printf unknown)
-echo "Building DebTik server for $(uname -m); the first build may take several minutes..."
-CGO_ENABLED=0 "$go_cmd" build -trimpath -ldflags "-X debtik/internal/api.BuildCommit=$commit" -o "$build/debtik" ./cmd/server
-echo "Building DebTik CLI..."
-CGO_ENABLED=0 "$go_cmd" build -trimpath -o "$build/debtik-cli" ./cmd/debtik-cli
+host_arch=$(uname -m)
+if [[ ( $host_arch == ppc64 || $host_arch == ppc64le ) && -x "$src/bin/debtik-$host_arch" && -x "$src/bin/debtik-cli-$host_arch" ]]; then
+  echo "Using prebuilt DebTik binaries for $host_arch..."
+  install -m 0755 "$src/bin/debtik-$host_arch" "$build/debtik"
+  install -m 0755 "$src/bin/debtik-cli-$host_arch" "$build/debtik-cli"
+else
+  [[ -n $go_cmd ]] || { echo 'Go compiler not found' >&2; exit 1; }
+  echo "Building DebTik server for $host_arch; the first build may take several minutes..."
+  CGO_ENABLED=0 "$go_cmd" build -trimpath -ldflags "-X debtik/internal/api.BuildCommit=$commit" -o "$build/debtik" ./cmd/server
+  echo "Building DebTik CLI..."
+  CGO_ENABLED=0 "$go_cmd" build -trimpath -o "$build/debtik-cli" ./cmd/debtik-cli
+fi
 install -d -m 0700 /etc/debtik
 install -d -m 0700 /var/lib/debtik/update
 install -d -m 0755 /usr/local/libexec

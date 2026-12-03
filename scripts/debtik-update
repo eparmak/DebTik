@@ -91,11 +91,17 @@ python3 -c 'import pathlib; compile(pathlib.Path("scripts/release-version.py").r
 state dependencies
 bash scripts/install-dependencies.sh
 state building
-go_cmd=$(command -v go || true)
-if [[ -x /opt/debtik/go/bin/go ]]; then go_cmd=/opt/debtik/go/bin/go; fi
-[[ -n $go_cmd ]] || { state failed; echo 'Go is not installed'; exit 1; }
-CGO_ENABLED=0 "$go_cmd" build -trimpath -ldflags "-X debtik/internal/api.BuildCommit=$commit" -o "$work/debtik" ./cmd/server
-CGO_ENABLED=0 "$go_cmd" build -trimpath -o "$work/debtik-cli" ./cmd/debtik-cli
+host_arch=$(uname -m)
+if [[ ( $host_arch == ppc64 || $host_arch == ppc64le ) && -x "$work/source/bin/debtik-$host_arch" && -x "$work/source/bin/debtik-cli-$host_arch" ]]; then
+  install -m 0755 "$work/source/bin/debtik-$host_arch" "$work/debtik"
+  install -m 0755 "$work/source/bin/debtik-cli-$host_arch" "$work/debtik-cli"
+else
+  go_cmd=$(command -v go || true)
+  if [[ -x /opt/debtik/go/bin/go ]]; then go_cmd=/opt/debtik/go/bin/go; fi
+  [[ -n $go_cmd ]] || { state failed; echo 'Go is not installed'; exit 1; }
+  CGO_ENABLED=0 "$go_cmd" build -trimpath -ldflags "-X debtik/internal/api.BuildCommit=$commit" -o "$work/debtik" ./cmd/server
+  CGO_ENABLED=0 "$go_cmd" build -trimpath -o "$work/debtik-cli" ./cmd/debtik-cli
+fi
 install -d -m 0700 "$base/previous"
 rm -f "$base/previous/debtik.service"
 if [[ -f /etc/systemd/system/debtik.service ]]; then cp -p /etc/systemd/system/debtik.service "$base/previous/debtik.service"; fi

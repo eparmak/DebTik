@@ -1,6 +1,6 @@
 # Architecture & Core Services
 
-**DebTik** (`DebianGateway`) is a modular network router and security appliance written in Go (`CGO_ENABLED=0`) for **Debian 13 (AMD64 & ARM64)**. A single controller binary (`/usr/local/bin/debtik`) orchestrates Linux kernel networking and system daemons while exposing an embedded Web UI, authenticated REST API, SSH shell, and Telnet CLI.
+**DebTik** (`DebianGateway`) is a modular network router and security appliance written in Go (`CGO_ENABLED=0`) for **Debian 13 (AMD64, ARM64 & experimental PPC64)**. A single controller binary (`/usr/local/bin/debtik`) orchestrates Linux kernel networking and system daemons while exposing an embedded Web UI, authenticated REST API, SSH shell, and Telnet CLI.
 
 ---
 
@@ -58,5 +58,5 @@ Configured in `/etc/debtik/services.json` and managed via **System → Services*
 
 ## 5. Logging & SafeApply (`internal/logging`, `internal/safeapply`)
 
-- **Logging:** DebTik captures structured topic logs (`system,info`, `firewall`, `vpn`, `cli,error`, etc.) in a ring buffer and streams them live to the Web UI (**Logs**) and `/log print`.
+- **Logging:** DebTik captures in-process topic logs and merges them with `journalctl` into structured categories (`Authentication`, `System`, `Routing`, `Kernel`, `Firewall`, `VPN`, `Network`, `Web & Proxy`) with normalized package attribution (`bird`, `wireguard`, `ulogd2`, `dnsmasq`, `sshd`, etc.), streaming live to the Web UI (**System → Logs**) and `/log print`.
 - **SafeApply:** Critical network/firewall changes can be applied with automatic confirmation timers (`safeapply`), reverting to the previous snapshot if connectivity is lost before confirmation.

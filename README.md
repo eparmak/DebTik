@@ -1,8 +1,8 @@
 # DebTik
 
-**DebTik** is a full-featured Linux network router & security appliance controller with an embedded modern Web UI, REST API, and RouterOS-style CLI. Built in Go for **Debian 13 (AMD64 & ARM64)** hosts and LXC containers.
+**DebTik** is a full-featured Linux network router & security appliance controller with an embedded modern Web UI, REST API, and RouterOS-style CLI. Built in Go for **Debian 13 (AMD64, ARM64 & experimental PPC64)** hosts, LXC containers, and embedded appliances.
 
-Current release: **`v1.8.105`**
+Current release: **`v1.8.112`**
 
 ---
 
@@ -28,10 +28,12 @@ Current release: **`v1.8.105`**
 - **Web & Content Filtering:** High-speed Trie domain categorization, SafeSearch enforcement, and DNS/SNI filtering.
 - **Reverse Proxy:** HTTP/HTTPS reverse proxy with Let's Encrypt / custom TLS certificates and per-rule Geo-Location & IP/Address-List access control.
 
-### System, Services & Diagnostics
+### System, Reports, Services & Diagnostics
 - **DHCP & DNS:** DHCP Client, DHCP Server (leases, static bindings, customizable form prefix templates), and local DNS forwarder/static entries.
+- **Reports & Bandwidth Monitor:** Real-time per-interface In/Out traffic charts with synchronized crosshairs, peak reference lines, PNG export, and persistent drag-and-drop custom dashboards (**Tools → Reports → Bandwidth Monitor**).
+- **Structured System Logs:** Categorized system & journald log viewer (`Authentication`, `System`, `Routing`, `Kernel`, `Firewall`, `VPN`, `Network`, `Web & Proxy`) with live counters and per-package filtering (e.g. `bird`, `wireguard`, `ulogd2`, `dnsmasq`, `sshd`).
 - **Diagnostics:** Built-in Ping, Traceroute, MTR, DNS lookup, Port Probe, and high-throughput Bandwidth Test server.
-- **Management:** Role-based users, Backup & Restore (`/etc/debtik`), and one-click Git OTA updates with automatic rollback.
+- **Management:** Role-based users, Quick Jump Command Palette (`Ctrl+K`), Backup & Restore (`/etc/debtik`), and one-click Git OTA updates with automatic rollback.
 
 ---
 
@@ -109,11 +111,14 @@ node --test scripts/ui-regression.test.cjs
 make build
 ```
 
-Cross-compile for ARM64:
+Cross-compile for ARM64 & PowerPC64 (`ppc64`, e.g. WatchGuard Firebox M200):
 
 ```sh
 CGO_ENABLED=0 GOARCH=arm64 go build -ldflags="-s -w" -o bin/debtik-arm64 cmd/server/main.go
 CGO_ENABLED=0 GOARCH=arm64 go build -ldflags="-s -w" -o bin/debtik-cli-arm64 ./cmd/debtik-cli
+
+CGO_ENABLED=0 GOARCH=ppc64 go build -ldflags="-s -w" -o bin/debtik-ppc64 cmd/server/main.go
+CGO_ENABLED=0 GOARCH=ppc64 go build -ldflags="-s -w" -o bin/debtik-cli-ppc64 ./cmd/debtik-cli
 ```
 
 ---
@@ -129,4 +134,5 @@ CGO_ENABLED=0 GOARCH=arm64 go build -ldflags="-s -w" -o bin/debtik-cli-arm64 ./c
 - [Reverse Proxy & Application Gateway](docs/ReverseProxy.md) — HTTP/HTTPS SNI proxy, path/subpath routing, GeoIP & Address-List ACLs
 - [VPN Suite Overview](docs/VPN.md) & [NordVPN (NordLynx) Guide](docs/NordVPN.md) — NordVPN, WireGuard, AeroTUN v3/AeroHUB, IPsec, PPP, EoIP, VXLAN
 - [Certificates, Diagnostics, Backup & Updates](docs/Operations.md) — ACME/TLS certs, Ping/Traceroute/MTR/BWTest, Backup/Restore, CLI `/export`, OTA Updates
+- [WatchGuard Firebox M200 (`ppc64`) Guide](docs/FireboxM200.md) — Debian Ports `ppc64` rootfs preparation (`prepare-m200-rootfs.sh`), prebuilt binaries, and U-Boot notes
 - [System Dependencies](docs/dependencies.md) — Required Debian 13 packages and daemons

@@ -50,7 +50,15 @@ check_dependencies() {
   done
   go_cmd=$(command -v go || :)
   if [[ -x /opt/debtik/go/bin/go ]]; then go_cmd=/opt/debtik/go/bin/go; fi
-  if [[ -z $go_cmd ]] || ! go_version_ok "$go_cmd"; then echo "Missing Go >= $required" >&2; missing=1; fi
+  local host_arch
+  host_arch=$(uname -m)
+  if [[ -z $go_cmd ]] || ! go_version_ok "$go_cmd"; then
+    if [[ ( $host_arch == ppc64 || $host_arch == ppc64le ) && ( -x "$src/bin/debtik-$host_arch" || -x /usr/local/bin/debtik ) ]]; then
+      echo "Notice: Using prebuilt DebTik binaries on $host_arch (Go compiler optional)."
+    else
+      echo "Missing Go >= $required" >&2; missing=1
+    fi
+  fi
   if (( missing )); then return 1; fi
   echo "All DebTik dependencies available (Go >= $required, including RSTP)."
 }
@@ -150,8 +158,24 @@ fi
 go_cmd=$(command -v go || :)
 if [[ -x /opt/debtik/go/bin/go ]]; then go_cmd=/opt/debtik/go/bin/go; fi
 if [[ -z $go_cmd ]] || ! go_version_ok "$go_cmd"; then
-  case $(uname -m) in x86_64) arch=amd64;; aarch64) arch=arm64;; *) echo 'Unsupported CPU' >&2; exit 1;; esac
-  archive="go${required}.linux-${arch}.tar.gz"
+  host_arch=$(uname -m)
+  case "$host_arch" in
+    x86_64) arch=amd64 ;;
+    aarch64) arch=arm64 ;;
+    ppc64le) arch=ppc64le ;;
+    ppc64)
+      if [[ -x "$src/bin/debtik-ppc64" || -x /usr/local/bin/debtik ]]; then
+        echo "Notice: Skipping go.dev download on ppc64; prebuilt DebTik binaries available."
+        arch=""
+      else
+        apt-get install -y --no-install-recommends golang-go || true
+        arch=""
+      fi
+      ;;
+    *) echo 'Unsupported CPU' >&2; exit 1 ;;
+  esac
+  if [[ -n ${arch:-} ]]; then
+    archive="go${required}.linux-${arch}.tar.gz"
   curl --fail --location --retry 3 "https://go.dev/dl/$archive" -o "$work/$archive"
   curl --fail --location --retry 3 'https://go.dev/dl/?mode=json&include=all' -o "$work/go-releases.json"
   digest=$(python3 - "$work/go-releases.json" "$archive" <<'PYTHON'
@@ -176,6 +200,7 @@ PYTHON
   if ! mv "$work/go-stage/go" /opt/debtik/go; then
     if [[ -d /opt/debtik/go.previous ]]; then mv /opt/debtik/go.previous /opt/debtik/go; fi
     exit 1
+  fi
   fi
 fi
 check_dependencies

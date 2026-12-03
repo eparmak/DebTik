@@ -36,5 +36,5 @@
 - **How it works:**
   - Configuration is stored in `/var/lib/debtik/update/config.json` (`repository`, `branch`, `tls_key_pin`).
   - **Check Releases:** Runs `git ls-remote --tags` against the configured repository and compares `vMAJOR.MINOR.PATCH` tags against the running `VERSION`.
-  - **Install:** Clones the selected release into `/var/lib/debtik/update`, builds `debtik` and `debtik-cli` from source, saves the previous binaries in `/var/lib/debtik/update/previous/`, atomically swaps `/usr/local/bin/debtik` & `debtik-cli`, restarts `debtik.service`, and verifies the service stays active.
+  - **Install:** Clones the selected release into `/var/lib/debtik/update`, builds `debtik` and `debtik-cli` from source (or installs prebuilt `ppc64`/`ppc64le` binaries when present on PowerPC appliances), saves the previous binaries in `/var/lib/debtik/update/previous/`, atomically swaps `/usr/local/bin/debtik` & `debtik-cli`, restarts `debtik.service`, and verifies the service stays active.
   - **Rollback:** If build or startup fails (or if triggered manually via **Restore previous version**), `debtik-update rollback` restores the previous binaries and iptables state.
