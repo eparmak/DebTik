@@ -2,7 +2,7 @@
 
 **DebTik** is a full-featured Linux network router & security appliance controller with an embedded modern Web UI, REST API, and RouterOS-style CLI. Built in Go for **Debian 13 (AMD64, ARM64 & experimental PPC64)** hosts, LXC containers, and embedded appliances.
 
-Current release: **`v1.8.112`**
+Current release: **`v1.8.113`**
 
 ---
 

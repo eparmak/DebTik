@@ -37,9 +37,19 @@ sudo chroot /mnt/m200 passwd
 
 ---
 
-## 3. Kernel, DTB & U-Boot Boot Arguments
+## 3. Cross-Compile the M200 Kernel (`corenet64_smp` + DPAA + Watchdog)
 
-1. Place your M200-compatible PowerPC64 kernel (`uImage` / `Image`), M200 `.dtb`, and NXP FMan microcode on the MicroSD boot partition, and install kernel modules into `/mnt/m200/lib/modules/`.
+On your x86_64 Debian/Ubuntu build host:
+
+```sh
+sudo apt-get install -y build-essential bc bison flex libssl-dev libelf-dev \
+  gcc-powerpc64-linux-gnu u-boot-tools curl xz-utils
+sudo ./scripts/build-m200-kernel.sh 6.6.63 /mnt/m200
+```
+
+This applies `scripts/m200-kernel.config` (`CONFIG_FSL_DPAA_ETH`, `CONFIG_BOOKE_WDT`, `CONFIG_CRYPTO_DEV_FSL_CAAM`, `CONFIG_NF_TABLES`, `CONFIG_IP_NF_IPTABLES`, `CONFIG_WIREGUARD`, `CONFIG_BRIDGE`, `CONFIG_VLAN_8021Q`, etc.), outputs `dist/m200-kernel-6.6.63/uImage`, and installs kernel modules into `/mnt/m200/lib/modules/`.
+
+1. Copy `uImage`, your extracted **stock WatchGuard M200 `.dtb`** (preferred over reference `t1042rdb.dtb`), and the **NXP FMan microcode** (`fsl_fman_ucode_t1040_*.bin`) to the MicroSD boot partition.
 2. Connect via serial console (`115200 8N1`) and configure U-Boot `bootargs`:
 
 ```text

@@ -37,12 +37,16 @@ echo "Bootstrapping Debian Ports (ppc64 sid) into $target..."
 debootstrap --arch=ppc64 \
   --variant=minbase \
   --keyring="$keyring" \
-  --include=systemd-sysv,udev,openssh-server,iproute2,isc-dhcp-client,kmod,nano,ca-certificates,curl \
+  --include=systemd-sysv,udev,openssh-server,iproute2,isc-dhcp-client,kmod,nano,ca-certificates,curl,watchdog \
   sid "$target" http://deb.debian.org/debian-ports
 
-echo "Configuring Firebox M200 serial console & hostname..."
+echo "Configuring Firebox M200 serial console, watchdog & hostname..."
 echo "firebox-m200" > "$target/etc/hostname"
 chroot "$target" systemctl enable serial-getty@ttyS0.service || true
+if [[ -f "$target/etc/watchdog.conf" ]]; then
+  sed -i 's|^#watchdog-device[[:space:]]*=.*|watchdog-device = /dev/watchdog|' "$target/etc/watchdog.conf" || true
+fi
+chroot "$target" systemctl enable watchdog.service || true
 
 echo "Staging DebTik source + ppc64 binaries into $target/opt/debtik-src..."
 mkdir -p "$target/opt/debtik-src/bin"
