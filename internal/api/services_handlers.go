@@ -71,6 +71,146 @@ func (s *Server) handleSetServiceState(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, svc)
 }
 
+type structuredLogEntry struct {
+	ID       int64     `json:"id"`
+	Time     time.Time `json:"time"`
+	Category string    `json:"category"`
+	Package  string    `json:"package"`
+	Level    string    `json:"level"`
+	Topics   string    `json:"topics"`
+	Message  string    `json:"message"`
+}
+
+func normalizeLogPackage(unit, ident, transport, msg string) string {
+	raw := strings.TrimSpace(unit)
+	if raw != "" {
+		raw = strings.TrimSuffix(raw, ".service")
+		raw = strings.TrimSuffix(raw, ".scope")
+		raw = strings.TrimSuffix(raw, ".socket")
+		raw = strings.TrimSuffix(raw, ".timer")
+		if at := strings.Index(raw, "@"); at > 0 {
+			raw = raw[:at]
+		}
+	}
+	if raw == "" || strings.EqualFold(raw, "system") {
+		raw = strings.TrimSpace(ident)
+	}
+	low := strings.ToLower(raw)
+	lowMsg := strings.ToLower(msg)
+	switch {
+	case low == "bird2" || low == "bird" || low == "birdc" || strings.HasPrefix(lowMsg, "bird:"):
+		return "bird"
+	case low == "ulogd" || low == "ulogd2":
+		return "ulogd2"
+	case strings.HasPrefix(low, "wg-quick") || low == "wireguard":
+		return "wireguard"
+	case low == "charon" || strings.Contains(low, "strongswan") || low == "starter" || low == "ipsec":
+		return "strongswan"
+	case low == "sshd" || low == "ssh":
+		return "sshd"
+	case strings.Contains(low, "dnsmasq"):
+		return "dnsmasq"
+	case strings.Contains(low, "debtik"):
+		return "debtik"
+	case strings.EqualFold(transport, "kernel") || low == "kernel":
+		return "kernel"
+	case raw != "":
+		return strings.ToLower(raw)
+	default:
+		return "system"
+	}
+}
+
+func classifyLogCategory(pkg, topics, msg string) string {
+	p := strings.ToLower(pkg)
+	t := strings.ToLower(topics)
+	m := strings.ToLower(msg)
+
+	// 1. Firewall & Packet Filters
+	if p == "ulogd2" || p == "nftables" || p == "iptables" || p == "netfilter" || p == "conntrack" ||
+		strings.Contains(t, "firewall") ||
+		(strings.Contains(msg, "IN=") && strings.Contains(msg, "OUT=")) ||
+		strings.Contains(m, "fw_") || strings.Contains(m, "nftables") || strings.Contains(m, "iptables") ||
+		strings.Contains(m, "drop:") || strings.Contains(m, "reject:") {
+		return "firewall"
+	}
+
+	// 2. Routing (BIRD, FRR, BGP, OSPF, RIP, BFD, Babel, EIGRP, RAdv)
+	if p == "bird" || p == "bgpd" || p == "ospfd" || p == "ospf6d" || p == "ripd" ||
+		p == "zebra" || p == "bfdd" || p == "babeld" || p == "eigrpd" || p == "frr" ||
+		strings.Contains(t, "route") || strings.Contains(t, "routing") ||
+		strings.Contains(m, "bgp") || strings.Contains(m, "ospf") || strings.Contains(m, "bfd") ||
+		strings.Contains(m, "eigrp") || strings.Contains(m, "babel") || strings.Contains(m, "bird:") {
+		return "routing"
+	}
+
+	// 3. VPN Tunnels (WireGuard, AeroTUN, AeroHUB, IPSec/strongSwan, L2TP, PPTP, OpenVPN, NordVPN)
+	if p == "wireguard" || p == "wg-quick" || p == "aerotun" || p == "aerohub" ||
+		p == "strongswan" || p == "xl2tpd" || p == "pptp" || p == "pppd" || p == "pppoe" ||
+		p == "openvpn" || p == "nordvpn" || p == "nordlynx" ||
+		strings.Contains(t, "vpn") || strings.Contains(m, "wireguard") ||
+		strings.Contains(m, "aerotun") || strings.Contains(m, "aerohub") ||
+		strings.Contains(m, "ike_sa") || strings.Contains(m, "ipsec") || strings.Contains(m, "xl2tpd") {
+		return "vpn"
+	}
+
+	// 4. DHCP & DNS
+	if p == "dnsmasq" || p == "dhclient" || p == "isc-dhcp-server" || p == "kea-dhcp4" ||
+		p == "systemd-resolved" || p == "unbound" || p == "named" || p == "bind9" ||
+		strings.Contains(t, "dhcp") || strings.Contains(t, "dns") ||
+		strings.Contains(m, "dhcpdiscover") || strings.Contains(m, "dhcpoffer") ||
+		strings.Contains(m, "dhcprequest") || strings.Contains(m, "dhcpack") || strings.Contains(m, "dhcpnak") {
+		return "dhcp-dns"
+	}
+
+	// 5. Network Interfaces, Link State, VRRP, LLDP
+	if p == "systemd-networkd" || p == "networkmanager" || p == "networking" ||
+		p == "ifup" || p == "ifdown" || p == "lldpd" || p == "keepalived" ||
+		strings.Contains(t, "network") || strings.Contains(t, "interface") || strings.Contains(t, "vrrp") ||
+		strings.Contains(m, "link is up") || strings.Contains(m, "link is down") ||
+		strings.Contains(m, "entered forwarding state") || strings.Contains(m, "entered disabled state") ||
+		strings.Contains(m, "vrrp_instance") {
+		return "network"
+	}
+
+	// 6. Auth & Security
+	if p == "sshd" || p == "sudo" || p == "su" || p == "login" || p == "systemd-logind" || p == "passwd" ||
+		strings.Contains(t, "auth") || strings.Contains(m, "accepted password") ||
+		strings.Contains(m, "accepted publickey") || strings.Contains(m, "failed password") ||
+		strings.Contains(m, "invalid user") || strings.Contains(m, "authentication failure") ||
+		(p != "cron" && strings.Contains(m, "session opened")) {
+		return "auth"
+	}
+
+	// 7. Web, API & Reverse Proxy
+	if p == "debtik" || p == "nginx" || p == "caddy" || p == "certbot" ||
+		strings.Contains(t, "web") || strings.Contains(t, "api") || strings.Contains(t, "cert") || strings.Contains(t, "proxy") {
+		return "web-api"
+	}
+
+	return "system"
+}
+
+func inferLogLevel(topics, msg string) string {
+	t := strings.ToLower(topics)
+	for _, lvl := range []string{"emergency", "alert", "critical", "error", "warning", "notice", "info", "debug"} {
+		if strings.Contains(t, lvl) {
+			return lvl
+		}
+	}
+	m := strings.ToLower(msg)
+	switch {
+	case strings.Contains(m, "fatal") || strings.Contains(m, "panic") || strings.Contains(m, "critical"):
+		return "critical"
+	case strings.Contains(m, "error") || strings.Contains(m, "failed") || strings.Contains(m, "denied"):
+		return "error"
+	case strings.Contains(m, "warn"):
+		return "warning"
+	default:
+		return "info"
+	}
+}
+
 func (s *Server) handleListLogs(w http.ResponseWriter, r *http.Request) {
 	limit := 100
 	if lStr := r.URL.Query().Get("limit"); lStr != "" {
@@ -85,14 +225,23 @@ func (s *Server) handleListLogs(w http.ResponseWriter, r *http.Request) {
 	if filter == "" {
 		filter = r.URL.Query().Get("where")
 	}
-
 	if limit > 1000 {
 		limit = 1000
 	}
-	topic := strings.ToLower(r.URL.Query().Get("topic"))
-	source := strings.ToLower(r.URL.Query().Get("source"))
-	level := strings.ToLower(r.URL.Query().Get("level"))
-	query := strings.ToLower(filter)
+
+	categoryFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("category")))
+	if categoryFilter == "" {
+		categoryFilter = strings.ToLower(strings.TrimSpace(r.URL.Query().Get("topic")))
+	}
+	if categoryFilter == "route" {
+		categoryFilter = "routing"
+	}
+	packageFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("package")))
+	if packageFilter == "" {
+		packageFilter = strings.ToLower(strings.TrimSpace(r.URL.Query().Get("source")))
+	}
+	levelFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("level")))
+	query := strings.ToLower(strings.TrimSpace(filter))
 	since := strings.ToLower(r.URL.Query().Get("since"))
 	sinceArg := map[string]string{"15m": "15 minutes ago", "1h": "1 hour ago", "6h": "6 hours ago", "24h": "24 hours ago", "7d": "7 days ago"}[since]
 	if since == "" || since == "24h" {
@@ -103,10 +252,25 @@ func (s *Server) handleListLogs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid since value")
 		return
 	}
+
+	var combined []structuredLogEntry
 	logger := logging.GetLogger()
-	logs := logger.List(2000, "")
-	// Pull the system journal as well as in-process events. This includes kernel
-	// firewall LOG target records, tagged with their originating module.
+	for _, e := range logger.List(2000, "") {
+		pkg := "debtik"
+		cat := classifyLogCategory(pkg, e.Topics, e.Message)
+		lvl := inferLogLevel(e.Topics, e.Message)
+		combined = append(combined, structuredLogEntry{
+			ID:       e.ID,
+			Time:     e.Time,
+			Category: cat,
+			Package:  pkg,
+			Level:    lvl,
+			Topics:   cat + "," + pkg + "," + lvl,
+			Message:  e.Message,
+		})
+	}
+
+	// Pull the system journal as well as in-process events.
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	args := []string{"-n", "2000", "--no-pager", "-o", "json", "--output-fields=MESSAGE,__REALTIME_TIMESTAMP,_SYSTEMD_UNIT,SYSLOG_IDENTIFIER,_TRANSPORT,PRIORITY"}
@@ -118,75 +282,97 @@ func (s *Server) handleListLogs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "system journal unavailable: "+journalErr.Error())
 		return
 	}
-	{
-		for _, line := range strings.Split(string(out), "\n") {
-			var row map[string]any
-			if json.Unmarshal([]byte(line), &row) != nil {
-				continue
-			}
-			msg, _ := row["MESSAGE"].(string)
-			if msg == "" {
-				continue
-			}
-			unit, _ := row["_SYSTEMD_UNIT"].(string)
-			ident, _ := row["SYSLOG_IDENTIFIER"].(string)
-			module := strings.TrimSuffix(strings.TrimSuffix(unit, ".service"), ".scope")
-			if module == "" {
-				module = ident
-			}
-			if module == "" {
-				module = "system"
-			}
-			transport, _ := row["_TRANSPORT"].(string)
-			isUlogd := strings.EqualFold(ident, "ulogd") || strings.EqualFold(module, "ulogd2") || strings.EqualFold(module, "ulogd")
-			isPktLog := strings.Contains(msg, "IN=") && strings.Contains(msg, "OUT=")
-			if strings.EqualFold(transport, "kernel") || strings.EqualFold(ident, "kernel") || isUlogd || isPktLog {
-				if isUlogd || isPktLog {
-					module = "firewall"
-				} else {
-					module = "kernel"
-					low := strings.ToLower(msg)
-					if strings.Contains(low, "fw_") || strings.Contains(low, "firewall") || strings.Contains(low, "iptables") || strings.Contains(low, "nftables") || strings.Contains(low, "drop:") || strings.Contains(low, "reject:") {
-						module = "firewall"
-					}
-				}
-			}
-			priority, _ := row["PRIORITY"].(string)
-			severity := map[string]string{"0": "emergency", "1": "alert", "2": "critical", "3": "error", "4": "warning", "5": "notice", "6": "info", "7": "debug"}[priority]
-			if severity != "" {
-				module += "," + severity
-			}
-			stamp, _ := row["__REALTIME_TIMESTAMP"].(string)
-			tm := time.Now()
-			if us, e := strconv.ParseInt(stamp, 10, 64); e == nil {
-				tm = time.UnixMicro(us)
-			}
-			logs = append(logs, logging.LogEntry{Time: tm, Topics: module, Message: msg})
+
+	for _, line := range strings.Split(string(out), "\n") {
+		var row map[string]any
+		if json.Unmarshal([]byte(line), &row) != nil {
+			continue
+		}
+		msg, _ := row["MESSAGE"].(string)
+		if msg == "" {
+			continue
+		}
+		unit, _ := row["_SYSTEMD_UNIT"].(string)
+		ident, _ := row["SYSLOG_IDENTIFIER"].(string)
+		transport, _ := row["_TRANSPORT"].(string)
+		priority, _ := row["PRIORITY"].(string)
+
+		pkg := normalizeLogPackage(unit, ident, transport, msg)
+		cat := classifyLogCategory(pkg, "", msg)
+		lvl := map[string]string{
+			"0": "emergency", "1": "alert", "2": "critical", "3": "error",
+			"4": "warning", "5": "notice", "6": "info", "7": "debug",
+		}[priority]
+		if lvl == "" {
+			lvl = inferLogLevel("", msg)
+		}
+
+		stamp, _ := row["__REALTIME_TIMESTAMP"].(string)
+		tm := time.Now()
+		if us, e := strconv.ParseInt(stamp, 10, 64); e == nil {
+			tm = time.UnixMicro(us)
+		}
+		combined = append(combined, structuredLogEntry{
+			Time:     tm,
+			Category: cat,
+			Package:  pkg,
+			Level:    lvl,
+			Topics:   cat + "," + pkg + "," + lvl,
+			Message:  msg,
+		})
+	}
+
+	sort.SliceStable(combined, func(i, j int) bool { return combined[i].Time.After(combined[j].Time) })
+
+	categoryCounts := map[string]int{
+		"all":      0,
+		"routing":  0,
+		"firewall": 0,
+		"vpn":      0,
+		"dhcp-dns": 0,
+		"network":  0,
+		"auth":     0,
+		"web-api":  0,
+		"system":   0,
+	}
+	pkgSet := make(map[string]int)
+	filtered := make([]structuredLogEntry, 0, min(limit, len(combined)))
+
+	for _, entry := range combined {
+		// Apply search/level/package filters before counting categories so tabs reflect matching items
+		if query != "" && !strings.Contains(strings.ToLower(entry.Message+" "+entry.Topics+" "+entry.Package+" "+entry.Category), query) {
+			continue
+		}
+		if levelFilter != "" && entry.Level != levelFilter {
+			continue
+		}
+		if packageFilter != "" && entry.Package != packageFilter {
+			continue
+		}
+		categoryCounts["all"]++
+		categoryCounts[entry.Category]++
+		pkgSet[entry.Package]++
+
+		if categoryFilter != "" && categoryFilter != "all" && entry.Category != categoryFilter {
+			continue
+		}
+		if len(filtered) < limit {
+			entry.ID = int64(len(filtered) + 1)
+			filtered = append(filtered, entry)
 		}
 	}
-	sort.SliceStable(logs, func(i, j int) bool { return logs[i].Time.After(logs[j].Time) })
-	filtered := logs[:0]
-	for _, entry := range logs {
-		if query != "" && !strings.Contains(strings.ToLower(entry.Message+" "+entry.Topics), query) {
-			continue
-		}
-		if topic != "" && !strings.Contains(strings.ToLower(entry.Topics), topic) {
-			continue
-		}
-		if source != "" && !strings.Contains(strings.ToLower(entry.Topics), source) {
-			continue
-		}
-		if level != "" && !strings.Contains(strings.ToLower(entry.Topics), level) {
-			continue
-		}
-		filtered = append(filtered, entry)
+
+	packages := make([]string, 0, len(pkgSet))
+	for p := range pkgSet {
+		packages = append(packages, p)
 	}
-	if len(filtered) > limit {
-		filtered = filtered[:limit]
-	}
+	sort.Strings(packages)
+
 	writeJSON(w, http.StatusOK, map[string]any{
-		"total": len(filtered),
-		"logs":  filtered,
+		"total":      len(filtered),
+		"logs":       filtered,
+		"categories": categoryCounts,
+		"packages":   packages,
 	})
 }
 

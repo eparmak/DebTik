@@ -19792,27 +19792,116 @@ async function toggleServiceState(serviceName, newDisabled) {
 state.logs = [];
 let logsTimer = null;
 
+const LOG_CATEGORIES = [
+  { id: 'all', label: 'All' },
+  { id: 'routing', label: 'Routing' },
+  { id: 'firewall', label: 'Firewall' },
+  { id: 'vpn', label: 'VPN' },
+  { id: 'dhcp-dns', label: 'DHCP / DNS' },
+  { id: 'network', label: 'Network' },
+  { id: 'auth', label: 'Auth & Security' },
+  { id: 'web-api', label: 'Web / API' },
+  { id: 'system', label: 'System' }
+];
+
+function selectLogsCategory(cat) {
+  state.logCategory = cat || 'all';
+  renderLogsCategoryTabs();
+  loadLogs(false);
+}
+
+function filterLogsByPackage(pkg) {
+  const sel = document.getElementById('logs-source-filter');
+  if (!sel) return;
+  const val = String(pkg || '').toLowerCase();
+  if (![...sel.options].some(o => o.value === val)) {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = val;
+    sel.appendChild(opt);
+  }
+  sel.value = sel.value === val ? '' : val;
+  loadLogs(false);
+}
+
+function resetLogsFilters() {
+  state.logCategory = 'all';
+  const qEl = document.getElementById('logs-search-input');
+  const pkgEl = document.getElementById('logs-source-filter');
+  const lvlEl = document.getElementById('logs-level-filter');
+  const sinceEl = document.getElementById('logs-since-filter');
+  if (qEl) qEl.value = '';
+  if (pkgEl) pkgEl.value = '';
+  if (lvlEl) lvlEl.value = '';
+  if (sinceEl) sinceEl.value = '24h';
+  renderLogsCategoryTabs();
+  loadLogs(true);
+}
+
+function renderLogsCategoryTabs() {
+  const container = document.getElementById('logs-category-tabs');
+  if (!container) return;
+  const active = state.logCategory || 'all';
+  const counts = state.logCategoryCounts || {};
+  container.innerHTML = LOG_CATEGORIES.map(c => {
+    const isAct = c.id === active;
+    const count = counts[c.id];
+    const cls = isAct
+      ? 'border-b-2 border-cyan-400 text-white font-semibold'
+      : 'border-b-2 border-transparent text-slate-400 hover:text-slate-200 font-medium';
+    const countBadge = typeof count === 'number'
+      ? `<span class="text-[10px] font-mono tabular-nums px-1.5 py-0.2 rounded bg-slate-900 ${isAct ? 'text-cyan-300' : 'text-slate-500'}">${count}</span>`
+      : '';
+    return `<button type="button" onclick="selectLogsCategory('${c.id}')"
+      class="px-3 py-2 text-xs transition flex items-center gap-1.5 whitespace-nowrap ${cls}">
+      <span>${c.label}</span>
+      ${countBadge}
+    </button>`;
+  }).join('');
+}
+
+function renderLogsPackageOptions(packages = []) {
+  const sel = document.getElementById('logs-source-filter');
+  if (!sel) return;
+  const current = sel.value;
+  const known = new Set(['bird', 'debtik', 'dnsmasq', 'wireguard', 'strongswan', 'ulogd2', 'sshd', 'kernel', ...packages]);
+  const sorted = Array.from(known).filter(Boolean).sort((a, b) => a.localeCompare(b));
+  sel.innerHTML = `<option value="">All packages</option>` +
+    sorted.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+  if (current && sorted.includes(current)) {
+    sel.value = current;
+  }
+}
+
 async function loadLogs(manual = false) {
   const limitEl = document.getElementById('logs-limit-select');
   const limit = limitEl ? limitEl.value : '100';
   const params = new URLSearchParams({ limit });
   const q = document.getElementById('logs-search-input')?.value?.trim();
-  const topic = document.getElementById('logs-topic-filter')?.value;
+  const category = state.logCategory || 'all';
   const source = document.getElementById('logs-source-filter')?.value;
   const level = document.getElementById('logs-level-filter')?.value;
   const since = document.getElementById('logs-since-filter')?.value || '24h';
   if (q) params.set('q', q);
-  if (topic) params.set('topic', topic);
-  if (source) params.set('source', source);
+  if (category && category !== 'all') params.set('category', category);
+  if (source) params.set('package', source);
   if (level) params.set('level', level);
   params.set('since', since);
+
+  renderLogsCategoryTabs();
 
   try {
     const res = await fetch(`${API_BASE}/system/logs?${params}`);
     if (!res.ok) throw new Error('Failed to load logs');
     const data = await res.json();
     state.logs = data.logs || [];
+    state.logCategoryCounts = data.categories || {};
+    state.logPackages = data.packages || [];
+    renderLogsCategoryTabs();
+    renderLogsPackageOptions(state.logPackages);
     renderLogsTable();
+    const totalBadge = document.getElementById('logs-total-badge');
+    if (totalBadge) totalBadge.textContent = `${state.logs.length} entries`;
     if (manual) showToast('Logs Refreshed', `Fetched ${state.logs.length} log records`, 'success');
   } catch (err) {
     if (manual) showToast('Error', err.message, 'error');
@@ -19841,50 +19930,57 @@ function renderLogsTable() {
   const tbody = document.getElementById('logs-table-body');
   if (!tbody) return;
 
-  const search = (document.getElementById('logs-search-input')?.value || '').toLowerCase();
-  const topicFilter = (document.getElementById('logs-topic-filter')?.value || '').toLowerCase();
-
-  const filtered = state.logs.filter(entry => {
-    if (topicFilter && !entry.topics.toLowerCase().includes(topicFilter)) {
-      return false;
-    }
-    if (search && !entry.message.toLowerCase().includes(search) && !entry.topics.toLowerCase().includes(search)) {
-      return false;
-    }
-    return true;
-  });
-
-  if (filtered.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="4" class="py-8 text-center text-slate-500 text-xs">No matching log entries found.</td></tr>';
+  const list = state.logs || [];
+  if (list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" class="py-10 text-center text-slate-500 text-xs">No matching log entries found for the selected category/package.</td></tr>';
     return;
   }
 
-  tbody.innerHTML = filtered.map(l => {
-    let topicColor = 'bg-slate-800 text-slate-300 border-slate-700';
-    const topLower = l.topics.toLowerCase();
-    if (topLower.includes('auth')) {
-      topicColor = 'bg-amber-500/20 text-amber-300 border-amber-500/30';
-    } else if (topLower.includes('dhcp')) {
-      topicColor = 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30';
-    } else if (topLower.includes('route')) {
-      topicColor = 'bg-blue-500/20 text-blue-300 border-blue-500/30';
-    } else if (topLower.includes('firewall')) {
-      topicColor = 'bg-rose-500/20 text-rose-300 border-rose-500/30';
-    } else if (topLower.includes('error')) {
-      topicColor = 'bg-red-500/20 text-red-300 border-red-500/30';
-    } else if (topLower.includes('system')) {
-      topicColor = 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30';
-    }
+  const catStyles = {
+    routing: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
+    firewall: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+    vpn: 'bg-purple-500/15 text-purple-300 border-purple-500/30',
+    'dhcp-dns': 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
+    network: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+    auth: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+    'web-api': 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+    system: 'bg-slate-800 text-slate-300 border-slate-700'
+  };
+
+  const levelStyles = {
+    emergency: { label: 'EMERG', cls: 'bg-red-500/20 text-red-300 border-red-500/40' },
+    alert:     { label: 'ALERT', cls: 'bg-red-500/20 text-red-300 border-red-500/40' },
+    critical:  { label: 'CRIT',  cls: 'bg-red-500/20 text-red-300 border-red-500/40' },
+    error:     { label: 'ERR',   cls: 'bg-rose-500/15 text-rose-300 border-rose-500/35' },
+    warning:   { label: 'WARN',  cls: 'bg-amber-500/15 text-amber-300 border-amber-500/35' },
+    notice:    { label: 'NOTE',  cls: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/25' },
+    info:      { label: 'INFO',  cls: 'bg-slate-800/80 text-slate-300 border-slate-700' },
+    debug:     { label: 'DBG',   cls: 'bg-slate-900 text-slate-500 border-slate-800' }
+  };
+
+  tbody.innerHTML = list.map(l => {
+    const cat = (l.category || 'system').toLowerCase();
+    const pkg = (l.package || 'system').toLowerCase();
+    const lvl = (l.level || 'info').toLowerCase();
+    const catCls = catStyles[cat] || catStyles.system;
+    const lvlMeta = levelStyles[lvl] || levelStyles.info;
 
     const d = new Date(l.time);
     const timeStr = d.toLocaleDateString('en-US', { month: 'short', day: '2-digit' }) + ' ' + d.toLocaleTimeString('en-US', { hour12: false });
 
     return `
-      <tr class="hover:bg-slate-800/40 transition">
-        <td class="py-2 px-3 text-slate-500 font-mono">${l.id}</td>
-        <td class="py-2 px-3 text-slate-400 font-mono whitespace-nowrap">${timeStr}</td>
+      <tr class="hover:bg-slate-800/35 transition">
+        <td class="py-2 px-3 text-slate-400 font-mono tabular-nums whitespace-nowrap">${timeStr}</td>
         <td class="py-2 px-3 whitespace-nowrap">
-          <span class="px-2 py-0.5 rounded text-[10px] font-bold border ${topicColor}">${l.topics}</span>
+          <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${lvlMeta.cls}">${lvlMeta.label}</span>
+        </td>
+        <td class="py-2 px-3 whitespace-nowrap">
+          <button type="button" onclick="selectLogsCategory('${escapeHtml(cat)}')" title="Filter by ${escapeHtml(cat)}"
+                  class="px-2 py-0.5 rounded text-[10px] font-semibold border ${catCls} hover:opacity-80 transition">${escapeHtml(cat)}</button>
+        </td>
+        <td class="py-2 px-3 whitespace-nowrap">
+          <button type="button" onclick="filterLogsByPackage('${escapeHtml(pkg)}')" title="Filter by package: ${escapeHtml(pkg)}"
+                  class="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-slate-800 hover:border-cyan-500/40 text-[10px] font-mono transition">${escapeHtml(pkg)}</button>
         </td>
         <td class="py-2 px-3 text-slate-200 font-mono break-all">${escapeHtml(l.message)}</td>
       </tr>
