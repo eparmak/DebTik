@@ -11,8 +11,15 @@ html, body {
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
 }
 
+@media (min-width: 1024px) {
+  html {
+    font-size: 14px;
+  }
+}
+
 .font-mono {
   font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Custom scrollbars */
@@ -204,3 +211,82 @@ nav .nav-link .badge-counter,
 
 
 
+
+/* ================= ENTERPRISE OBSIDIAN DESIGN SYSTEM ================= */
+body {
+  background-color: #070b14 !important;
+}
+
+#sidebar {
+  background-color: rgba(8, 13, 26, 0.96) !important;
+  border-color: rgba(30, 41, 59, 0.85) !important;
+}
+
+header {
+  background-color: rgba(8, 13, 26, 0.9) !important;
+  border-color: rgba(30, 41, 59, 0.85) !important;
+}
+
+/* Elevated Slate-Glass Cards */
+main section > div.bg-slate-900\/90,
+main section > div.bg-slate-900\/80,
+main section > div.bg-slate-900\/75,
+main section .grid > div.bg-slate-900\/90,
+main section .grid > div.bg-slate-900\/80,
+main section .grid > div.bg-slate-900\/75 {
+  background-color: rgba(12, 19, 34, 0.88);
+  border-color: rgba(30, 41, 59, 0.9);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03), 0 8px 24px -12px rgba(0, 0, 0, 0.55);
+}
+
+/* Clean Enterprise Data Tables across all views (BGP, OSPF, Interfaces, Firewall, etc.) */
+main table {
+  border-collapse: collapse;
+}
+
+main table thead {
+  background-color: rgba(9, 15, 29, 0.92) !important;
+  border-bottom: 1px solid rgba(30, 41, 59, 0.9) !important;
+}
+
+main table thead th {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: #64748b;
+}
+
+main table tbody tr {
+  border-bottom: 1px solid rgba(30, 41, 59, 0.52);
+  transition: background-color 0.12s ease;
+}
+
+main table tbody tr:hover {
+  background-color: rgba(30, 41, 59, 0.32);
+}
+
+main table tbody td {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp Form Controls */
+main input:not([type="checkbox"]):not([type="radio"]),
+main select,
+main textarea {
+  border-color: rgba(30, 41, 59, 0.95);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+main input:not([type="checkbox"]):not([type="radio"]):focus,
+main select:focus,
+main textarea:focus {
+  border-color: rgba(34, 211, 238, 0.7) !important;
+  box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.12);
+}
+
+/* Clean Sidebar Active Indicator */
+.nav-link-active {
+  background-color: rgba(34, 211, 238, 0.09) !important;
+  color: #f8fafc !important;
+  border-left: 2px solid #22d3ee !important;
+}

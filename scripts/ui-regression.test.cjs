@@ -230,6 +230,7 @@ test('sidebar navigation categories and accordion hierarchy', () => {
     'nav-aerohub',
     'nav-tools',
     'nav-bwtest',
+    'nav-bandwidth-monitor',
     'nav-certificates',
     'nav-reverse_proxy',
     'nav-settings',

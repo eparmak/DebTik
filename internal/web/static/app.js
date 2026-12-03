@@ -392,6 +392,10 @@ function updateLiveInterfaceTraffic(data) {
     const vlanPageTx = document.getElementById(`vlan-page-rate-tx-${name}`);
     if (vlanPageTx) vlanPageTx.innerText = `↑ ${live.tx_human}`;
   });
+
+  if (typeof recordBandwidthMonitorSample === 'function') {
+    recordBandwidthMonitorSample(data);
+  }
 }
 
 function scrollMainToTop() {
@@ -531,14 +535,14 @@ function navigate(tabName) {
 
   // Update nav links styling
   document.querySelectorAll('.nav-link').forEach(link => {
-    link.classList.remove('bg-brand-500/10', 'text-brand-400', 'border-brand-500/20', 'border');
+    link.classList.remove('nav-link-active', 'bg-brand-500/10', 'text-brand-400', 'border-brand-500/20', 'border');
     link.classList.add('text-slate-300', 'hover:bg-slate-800/80', 'hover:text-white');
   });
 
   const activeNav = document.getElementById(`nav-${tabName}`);
   if (activeNav) {
     activeNav.classList.remove('text-slate-300', 'hover:bg-slate-800/80', 'hover:text-white');
-    activeNav.classList.add('bg-brand-500/10', 'text-brand-400', 'border', 'border-brand-500/20');
+    activeNav.classList.add('nav-link-active');
     try {
       activeNav.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     } catch (_) {}
@@ -553,7 +557,7 @@ function navigate(tabName) {
     const ifaceBridgeNav = document.getElementById('nav-interfaces-bridge');
     if (ifaceBridgeNav) {
       ifaceBridgeNav.classList.remove('text-slate-300', 'hover:bg-slate-800/80', 'hover:text-white');
-      ifaceBridgeNav.classList.add('bg-brand-500/10', 'text-brand-400', 'border', 'border-brand-500/20');
+      ifaceBridgeNav.classList.add('nav-link-active');
     }
   }
 
@@ -592,6 +596,7 @@ function navigate(tabName) {
     vrrp: { title: 'VRRP High Availability', sub: 'Virtual Router Redundancy Protocol, active-backup gateway failover & Virtual IP (VIP) routing' },
     neighbors: { title: 'IP Neighbor Discovery', sub: 'RouterOS-style neighbor discovery supporting LLDP (802.1AB) and CDP (Cisco Discovery Protocol v1/v2)' },
     bwtest: { title: 'Bandwidth Test Benchmark', sub: 'High-speed line-rate throughput benchmark, token-bucket rate limiting, loss & jitter telemetry' },
+    'bandwidth-monitor': { title: 'Bandwidth Monitor', sub: 'Real-time interface In/Out traffic charts & custom drag-and-drop dashboards' },
     tools: { title: 'Diagnostic & Troubleshooting Tools', sub: 'Network latency analysis, ICMP/MTR telemetry, path tracing, DNS resolution and TCP probing' },
     settings: { title: 'Router Settings & DNS', sub: 'System DNS forwarder, upstream resolvers, static host mappings, and appliance identity' },
     users: { title: 'Local User Manager', sub: 'Manage local system administrator credentials and access permissions' },
@@ -679,6 +684,7 @@ function navigate(tabName) {
   if (tabName === 'vrrp') loadVRRP();
   if (tabName === 'neighbors') loadNeighbors();
   if (tabName === 'bwtest') loadBwTestView();
+  if (tabName === 'bandwidth-monitor') initBandwidthMonitorView();
   if (tabName === 'settings') loadSettingsData();
   if (tabName === 'users') loadUsers();
   if (tabName === 'certificates') loadCertificates();
@@ -18112,6 +18118,9 @@ function resizeBwTestCanvas() {
 
 window.addEventListener('resize', () => {
   if (state.activeTab === 'bwtest') resizeBwTestCanvas();
+  if (state.activeTab === 'bandwidth-monitor' && typeof resizeBandwidthMonitorCanvases === 'function') {
+    resizeBandwidthMonitorCanvases();
+  }
 });
 
 function drawBwTestChart() {
@@ -25461,3 +25470,983 @@ async function deleteNordVPNTunnel(id) {
     showToast('Error', err.message, 'error');
   }
 }
+
+
+// ================= REPORTS: BANDWIDTH MONITOR & CUSTOM DRAG-AND-DROP DASHBOARDS =================
+const BWM_STORAGE_KEY = 'debtik_bw_dashboards_v1';
+const BWM_ACTIVE_KEY = 'debtik_bw_active_dashboard_v1';
+
+const bwMonitorState = {
+  maxHistory: 300,
+  history: {}, // { [ifaceName]: [{ ts, rx, tx, rxBytes, txBytes }] }
+  dashboards: [],
+  activeDashboardId: null,
+  windowSeconds: 60,
+  unit: 'bps', // 'bps' | 'Bps'
+  paused: false,
+  dragPayload: null, // { type: 'palette' | 'widget', iface?, widgetId? }
+  hoverState: {}, // { [widgetId]: { idx } }
+  syncedHoverRatio: null,
+  initialized: false
+};
+
+function bwmEsc(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function bwmFormatRate(bytesPerSec, unit = bwMonitorState.unit) {
+  const val = Math.max(0, Number(bytesPerSec) || 0);
+  if (unit === 'Bps') {
+    if (val >= 1024 * 1024 * 1024) return `${(val / (1024 * 1024 * 1024)).toFixed(2)} GB/s`;
+    if (val >= 1024 * 1024) return `${(val / (1024 * 1024)).toFixed(2)} MB/s`;
+    if (val >= 1024) return `${(val / 1024).toFixed(1)} KB/s`;
+    return `${Math.round(val)} B/s`;
+  }
+  const bits = val * 8;
+  if (bits >= 1e9) return `${(bits / 1e9).toFixed(2)} Gbps`;
+  if (bits >= 1e6) return `${(bits / 1e6).toFixed(2)} Mbps`;
+  if (bits >= 1e3) return `${(bits / 1e3).toFixed(1)} Kbps`;
+  return `${Math.round(bits)} bps`;
+}
+
+function bwmFormatBytes(bytes) {
+  const v = Math.max(0, Number(bytes) || 0);
+  if (v >= 1024 ** 4) return `${(v / 1024 ** 4).toFixed(2)} TB`;
+  if (v >= 1024 ** 3) return `${(v / 1024 ** 3).toFixed(2)} GB`;
+  if (v >= 1024 ** 2) return `${(v / 1024 ** 2).toFixed(1)} MB`;
+  if (v >= 1024) return `${(v / 1024).toFixed(1)} KB`;
+  return `${Math.round(v)} B`;
+}
+
+function bwmKnownInterfaces() {
+  const names = new Set();
+  if (state.latestTraffic && state.latestTraffic.interfaces) {
+    Object.keys(state.latestTraffic.interfaces).forEach(n => names.add(n));
+  }
+  if (Array.isArray(state.interfaces)) {
+    state.interfaces.forEach(i => { if (i && i.name) names.add(i.name); });
+  }
+  Object.keys(bwMonitorState.history).forEach(n => {
+    if (n !== 'TOTAL') names.add(n);
+  });
+  return Array.from(names).sort((a, b) => a.localeCompare(b));
+}
+
+function bwmBuildDefaultDashboards() {
+  const ifaces = bwmKnownInterfaces().filter(n => n !== 'lo').slice(0, 4);
+  const widgets = [
+    { id: `w_${Date.now()}_total`, iface: 'TOTAL', title: 'Total Router Traffic (In / Out)', span: 2 }
+  ];
+  ifaces.forEach((iface, idx) => {
+    widgets.push({
+      id: `w_${Date.now()}_${idx}`,
+      iface,
+      title: `${iface} Traffic`,
+      span: 1
+    });
+  });
+  return [
+    {
+      id: 'dash_default',
+      name: 'All Interfaces',
+      widgets
+    }
+  ];
+}
+
+function bwmLoadDashboards() {
+  if (bwMonitorState.dashboards.length > 0) return;
+  try {
+    const raw = localStorage.getItem(BWM_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        bwMonitorState.dashboards = parsed;
+      }
+    }
+  } catch (e) {
+    console.warn('Failed to parse saved bandwidth dashboards:', e);
+  }
+  if (bwMonitorState.dashboards.length === 0) {
+    bwMonitorState.dashboards = bwmBuildDefaultDashboards();
+  }
+  const savedActive = localStorage.getItem(BWM_ACTIVE_KEY);
+  const found = bwMonitorState.dashboards.find(d => d.id === savedActive);
+  bwMonitorState.activeDashboardId = found ? found.id : bwMonitorState.dashboards[0].id;
+}
+
+function bwmSaveDashboards() {
+  try {
+    localStorage.setItem(BWM_STORAGE_KEY, JSON.stringify(bwMonitorState.dashboards));
+    if (bwMonitorState.activeDashboardId) {
+      localStorage.setItem(BWM_ACTIVE_KEY, bwMonitorState.activeDashboardId);
+    }
+  } catch (e) {}
+}
+
+function bwmGetActiveDashboard() {
+  bwmLoadDashboards();
+  return bwMonitorState.dashboards.find(d => d.id === bwMonitorState.activeDashboardId) || bwMonitorState.dashboards[0];
+}
+
+function recordBandwidthMonitorSample(data) {
+  if (!data || !data.interfaces || bwMonitorState.paused) return;
+  const ts = (data.timestamp ? Number(data.timestamp) * 1000 : Date.now());
+
+  const pushSample = (key, rx, tx, rxBytes, txBytes) => {
+    if (!bwMonitorState.history[key]) bwMonitorState.history[key] = [];
+    const arr = bwMonitorState.history[key];
+    arr.push({
+      ts,
+      rx: Math.max(0, Number(rx) || 0),
+      tx: Math.max(0, Number(tx) || 0),
+      rxBytes: Math.max(0, Number(rxBytes) || 0),
+      txBytes: Math.max(0, Number(txBytes) || 0)
+    });
+    if (arr.length > bwMonitorState.maxHistory) {
+      arr.splice(0, arr.length - bwMonitorState.maxHistory);
+    }
+  };
+
+  let sumRxBytes = 0;
+  let sumTxBytes = 0;
+  Object.keys(data.interfaces).forEach(name => {
+    const live = data.interfaces[name];
+    sumRxBytes += Number(live.rx_bytes) || 0;
+    sumTxBytes += Number(live.tx_bytes) || 0;
+    pushSample(name, live.rx_bytes_sec, live.tx_bytes_sec, live.rx_bytes, live.tx_bytes);
+  });
+
+  pushSample('TOTAL', data.total_rx_bytes_sec, data.total_tx_bytes_sec, sumRxBytes, sumTxBytes);
+
+  if (state.activeTab === 'bandwidth-monitor') {
+    renderBandwidthMonitorLive();
+  }
+}
+
+function initBandwidthMonitorView() {
+  bwmLoadDashboards();
+  if (!bwMonitorState.initialized) {
+    bwMonitorState.initialized = true;
+  }
+  // If we only had TOTAL because traffic hadn't arrived when default was built, seed interfaces once
+  const dash = bwmGetActiveDashboard();
+  if (dash && dash.id === 'dash_default' && dash.widgets.length === 1 && bwmKnownInterfaces().length > 0) {
+    const fresh = bwmBuildDefaultDashboards()[0];
+    dash.widgets = fresh.widgets;
+    bwmSaveDashboards();
+  }
+
+  const winSel = document.getElementById('bwm-window-select');
+  if (winSel) winSel.value = String(bwMonitorState.windowSeconds);
+  const unitSel = document.getElementById('bwm-unit-select');
+  if (unitSel) unitSel.value = bwMonitorState.unit;
+
+  renderBandwidthMonitorTabs();
+  renderBandwidthMonitorPalette();
+  renderBandwidthMonitorGrid();
+
+  if (!state.latestTraffic && typeof pollLiveTrafficSnapshot === 'function') {
+    pollLiveTrafficSnapshot();
+  }
+}
+
+function renderBandwidthMonitorTabs() {
+  const container = document.getElementById('bwm-dashboard-tabs');
+  if (!container) return;
+  const active = bwmGetActiveDashboard();
+  container.innerHTML = bwMonitorState.dashboards.map(d => {
+    const isAct = d.id === active.id;
+    const cls = isAct
+      ? 'border-b-2 border-cyan-400 text-white font-semibold'
+      : 'border-b-2 border-transparent text-slate-400 hover:text-slate-200 font-medium';
+    return `<button type="button" onclick="bwmSelectDashboard('${bwmEsc(d.id)}')"
+      class="px-3 py-2 text-xs transition flex items-center gap-1.5 ${cls}">
+      <span>${bwmEsc(d.name)}</span>
+      <span class="text-[10px] font-mono text-slate-500">${d.widgets.length}</span>
+    </button>`;
+  }).join('');
+
+  const delBtn = document.getElementById('bwm-delete-dash-btn');
+  if (delBtn) delBtn.disabled = bwMonitorState.dashboards.length <= 1;
+}
+
+function renderBandwidthMonitorPalette() {
+  const palette = document.getElementById('bwm-interface-palette');
+  if (!palette) return;
+  const ifaces = ['TOTAL', ...bwmKnownInterfaces()];
+  palette.innerHTML = ifaces.map(iface => {
+    const isTotal = iface === 'TOTAL';
+    const live = isTotal
+      ? {
+          rx_bytes_sec: state.latestTraffic?.total_rx_bytes_sec || 0,
+          tx_bytes_sec: state.latestTraffic?.total_tx_bytes_sec || 0
+        }
+      : state.latestTraffic?.interfaces?.[iface];
+    const rxTxt = bwmFormatRate(live?.rx_bytes_sec || 0);
+    const txTxt = bwmFormatRate(live?.tx_bytes_sec || 0);
+    const label = isTotal ? 'TOTAL (All)' : iface;
+    return `<button type="button"
+      draggable="true"
+      ondragstart="bwmPaletteDragStart(event, '${bwmEsc(iface)}')"
+      ondragend="bwmDragEnd(event)"
+      onclick="bwmAddWidget('${bwmEsc(iface)}')"
+      title="Drag onto dashboard or click to add ${bwmEsc(label)} chart"
+      class="group flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0c1322] hover:bg-slate-800/90 border border-slate-800 hover:border-cyan-500/40 text-[11px] transition cursor-grab active:cursor-grabbing select-none">
+      <span class="text-slate-600 group-hover:text-cyan-400 font-mono leading-none">⠿</span>
+      <span class="font-semibold ${isTotal ? 'text-cyan-300' : 'text-slate-200'}">${bwmEsc(label)}</span>
+      <span id="bwm-pal-rate-${bwmEsc(iface)}" class="text-[10px] font-mono tabular-nums text-slate-400 hidden sm:inline">↓${bwmEsc(rxTxt)} ↑${bwmEsc(txTxt)}</span>
+      <span class="text-cyan-400 font-bold leading-none">+</span>
+    </button>`;
+  }).join('');
+}
+
+function renderBandwidthMonitorGrid() {
+  const grid = document.getElementById('bwm-grid');
+  if (!grid) return;
+  const dash = bwmGetActiveDashboard();
+
+  if (!dash || dash.widgets.length === 0) {
+    grid.innerHTML = `
+      <div class="lg:col-span-2 flex flex-col items-center justify-center py-16 px-6 rounded-xl border-2 border-dashed border-slate-800 bg-slate-900/40 text-center">
+        <svg class="w-10 h-10 text-slate-600 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+        </svg>
+        <p class="text-sm font-semibold text-slate-300">This dashboard is empty</p>
+        <p class="text-xs text-slate-500 mt-1">Drag any interface from the palette above and drop it here, or click an interface chip to add a chart.</p>
+      </div>`;
+    return;
+  }
+
+  grid.innerHTML = dash.widgets.map(w => {
+    const spanClass = w.span === 2 ? 'md:col-span-2 xl:col-span-2' : '';
+    const spanLabel = w.span === 2 ? '2x' : '1x';
+    const heightMode = w.height || 'md';
+    const heightClass = heightMode === 'sm' ? 'h-28' : (heightMode === 'lg' ? 'h-52' : 'h-36');
+    const heightLabel = heightMode.toUpperCase();
+    const isWide = w.span === 2;
+    return `
+      <div id="bwm-card-${bwmEsc(w.id)}"
+           data-widget-id="${bwmEsc(w.id)}"
+           draggable="true"
+           ondragstart="bwmWidgetDragStart(event, '${bwmEsc(w.id)}')"
+           ondragover="bwmWidgetDragOver(event, '${bwmEsc(w.id)}')"
+           ondragleave="bwmWidgetDragLeave(event, '${bwmEsc(w.id)}')"
+           ondrop="bwmWidgetDrop(event, '${bwmEsc(w.id)}')"
+           ondragend="bwmDragEnd(event)"
+           class="group ${spanClass} bg-[#0c1322]/90 backdrop-blur-md border border-slate-800/90 hover:border-slate-700/90 rounded-xl p-3.5 flex flex-col gap-2.5 transition-all">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-slate-600 group-hover:text-cyan-400 font-mono text-xs cursor-grab active:cursor-grabbing select-none transition-colors" title="Drag to reorder">⠿</span>
+            <h4 onclick="bwmRenameWidget('${bwmEsc(w.id)}')" title="Click to rename widget"
+                class="text-xs font-semibold text-slate-100 truncate cursor-pointer hover:text-cyan-300 transition">${bwmEsc(w.title || w.iface)}</h4>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <div class="flex items-center gap-1 opacity-30 group-hover:opacity-100 transition-opacity">
+              <button type="button" onclick="bwmCycleWidgetHeight('${bwmEsc(w.id)}')" title="Cycle height (SM / MD / LG)"
+                      class="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-800 font-mono text-[9px] transition">${heightLabel}</button>
+              <button type="button" onclick="bwmToggleWidgetSpan('${bwmEsc(w.id)}')" title="Toggle width (1x / 2x)"
+                      class="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-800 font-mono text-[9px] transition">${spanLabel}</button>
+              <button type="button" onclick="bwmExportWidgetPng('${bwmEsc(w.id)}')" title="Export chart as PNG"
+                      class="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-cyan-600/20 text-slate-400 hover:text-cyan-300 border border-slate-800 font-mono text-[9px] transition">PNG</button>
+              <button type="button" onclick="bwmRemoveWidget('${bwmEsc(w.id)}')" title="Remove widget"
+                      class="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-rose-600/20 text-slate-400 hover:text-rose-300 border border-slate-800 text-[11px] font-bold leading-none transition">×</button>
+            </div>
+            <span class="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 font-mono text-[10px] flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>Live
+            </span>
+          </div>
+        </div>
+
+        <div class="relative w-full ${heightClass} bg-[#070b14]/90 rounded-lg border border-slate-800/70 overflow-hidden">
+          <canvas id="bwm-canvas-${bwmEsc(w.id)}"
+                  onmousemove="bwmCanvasHover(event, '${bwmEsc(w.id)}')"
+                  onmouseleave="bwmCanvasLeave('${bwmEsc(w.id)}')"
+                  class="w-full h-full block"></canvas>
+          <div id="bwm-tooltip-${bwmEsc(w.id)}"
+               class="hidden absolute pointer-events-none px-2.5 py-1.5 rounded-lg bg-[#0c1322]/95 backdrop-blur border border-slate-700 shadow-xl text-[11px] font-mono tabular-nums text-slate-200 z-10 whitespace-nowrap"></div>
+        </div>
+
+        ${isWide ? `
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-0.5">
+          <div class="flex items-center gap-6">
+            <span id="bwm-rx-${bwmEsc(w.id)}" class="text-lg sm:text-xl font-bold font-mono tabular-nums text-cyan-400">↓ 0</span>
+            <span id="bwm-tx-${bwmEsc(w.id)}" class="text-lg sm:text-xl font-bold font-mono tabular-nums text-purple-400">↑ 0</span>
+          </div>
+          <div class="flex items-center gap-4 text-[11px] font-mono tabular-nums text-slate-400">
+            <span id="bwm-peak-rx-${bwmEsc(w.id)}">Peak In: -</span>
+            <span id="bwm-vol-rx-${bwmEsc(w.id)}">Total In: -</span>
+            <span id="bwm-vol-tx-${bwmEsc(w.id)}">Total Out: -</span>
+          </div>
+        </div>` : `
+        <div class="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums pt-0.5">
+          <div class="flex items-center gap-3">
+            <span id="bwm-rx-${bwmEsc(w.id)}" class="text-cyan-400 font-semibold">↓ 0</span>
+            <span id="bwm-tx-${bwmEsc(w.id)}" class="text-purple-400 font-semibold">↑ 0</span>
+          </div>
+          <div class="flex items-center gap-2.5 text-[10px] text-slate-400">
+            <span id="bwm-peak-rx-${bwmEsc(w.id)}">Peak: -</span>
+            <span id="bwm-vol-rx-${bwmEsc(w.id)}">Total: -</span>
+          </div>
+        </div>`}
+      </div>`;
+  }).join('');
+
+  requestAnimationFrame(() => {
+    resizeBandwidthMonitorCanvases();
+    renderBandwidthMonitorLive();
+  });
+}
+
+function resizeBandwidthMonitorCanvases() {
+  const dash = bwmGetActiveDashboard();
+  if (!dash) return;
+  const dpr = window.devicePixelRatio || 1;
+  dash.widgets.forEach(w => {
+    const canvas = document.getElementById(`bwm-canvas-${w.id}`);
+    if (!canvas || !canvas.parentElement) return;
+    const rect = canvas.parentElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    canvas.width = Math.floor(rect.width * dpr);
+    canvas.height = Math.floor(rect.height * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    bwmDrawWidgetChart(w);
+  });
+}
+
+function renderBandwidthMonitorLive() {
+  const dash = bwmGetActiveDashboard();
+  if (!dash) return;
+
+  // Update palette live badges
+  ['TOTAL', ...bwmKnownInterfaces()].forEach(iface => {
+    const el = document.getElementById(`bwm-pal-rate-${iface}`);
+    if (!el) return;
+    const live = iface === 'TOTAL'
+      ? {
+          rx_bytes_sec: state.latestTraffic?.total_rx_bytes_sec || 0,
+          tx_bytes_sec: state.latestTraffic?.total_tx_bytes_sec || 0
+        }
+      : state.latestTraffic?.interfaces?.[iface];
+    if (live) {
+      el.textContent = `↓${bwmFormatRate(live.rx_bytes_sec)} ↑${bwmFormatRate(live.tx_bytes_sec)}`;
+    }
+  });
+
+  dash.widgets.forEach(w => {
+    const points = bwmGetWindowPoints(w.iface);
+    const latest = points[points.length - 1];
+    let peakRx = 0;
+    let peakTx = 0;
+    points.forEach(p => {
+      if (p.rx > peakRx) peakRx = p.rx;
+      if (p.tx > peakTx) peakTx = p.tx;
+    });
+
+    const rxEl = document.getElementById(`bwm-rx-${w.id}`);
+    const txEl = document.getElementById(`bwm-tx-${w.id}`);
+    if (rxEl) rxEl.textContent = `↓ ${bwmFormatRate(latest ? latest.rx : 0)}`;
+    if (txEl) txEl.textContent = `↑ ${bwmFormatRate(latest ? latest.tx : 0)}`;
+
+    const pRxEl = document.getElementById(`bwm-peak-rx-${w.id}`);
+    const pTxEl = document.getElementById(`bwm-peak-tx-${w.id}`);
+    if (pRxEl) pRxEl.textContent = `Peak In: ${bwmFormatRate(peakRx)}`;
+    if (pTxEl) pTxEl.textContent = `Peak Out: ${bwmFormatRate(peakTx)}`;
+
+    const vRxEl = document.getElementById(`bwm-vol-rx-${w.id}`);
+    const vTxEl = document.getElementById(`bwm-vol-tx-${w.id}`);
+    if (vRxEl) vRxEl.textContent = `Total In: ${latest ? bwmFormatBytes(latest.rxBytes) : '-'}`;
+    if (vTxEl) vTxEl.textContent = `Total Out: ${latest ? bwmFormatBytes(latest.txBytes) : '-'}`;
+
+    bwmDrawWidgetChart(w);
+  });
+}
+
+function bwmGetWindowPoints(iface) {
+  const all = bwMonitorState.history[iface] || [];
+  if (all.length === 0) return [];
+  const limit = bwMonitorState.windowSeconds;
+  return all.length > limit ? all.slice(all.length - limit) : all;
+}
+
+function bwmDrawWidgetChart(widget) {
+  const canvas = document.getElementById(`bwm-canvas-${widget.id}`);
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const width = canvas.width / dpr;
+  const height = canvas.height / dpr;
+  if (width <= 0 || height <= 0) return;
+
+  ctx.clearRect(0, 0, width, height);
+
+  const points = bwmGetWindowPoints(widget.iface);
+  if (points.length === 0) {
+    ctx.fillStyle = '#64748b';
+    ctx.font = '11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Waiting for live traffic samples...', width / 2, height / 2);
+    return;
+  }
+
+  let maxBytesSec = 128; // minimum 1 Kbps floor
+  points.forEach(p => {
+    if (p.rx > maxBytesSec) maxBytesSec = p.rx;
+    if (p.tx > maxBytesSec) maxBytesSec = p.tx;
+  });
+  maxBytesSec *= 1.2;
+
+  const padLeft = 64;
+  const padRight = 12;
+  const padTop = 12;
+  const padBottom = 22;
+  const chartW = Math.max(10, width - padLeft - padRight);
+  const chartH = Math.max(10, height - padTop - padBottom);
+
+  // Horizontal grid lines + Y-axis labels
+  ctx.strokeStyle = 'rgba(51, 65, 85, 0.4)';
+  ctx.lineWidth = 1;
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '10px monospace';
+  ctx.textAlign = 'right';
+
+  const gridSteps = 4;
+  for (let i = 0; i <= gridSteps; i++) {
+    const val = (maxBytesSec / gridSteps) * i;
+    const y = padTop + chartH - (i / gridSteps) * chartH;
+    ctx.beginPath();
+    ctx.moveTo(padLeft, y);
+    ctx.lineTo(width - padRight, y);
+    ctx.stroke();
+    ctx.fillText(bwmFormatRate(val), padLeft - 6, y + 3);
+  }
+
+  // X-axis time labels (oldest -> newest)
+  ctx.fillStyle = '#64748b';
+  ctx.font = '10px monospace';
+  const fmtTime = ts => {
+    const d = new Date(ts);
+    return d.toTimeString().slice(0, 8);
+  };
+  ctx.textAlign = 'left';
+  ctx.fillText(fmtTime(points[0].ts), padLeft, height - 6);
+  ctx.textAlign = 'right';
+  ctx.fillText(fmtTime(points[points.length - 1].ts), width - padRight, height - 6);
+
+  // Draw Peak reference line
+  let peakAny = 0;
+  points.forEach(p => {
+    if (p.rx > peakAny) peakAny = p.rx;
+    if (p.tx > peakAny) peakAny = p.tx;
+  });
+  if (peakAny > 0) {
+    const py = padTop + chartH - (peakAny / maxBytesSec) * chartH;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.35)';
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(padLeft, py);
+    ctx.lineTo(width - padRight, py);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.75)';
+    ctx.font = '9px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(`Peak ${bwmFormatRate(peakAny)}`, width - padRight - 2, Math.max(padTop + 9, py - 3));
+    ctx.restore();
+  }
+
+  // Draw Smooth In (RX) Cyan & Out (TX) Purple
+  bwmDrawSmoothSeries(ctx, points, p => p.rx, maxBytesSec, padLeft, padTop, chartW, chartH, '#22d3ee', 'rgba(34, 211, 238, 0.22)');
+  bwmDrawSmoothSeries(ctx, points, p => p.tx, maxBytesSec, padLeft, padTop, chartW, chartH, '#a855f7', 'rgba(168, 85, 247, 0.22)');
+
+  // Synchronized or local hover crosshair
+  const hover = bwMonitorState.hoverState[widget.id];
+  const activeIdx = hover
+    ? hover.idx
+    : (bwMonitorState.syncedHoverRatio !== null && points.length > 1
+        ? Math.round(bwMonitorState.syncedHoverRatio * (points.length - 1))
+        : -1);
+
+  if (activeIdx >= 0 && activeIdx < points.length && points.length > 1) {
+    const stepX = chartW / Math.max(points.length - 1, 1);
+    const hx = padLeft + activeIdx * stepX;
+    const pt = points[activeIdx];
+    ctx.save();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(hx, padTop);
+    ctx.lineTo(hx, padTop + chartH);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Highlight dots on both curves
+    const ry = padTop + chartH - (pt.rx / maxBytesSec) * chartH;
+    const ty = padTop + chartH - (pt.tx / maxBytesSec) * chartH;
+    ctx.fillStyle = '#22d3ee';
+    ctx.beginPath(); ctx.arc(hx, ry, 3.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#a855f7';
+    ctx.beginPath(); ctx.arc(hx, ty, 3.5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+}
+
+function bwmDrawSmoothSeries(ctx, points, valFn, maxVal, left, top, w, h, strokeColor, fillColor) {
+  if (points.length < 2) return;
+  const stepX = w / Math.max(points.length - 1, 1);
+  const coords = points.map((p, idx) => ({
+    x: left + idx * stepX,
+    y: top + h - (valFn(p) / maxVal) * h
+  }));
+
+  const traceSmooth = () => {
+    ctx.moveTo(coords[0].x, coords[0].y);
+    for (let i = 0; i < coords.length - 1; i++) {
+      const mx = (coords[i].x + coords[i + 1].x) / 2;
+      const my = (coords[i].y + coords[i + 1].y) / 2;
+      ctx.quadraticCurveTo(coords[i].x, coords[i].y, mx, my);
+    }
+    const last = coords[coords.length - 1];
+    ctx.lineTo(last.x, last.y);
+  };
+
+  // Gradient fill
+  const grad = ctx.createLinearGradient(0, top, 0, top + h);
+  grad.addColorStop(0, fillColor);
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+  ctx.beginPath();
+  traceSmooth();
+  ctx.lineTo(coords[coords.length - 1].x, top + h);
+  ctx.lineTo(coords[0].x, top + h);
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Stroke
+  ctx.beginPath();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = strokeColor;
+  traceSmooth();
+  ctx.stroke();
+
+  // End point glow
+  const end = coords[coords.length - 1];
+  ctx.fillStyle = strokeColor;
+  ctx.beginPath();
+  ctx.arc(end.x, end.y, 3, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function bwmCanvasHover(event, widgetId) {
+  const dash = bwmGetActiveDashboard();
+  const widget = dash?.widgets.find(w => w.id === widgetId);
+  const canvas = document.getElementById(`bwm-canvas-${widgetId}`);
+  const tip = document.getElementById(`bwm-tooltip-${widgetId}`);
+  if (!widget || !canvas || !tip) return;
+
+  const points = bwmGetWindowPoints(widget.iface);
+  if (points.length < 2) {
+    tip.classList.add('hidden');
+    return;
+  }
+
+  const rect = canvas.getBoundingClientRect();
+  const relX = event.clientX - rect.left;
+  const padLeft = 64;
+  const padRight = 12;
+  const chartW = Math.max(10, rect.width - padLeft - padRight);
+  const ratio = Math.min(1, Math.max(0, (relX - padLeft) / chartW));
+  const idx = Math.round(ratio * (points.length - 1));
+  const pt = points[idx];
+  if (!pt) return;
+
+  bwMonitorState.hoverState[widgetId] = { idx };
+  bwMonitorState.syncedHoverRatio = ratio;
+  dash.widgets.forEach(w => bwmDrawWidgetChart(w));
+
+  const timeStr = new Date(pt.ts).toTimeString().slice(0, 8);
+  tip.innerHTML = `<div class="text-slate-400 mb-0.5">${timeStr}</div>
+    <div class="text-cyan-300">In:  ${bwmEsc(bwmFormatRate(pt.rx))}</div>
+    <div class="text-purple-300">Out: ${bwmEsc(bwmFormatRate(pt.tx))}</div>`;
+  tip.classList.remove('hidden');
+
+  const tipX = Math.min(rect.width - 140, Math.max(8, relX + 12));
+  const tipY = Math.max(8, (event.clientY - rect.top) - 48);
+  tip.style.left = `${tipX}px`;
+  tip.style.top = `${tipY}px`;
+}
+
+function bwmCanvasLeave(widgetId) {
+  delete bwMonitorState.hoverState[widgetId];
+  bwMonitorState.syncedHoverRatio = null;
+  const tip = document.getElementById(`bwm-tooltip-${widgetId}`);
+  if (tip) tip.classList.add('hidden');
+  const dash = bwmGetActiveDashboard();
+  if (dash) dash.widgets.forEach(w => bwmDrawWidgetChart(w));
+}
+
+// --- Dashboard Management ---
+function bwmSelectDashboard(id) {
+  bwMonitorState.activeDashboardId = id;
+  bwmSaveDashboards();
+  renderBandwidthMonitorTabs();
+  renderBandwidthMonitorGrid();
+}
+
+function bwmCreateDashboard() {
+  const name = prompt('Enter new dashboard name:', `Dashboard ${bwMonitorState.dashboards.length + 1}`);
+  if (!name || !name.trim()) return;
+  const newDash = {
+    id: `dash_${Date.now()}`,
+    name: name.trim(),
+    widgets: []
+  };
+  bwMonitorState.dashboards.push(newDash);
+  bwMonitorState.activeDashboardId = newDash.id;
+  bwmSaveDashboards();
+  renderBandwidthMonitorTabs();
+  renderBandwidthMonitorGrid();
+}
+
+function bwmRenameDashboard() {
+  const dash = bwmGetActiveDashboard();
+  if (!dash) return;
+  const name = prompt('Rename dashboard:', dash.name);
+  if (!name || !name.trim()) return;
+  dash.name = name.trim();
+  bwmSaveDashboards();
+  renderBandwidthMonitorTabs();
+}
+
+function bwmDeleteDashboard() {
+  if (bwMonitorState.dashboards.length <= 1) return;
+  const dash = bwmGetActiveDashboard();
+  if (!dash || !confirm(`Delete dashboard "${dash.name}"?`)) return;
+  bwMonitorState.dashboards = bwMonitorState.dashboards.filter(d => d.id !== dash.id);
+  bwMonitorState.activeDashboardId = bwMonitorState.dashboards[0].id;
+  bwmSaveDashboards();
+  renderBandwidthMonitorTabs();
+  renderBandwidthMonitorGrid();
+}
+
+function bwmAddWidget(iface, insertIndex = -1) {
+  const dash = bwmGetActiveDashboard();
+  if (!dash) return;
+  const title = iface === 'TOTAL' ? 'Total Router Traffic (In / Out)' : `${iface} Traffic`;
+  const widget = {
+    id: `w_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    iface,
+    title,
+    span: iface === 'TOTAL' ? 2 : 1
+  };
+  if (insertIndex >= 0 && insertIndex <= dash.widgets.length) {
+    dash.widgets.splice(insertIndex, 0, widget);
+  } else {
+    dash.widgets.push(widget);
+  }
+  bwmSaveDashboards();
+  renderBandwidthMonitorTabs();
+  renderBandwidthMonitorGrid();
+}
+
+function bwmRemoveWidget(widgetId) {
+  const dash = bwmGetActiveDashboard();
+  if (!dash) return;
+  dash.widgets = dash.widgets.filter(w => w.id !== widgetId);
+  bwmSaveDashboards();
+  renderBandwidthMonitorTabs();
+  renderBandwidthMonitorGrid();
+}
+
+function bwmToggleWidgetSpan(widgetId) {
+  const dash = bwmGetActiveDashboard();
+  const widget = dash?.widgets.find(w => w.id === widgetId);
+  if (!widget) return;
+  widget.span = widget.span === 2 ? 1 : 2;
+  bwmSaveDashboards();
+  renderBandwidthMonitorGrid();
+}
+
+function bwmRenameWidget(widgetId) {
+  const dash = bwmGetActiveDashboard();
+  const widget = dash?.widgets.find(w => w.id === widgetId);
+  if (!widget) return;
+  const name = prompt('Widget title:', widget.title || widget.iface);
+  if (!name || !name.trim()) return;
+  widget.title = name.trim();
+  bwmSaveDashboards();
+  renderBandwidthMonitorGrid();
+}
+
+function bwmSetWindow(val) {
+  bwMonitorState.windowSeconds = Math.max(30, parseInt(val, 10) || 60);
+  renderBandwidthMonitorLive();
+}
+
+function bwmSetUnit(val) {
+  bwMonitorState.unit = val === 'Bps' ? 'Bps' : 'bps';
+  renderBandwidthMonitorLive();
+}
+
+function bwmTogglePause() {
+  bwMonitorState.paused = !bwMonitorState.paused;
+  const dot = document.getElementById('bwm-pause-dot');
+  const label = document.getElementById('bwm-pause-label');
+  if (dot) {
+    dot.className = bwMonitorState.paused
+      ? 'w-2 h-2 rounded-full bg-amber-400'
+      : 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+  }
+  if (label) label.textContent = bwMonitorState.paused ? 'Paused' : 'Live';
+}
+
+function bwmClearHistory() {
+  bwMonitorState.history = {};
+  renderBandwidthMonitorLive();
+}
+
+// --- Drag and Drop Handlers ---
+function bwmPaletteDragStart(event, iface) {
+  bwMonitorState.dragPayload = { type: 'palette', iface };
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'copy';
+    event.dataTransfer.setData('text/plain', iface);
+  }
+}
+
+function bwmWidgetDragStart(event, widgetId) {
+  bwMonitorState.dragPayload = { type: 'widget', widgetId };
+  const card = document.getElementById(`bwm-card-${widgetId}`);
+  if (card) card.classList.add('opacity-50');
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', widgetId);
+  }
+}
+
+function bwmWidgetDragOver(event, targetWidgetId) {
+  if (!bwMonitorState.dragPayload) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const card = document.getElementById(`bwm-card-${targetWidgetId}`);
+  if (card && bwMonitorState.dragPayload.widgetId !== targetWidgetId) {
+    card.classList.add('ring-2', 'ring-cyan-400/70');
+  }
+}
+
+function bwmWidgetDragLeave(event, targetWidgetId) {
+  const card = document.getElementById(`bwm-card-${targetWidgetId}`);
+  if (card) card.classList.remove('ring-2', 'ring-cyan-400/70');
+}
+
+function bwmWidgetDrop(event, targetWidgetId) {
+  event.preventDefault();
+  event.stopPropagation();
+  const card = document.getElementById(`bwm-card-${targetWidgetId}`);
+  if (card) card.classList.remove('ring-2', 'ring-cyan-400/70');
+
+  const payload = bwMonitorState.dragPayload;
+  bwMonitorState.dragPayload = null;
+  if (!payload) return;
+
+  const dash = bwmGetActiveDashboard();
+  if (!dash) return;
+  const targetIdx = dash.widgets.findIndex(w => w.id === targetWidgetId);
+  if (targetIdx === -1) return;
+
+  if (payload.type === 'palette') {
+    bwmAddWidget(payload.iface, targetIdx);
+    return;
+  }
+
+  if (payload.type === 'widget' && payload.widgetId !== targetWidgetId) {
+    const srcIdx = dash.widgets.findIndex(w => w.id === payload.widgetId);
+    if (srcIdx === -1) return;
+    const [moved] = dash.widgets.splice(srcIdx, 1);
+    dash.widgets.splice(targetIdx, 0, moved);
+    bwmSaveDashboards();
+    renderBandwidthMonitorGrid();
+  }
+}
+
+function bwmGridDragOver(event) {
+  if (!bwMonitorState.dragPayload) return;
+  event.preventDefault();
+  const grid = document.getElementById('bwm-grid');
+  if (grid && bwMonitorState.dragPayload.type === 'palette') {
+    grid.classList.add('ring-2', 'ring-cyan-500/40', 'bg-cyan-500/5');
+  }
+}
+
+function bwmGridDragLeave(event) {
+  const grid = document.getElementById('bwm-grid');
+  if (grid && !grid.contains(event.relatedTarget)) {
+    grid.classList.remove('ring-2', 'ring-cyan-500/40', 'bg-cyan-500/5');
+  }
+}
+
+function bwmGridDrop(event) {
+  event.preventDefault();
+  const grid = document.getElementById('bwm-grid');
+  if (grid) grid.classList.remove('ring-2', 'ring-cyan-500/40', 'bg-cyan-500/5');
+
+  const payload = bwMonitorState.dragPayload;
+  bwMonitorState.dragPayload = null;
+  if (!payload) return;
+
+  if (payload.type === 'palette') {
+    bwmAddWidget(payload.iface);
+  }
+}
+
+function bwmDragEnd() {
+  bwMonitorState.dragPayload = null;
+  document.querySelectorAll('[id^="bwm-card-"]').forEach(el => {
+    el.classList.remove('opacity-50', 'ring-2', 'ring-cyan-400/70');
+  });
+  const grid = document.getElementById('bwm-grid');
+  if (grid) grid.classList.remove('ring-2', 'ring-cyan-500/40', 'bg-cyan-500/5');
+}
+
+
+function bwmCycleWidgetHeight(widgetId) {
+  const dash = bwmGetActiveDashboard();
+  const widget = dash?.widgets.find(w => w.id === widgetId);
+  if (!widget) return;
+  const order = ['sm', 'md', 'lg'];
+  const cur = order.indexOf(widget.height || 'md');
+  widget.height = order[(cur + 1) % order.length];
+  bwmSaveDashboards();
+  renderBandwidthMonitorGrid();
+}
+
+function bwmExportWidgetPng(widgetId) {
+  const dash = bwmGetActiveDashboard();
+  const widget = dash?.widgets.find(w => w.id === widgetId);
+  const canvas = document.getElementById(`bwm-canvas-${widgetId}`);
+  if (!widget || !canvas) return;
+  try {
+    const out = document.createElement('canvas');
+    out.width = canvas.width;
+    out.height = canvas.height;
+    const octx = out.getContext('2d');
+    octx.fillStyle = '#020617';
+    octx.fillRect(0, 0, out.width, out.height);
+    octx.drawImage(canvas, 0, 0);
+    const link = document.createElement('a');
+    link.download = `debtik-${(widget.iface || 'traffic').replace(/[^a-zA-Z0-9_-]/g, '_')}-${Date.now()}.png`;
+    link.href = out.toDataURL('image/png');
+    link.click();
+  } catch (e) {
+    if (typeof showToast === 'function') showToast('Export PNG', e.message, 'error');
+  }
+}
+
+// ================= QUICK JUMP COMMAND PALETTE (CTRL+K) =================
+const cmdPaletteState = { items: [], selectedIdx: 0 };
+
+function collectCommandPaletteItems() {
+  const items = [];
+  document.querySelectorAll('aside nav a.nav-link').forEach(a => {
+    const href = (a.getAttribute('href') || '').replace(/^#/, '');
+    const text = (a.innerText || a.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!href || !text) return;
+    const grp = a.closest('.nav-group')?.querySelector('.nav-category-header span')?.innerText?.trim() || 'Navigation';
+    items.push({ tab: href, label: text, group: grp });
+  });
+  return items;
+}
+
+function openCommandPalette() {
+  const modal = document.getElementById('cmd-palette-modal');
+  const input = document.getElementById('cmd-palette-input');
+  if (!modal || !input) return;
+  cmdPaletteState.items = collectCommandPaletteItems();
+  cmdPaletteState.selectedIdx = 0;
+  input.value = '';
+  modal.classList.remove('hidden');
+  renderCommandPaletteResults();
+  setTimeout(() => input.focus(), 20);
+}
+
+function closeCommandPalette() {
+  const modal = document.getElementById('cmd-palette-modal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function getFilteredCommandPaletteItems() {
+  const q = (document.getElementById('cmd-palette-input')?.value || '').trim().toLowerCase();
+  if (!q) return cmdPaletteState.items;
+  return cmdPaletteState.items.filter(it =>
+    it.label.toLowerCase().includes(q) ||
+    it.group.toLowerCase().includes(q) ||
+    it.tab.toLowerCase().includes(q)
+  );
+}
+
+function renderCommandPaletteResults() {
+  const container = document.getElementById('cmd-palette-results');
+  if (!container) return;
+  const list = getFilteredCommandPaletteItems();
+  if (cmdPaletteState.selectedIdx >= list.length) cmdPaletteState.selectedIdx = Math.max(0, list.length - 1);
+
+  if (list.length === 0) {
+    container.innerHTML = `<div class="p-6 text-center text-xs text-slate-500">No matching pages found</div>`;
+    return;
+  }
+
+  container.innerHTML = list.map((it, idx) => {
+    const active = idx === cmdPaletteState.selectedIdx;
+    const cls = active ? 'bg-cyan-500/15 text-white border-l-2 border-cyan-400' : 'text-slate-300 hover:bg-slate-800/70';
+    return `<button type="button" onclick="selectCommandPaletteItem('${bwmEsc(it.tab)}')"
+      class="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-left text-xs transition ${cls}">
+      <span class="font-semibold">${bwmEsc(it.label)}</span>
+      <span class="text-[10px] font-mono text-slate-400 px-2 py-0.5 rounded bg-slate-950 border border-slate-800">${bwmEsc(it.group)}</span>
+    </button>`;
+  }).join('');
+}
+
+function selectCommandPaletteItem(tab) {
+  closeCommandPalette();
+  if (tab && typeof navigate === 'function') navigate(tab);
+}
+
+function handleCommandPaletteKey(event) {
+  const list = getFilteredCommandPaletteItems();
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    closeCommandPalette();
+  } else if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    if (list.length > 0) {
+      cmdPaletteState.selectedIdx = (cmdPaletteState.selectedIdx + 1) % list.length;
+      renderCommandPaletteResults();
+    }
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault();
+    if (list.length > 0) {
+      cmdPaletteState.selectedIdx = (cmdPaletteState.selectedIdx - 1 + list.length) % list.length;
+      renderCommandPaletteResults();
+    }
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    const sel = list[cmdPaletteState.selectedIdx];
+    if (sel) selectCommandPaletteItem(sel.tab);
+  }
+}
+
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    const modal = document.getElementById('cmd-palette-modal');
+    if (modal && !modal.classList.contains('hidden')) closeCommandPalette();
+    else openCommandPalette();
+  }
+});
